@@ -37,9 +37,15 @@ V2.9.1 complete.
 - **Command Center**: Added 4th bottom navigation tab ("Command", icon `shield`). Tapping it opens `CommandCenterDrawer.tsx` with role-routed one-tap assistance: WhatsApp to Control Room (pre-filled with user/site/GPS), Call Control Room, and QuarterGuard Technical Support.
 - **Verified**: `npx tsc --noEmit` (0 errors), `npx vitest run` (110 passed), `npm run build` (success), `npx cap sync` (success).
 
-V3.2 complete.
+## Top-Header Cleanup (V3.2.1)
+- Removed WhatsApp help button from AppShell header (now in Command navigation).
+- Dynamic Status Pill: Displays "Online" (emerald) when Supabase authenticated, "Offline" (neutral slate) otherwise.
+- Auth Button: Defaults to "Sign In / Log In" when unauthenticated, preserves role display when logged in.
+- Verified: `npx tsc --noEmit` (0 errors), `npm run build` (success), `npx cap sync` (success).
 
-## V3 Wave 1 — Cloud-Connected, Multi-Region & Role-Scoped
+V3.2.1 complete.
+
+## V3.2 Security Hardening — Role Lockdown, Indexed Guard Search & Command Center
 - Installed @supabase/supabase-js; added src/lib/supabase.ts typed client (graceful null when env missing).
 - Added src/lib/auth.ts (email/password sign-in, user_memberships fetch, regions) and src/components/auth/CloudLoginModal.tsx.
 - Added syncedAtUtc to CheckInLog; created src/storage/cloudSync.ts (push unsynced events with ignoreDuplicates, pull updates).

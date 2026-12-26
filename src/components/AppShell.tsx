@@ -3,9 +3,8 @@ import { CheckIcon } from "./CheckIcon";
 import { BrandLockup } from "./BrandMark";
 import { BottomNav } from "./BottomNav";
 import { brand, type TabId } from "../brand";
-import { getAuthContext } from "../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated } from "../lib/auth";
 import { RoleAuthModal } from "./auth/RoleAuthModal";
-import { getWhatsAppNumberForRole, sendWhatsAppAlert } from "../lib/whatsapp";
 
 type AppShellProps = {
   activeTab: TabId;
@@ -29,7 +28,7 @@ const TAB_NAMES: Record<TabId, string> = {
 export function AppShell({ activeTab, subView, onNavigate, children }: AppShellProps) {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const ctx = getAuthContext();
-  const currentRole = ctx?.membership?.role ?? "DIRECTOR (Demo)";
+  const currentRole = ctx?.membership?.role;
   const regionLabel = ctx?.membership?.regionId ? "Kampala Central" : "";
 
   const todayLabel = new Intl.DateTimeFormat(undefined, {
@@ -38,13 +37,6 @@ export function AppShell({ activeTab, subView, onNavigate, children }: AppShellP
     month: "long",
     year: "numeric",
   }).format(new Date());
-
-  const handleWhatsAppHelp = async () => {
-    const role = ctx?.membership?.role;
-    const phone = getWhatsAppNumberForRole(role);
-    const msg = `🚨 *${brand.name} V3.1 Help & Command Desk*\n• Role: ${role ?? "Director / Pilot User"}\n• Requesting immediate command center assistance or pilot support.`;
-    await sendWhatsAppAlert(phone, msg);
-  };
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-slate-100">
@@ -67,29 +59,31 @@ export function AppShell({ activeTab, subView, onNavigate, children }: AppShellP
               </div>
 
               <div className="flex items-center gap-2">
-                <span
-                  title="Data stays on this device and works offline"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-emerald-900 ring-1 ring-emerald-200"
-                >
-                  <CheckIcon className="h-3.5 w-3.5" />
-                  Offline OK
-                </span>
+                {isSupabaseAuthenticated() ? (
+                  <span
+                    title="Connected to Supabase Cloud"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-emerald-900 ring-1 ring-emerald-200"
+                  >
+                    <CheckIcon className="h-3.5 w-3.5 text-emerald-700" />
+                    Online
+                  </span>
+                ) : (
+                  <span
+                    title="Offline / Unauthenticated mode"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[0.6875rem] font-semibold text-slate-700 ring-1 ring-slate-200"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-slate-400" />
+                    Offline
+                  </span>
+                )}
 
                 <button
                   onClick={() => setShowAuthModal(true)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-navy-950 px-3 py-1 text-[0.75rem] font-semibold text-white shadow-sm hover:bg-navy-900 transition"
                 >
                   <span>👤</span>
-                  <span className="max-w-[100px] truncate">{currentRole}</span>
+                  <span className="max-w-[140px] truncate">{currentRole ?? "Sign In / Log In"}</span>
                   {regionLabel && <span className="text-[10px] bg-white/20 px-1.5 py-0.5 rounded">Kampala</span>}
-                </button>
-
-                <button
-                  onClick={handleWhatsAppHelp}
-                  title="WhatsApp Command Center / Help"
-                  className="inline-flex items-center justify-center h-7 w-7 rounded-full bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 text-xs font-bold"
-                >
-                  💬
                 </button>
               </div>
             </div>
