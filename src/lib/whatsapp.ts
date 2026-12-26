@@ -1,13 +1,10 @@
 /**
- * Instant WhatsApp Exception Escalation (Zamu / QuarterGuard).
- *
- * Stores the Control Room / Operations Manager WhatsApp number in localStorage
- * and builds a wa.me share link pre-filled with site, timestamp, GPS and
- * guard/weapon alert details so a supervisor can escalate a critical exception
- * with one tap.
+ * Instant WhatsApp Exception Escalation & Command Routing (Zamu / QuarterGuard).
  */
 
 const PHONE_KEY = "zamu_ops_manager_phone";
+const DEFAULT_COMMAND_CENTER = "256762900282";
+const QUARTERGUARD_SUPPORT = "256762900282";
 
 const CRITICAL_EXCEPTION_KINDS = new Set([
   "GUARD_ABSENT",
@@ -17,18 +14,15 @@ const CRITICAL_EXCEPTION_KINDS = new Set([
   "EMPTY_AT_PARADE",
 ]);
 
-/** Returns true when the exception category should trigger instant escalation. */
 export function isCriticalException(category: string): boolean {
   return CRITICAL_EXCEPTION_KINDS.has(category);
 }
 
-/** Returns the stored Control Room WhatsApp number (with country code), or empty string. */
 export function getOpsManagerPhone(): string {
-  if (typeof localStorage === "undefined") return "";
-  return localStorage.getItem(PHONE_KEY) ?? "";
+  if (typeof localStorage === "undefined") return DEFAULT_COMMAND_CENTER;
+  return localStorage.getItem(PHONE_KEY) ?? DEFAULT_COMMAND_CENTER;
 }
 
-/** Saves the Control Room WhatsApp number to localStorage. Returns false if invalid. */
 export function setOpsManagerPhone(phone: string): boolean {
   const cleaned = phone.trim().replace(/\s+/g, "");
   if (!/^\+?\d{8,}$/.test(cleaned)) return false;
@@ -36,10 +30,23 @@ export function setOpsManagerPhone(phone: string): boolean {
   return true;
 }
 
-/** Clears the stored Control Room WhatsApp number. */
 export function clearOpsManagerPhone(): void {
   if (typeof localStorage === "undefined") return;
   localStorage.removeItem(PHONE_KEY);
+}
+
+/**
+ * Routes WhatsApp number based on user role:
+ * - Directors -> QuarterGuard Support (+256 762 900 282)
+ * - Clients -> Operations Desk (Command Center)
+ * - Guards / Supervisors / Managers -> Company Command Center
+ */
+export function getWhatsAppNumberForRole(role?: string): string {
+  const custom = getOpsManagerPhone();
+  if (role === "DIRECTOR") {
+    return QUARTERGUARD_SUPPORT;
+  }
+  return custom || DEFAULT_COMMAND_CENTER;
 }
 
 interface WhatsAppAlertContext {
@@ -62,7 +69,6 @@ interface WhatsAppAlertContext {
   summary?: string;
 }
 
-/** Builds the WhatsApp message body from the exception context. */
 export function exceptionAlertText(ctx: WhatsAppAlertContext): string {
   const lines: string[] = [];
   lines.push(`🚨 *${ctx.brandName} — CRITICAL EXCEPTION ALERT*`);
@@ -113,10 +119,6 @@ function formatLocalTime(iso: string): string {
   }
 }
 
-/**
- * Sends the alert via Capacitor Share when available, otherwise opens wa.me in
- * a new tab. Returns true when a send/share path was attempted.
- */
 export async function sendWhatsAppAlert(
   phone: string,
   text: string,

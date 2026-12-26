@@ -1,6 +1,6 @@
 import { supabase } from "./supabase";
 
-export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "GUARD" | "CLIENT" | "ARMOURY" | "OPS_MANAGER";
+export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
 export interface Membership {
   companyId: string;
@@ -21,8 +21,55 @@ export interface AuthContext {
 
 let current: AuthContext | null = null;
 
+const LOCAL_ROLE_KEY = "zamu_local_role";
+const LOCAL_REGION_KEY = "zamu_local_region";
+const LOCAL_ZONE_KEY = "zamu_local_zone";
+
 export function getAuthContext(): AuthContext | null {
-  return current;
+  if (current) return current;
+  if (typeof localStorage === "undefined") return null;
+  const localRole = localStorage.getItem(LOCAL_ROLE_KEY) as Role | null;
+  if (localRole) {
+    return {
+      userId: "local-user",
+      email: `${localRole.toLowerCase()}@local.demo`,
+      membership: {
+        companyId: "comp-demo",
+        role: localRole,
+        regionId: localStorage.getItem(LOCAL_REGION_KEY) || null,
+        zoneId: localStorage.getItem(LOCAL_ZONE_KEY) || null,
+        clientId: null,
+      },
+      regions: [
+        { id: "reg-kampala", name: "Kampala Central" },
+        { id: "reg-ent", name: "Entebbe / Wakiso" },
+      ],
+      zones: [
+        { id: "zn-ntinda", regionId: "reg-kampala", name: "Ntinda / Nakawa" },
+        { id: "zn-kololo", regionId: "reg-kampala", name: "Kololo / Nakasero" },
+        { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
+      ],
+    };
+  }
+  return null;
+}
+
+export function setLocalRole(role: Role, regionId?: string | null, zoneId?: string | null) {
+  if (typeof localStorage === "undefined") return;
+  localStorage.setItem(LOCAL_ROLE_KEY, role);
+  if (regionId) localStorage.setItem(LOCAL_REGION_KEY, regionId);
+  else localStorage.removeItem(LOCAL_REGION_KEY);
+  if (zoneId) localStorage.setItem(LOCAL_ZONE_KEY, zoneId);
+  else localStorage.removeItem(LOCAL_ZONE_KEY);
+  current = null; // reset cache
+}
+
+export function clearLocalRole() {
+  if (typeof localStorage === "undefined") return;
+  localStorage.removeItem(LOCAL_ROLE_KEY);
+  localStorage.removeItem(LOCAL_REGION_KEY);
+  localStorage.removeItem(LOCAL_ZONE_KEY);
+  current = null;
 }
 
 export async function signIn(email: string, password: string): Promise<AuthContext> {
@@ -57,18 +104,23 @@ export async function signIn(email: string, password: string): Promise<AuthConte
 }
 
 export async function signOut(): Promise<void> {
-  if (supabase) await supabase.auth.signOut();
+  if (supabase) {
+    try {
+      await supabase.auth.signOut();
+    } catch {}
+  }
+  clearLocalRole();
   current = null;
 }
 
 export function regionName(id: string | null): string {
   if (!id) return "All Regions";
-  const ctx = current;
+  const ctx = getAuthContext();
   return ctx?.regions.find((r) => r.id === id)?.name ?? id;
 }
 
 export function zoneName(id: string | null): string {
   if (!id) return "All Zones";
-  const ctx = current;
+  const ctx = getAuthContext();
   return ctx?.zones.find((z) => z.id === id)?.name ?? id;
 }
