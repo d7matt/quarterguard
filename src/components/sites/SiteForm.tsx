@@ -1,0 +1,171 @@
+import { useState } from "react";
+import type { Site, SiteInput } from "../../types/domain";
+import { createSite, updateSite } from "../../storage/repositories/sites";
+import { generateGateCode, makePayload } from "../../lib/qr";
+
+export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () => void; onCancel: () => void }) {
+  const [formData, setFormData] = useState<SiteInput>({
+    name: site?.name || "",
+    clientName: site?.clientName || "",
+    clientId: site?.clientId || "comp-default",
+    areaZone: site?.areaZone || "",
+    checkInIntervalMinutes: site?.checkInIntervalMinutes || 30,
+    gateCode: site?.gateCode || generateGateCode(),
+    gateQrPayload: site?.gateQrPayload || "",
+    active: site?.active ?? true,
+    address: site?.address || "",
+    notes: site?.notes || "",
+    lat: site?.lat || 0.3475,
+    lng: site?.lng || 32.5825,
+    geofenceRadiusMeters: site?.geofenceRadiusMeters || 75,
+    shiftStart: site?.shiftStart || "18:00",
+    shiftEnd: site?.shiftEnd || "06:00",
+    expectedIntervalMinutes: site?.expectedIntervalMinutes || 240,
+    postType: site?.postType || "UNARMED",
+    assignedWeaponSerial: site?.assignedWeaponSerial || "",
+    assignedRounds: site?.assignedRounds || 10,
+    dayShiftStart: site?.dayShiftStart || "06:00",
+    nightShiftStart: site?.nightShiftStart || "18:00",
+    postOrders: site?.postOrders || "",
+  });
+
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const payload = makePayload(formData.gateCode);
+      if (site) {
+        // Editing site details must not silently change the QR.
+        await updateSite(site.id, {
+          name: formData.name,
+          clientName: formData.clientName,
+          areaZone: formData.areaZone,
+          checkInIntervalMinutes: formData.checkInIntervalMinutes,
+          active: formData.active,
+          address: formData.address,
+          notes: formData.notes,
+          postType: formData.postType,
+          assignedWeaponSerial: formData.assignedWeaponSerial,
+          assignedRounds: formData.assignedRounds,
+          dayShiftStart: formData.dayShiftStart,
+          nightShiftStart: formData.nightShiftStart,
+           postOrders: formData.postOrders,        });
+      } else {
+        await createSite({ ...formData, gateQrPayload: payload });
+      }
+      onSave();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold text-navy-950">{site ? "Edit Site Details" : "Add New Site"}</h2>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Site Name *</label>
+        <input type="text" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full rounded-lg border p-2 text-sm" required />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Client Name *</label>
+        <input type="text" value={formData.clientName} onChange={e => setFormData({...formData, clientName: e.target.value})} className="w-full rounded-lg border p-2 text-sm" required />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Area / Zone *</label>
+        <input type="text" value={formData.areaZone} onChange={e => setFormData({...formData, areaZone: e.target.value})} className="w-full rounded-lg border p-2 text-sm" required />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Check-in Interval (5–1440 mins) *</label>
+        <input type="number" value={formData.checkInIntervalMinutes} onChange={e => setFormData({...formData, checkInIntervalMinutes: parseInt(e.target.value) || 0})} min={5} max={1440} className="w-full rounded-lg border p-2 text-sm" required />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Gate Code (Read-only on edit)</label>
+        <input type="text" value={formData.gateCode} readOnly className="w-full rounded-lg border bg-slate-100 p-2 text-sm font-mono text-slate-500" />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Address / Notes</label>
+        <input type="text" placeholder="Address or notes" value={formData.address || ""} onChange={e => setFormData({...formData, address: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+       </div>
+       <div>
+         <label className="block text-xs font-medium text-slate-700">Post Orders / Assignment Instructions</label>
+         <textarea value={formData.postOrders || ""} onChange={e => setFormData({...formData, postOrders: e.target.value})} className="w-full rounded-lg border p-2 text-sm" rows={3} placeholder="Standing orders for this site..." />
+      </div>
+      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <p className="text-xs font-semibold text-slate-700">Site GPS & Geofence</p>
+        <div className="flex gap-2">
+          <input type="number" step="0.000001" value={formData.lat} onChange={e => setFormData({...formData, lat: parseFloat(e.target.value) || 0})} className="flex-1 rounded-lg border p-2 text-sm" placeholder="Latitude" />
+          <input type="number" step="0.000001" value={formData.lng} onChange={e => setFormData({...formData, lng: parseFloat(e.target.value) || 0})} className="flex-1 rounded-lg border p-2 text-sm" placeholder="Longitude" />
+        </div>
+        <button type="button" onClick={async () => {
+          // Capture 10-fix median
+          const fixes: { lat: number; lng: number }[] = [];
+          if (!navigator.geolocation) { alert("Geolocation unavailable"); return; }
+          for (let i = 0; i < 10; i++) {
+            await new Promise<void>((resolve) => {
+              navigator.geolocation.getCurrentPosition(
+                (pos) => { fixes.push({ lat: pos.coords.latitude, lng: pos.coords.longitude }); resolve(); },
+                () => resolve(),
+                { enableHighAccuracy: true, timeout: 8000 },
+              );
+            });
+          }
+          if (fixes.length === 0) { alert("No GPS fixes captured."); return; }
+          const lats = fixes.map(f => f.lat).sort((a,b) => a-b);
+          const lngs = fixes.map(f => f.lng).sort((a,b) => a-b);
+          const mid = Math.floor(lats.length / 2);
+          setFormData(prev => ({ ...prev, lat: lats[mid], lng: lngs[mid] }));
+        }} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Capture Site GPS (10-fix median)</button>
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Geofence radius (50–250m)</label>
+          <input type="number" min={50} max={250} value={formData.geofenceRadiusMeters} onChange={e => setFormData({...formData, geofenceRadiusMeters: parseInt(e.target.value) || 75})} className="w-full rounded-lg border p-2 text-sm" />
+        </div>
+        <div className="flex gap-2">
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-slate-700">Shift start</label>
+            <input type="time" value={formData.shiftStart} onChange={e => setFormData({...formData, shiftStart: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+          </div>
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-slate-700">Shift end</label>
+            <input type="time" value={formData.shiftEnd} onChange={e => setFormData({...formData, shiftEnd: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+          </div>
+        </div>
+        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+          <label className="block text-xs font-medium text-slate-700">Post Armament Type</label>
+          <div className="flex gap-4">
+            <label className="flex items-center gap-1.5 text-sm">
+              <input type="radio" name="postType" checked={formData.postType === "UNARMED"} onChange={() => setFormData({...formData, postType: "UNARMED"})} />
+              Unarmed Post
+            </label>
+            <label className="flex items-center gap-1.5 text-sm">
+              <input type="radio" name="postType" checked={formData.postType === "ARMED"} onChange={() => setFormData({...formData, postType: "ARMED"})} />
+              Armed Post
+            </label>
+          </div>
+          {formData.postType === "ARMED" && (
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Assigned Firearm Serial</label>
+                <input type="text" placeholder="e.g. UG-AK47-7721" value={formData.assignedWeaponSerial || ""} onChange={e => setFormData({...formData, assignedWeaponSerial: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Expected Rounds</label>
+                <input type="number" min={1} value={formData.assignedRounds ?? 10} onChange={e => setFormData({...formData, assignedRounds: parseInt(e.target.value) || 10})} className="w-full rounded-lg border p-2 text-sm" />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      <label className="flex items-center gap-2 pt-2">
+        <input type="checkbox" checked={formData.active} onChange={e => setFormData({...formData, active: e.target.checked})} className="rounded border-slate-300" />
+        <span className="text-sm font-medium text-slate-700">Active Site</span>
+      </label>
+      <div className="flex gap-2 pt-2">
+        <button type="submit" className="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Save Site</button>
+        <button type="button" onClick={onCancel} className="rounded-lg bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+      </div>
+    </form>
+  );
+}

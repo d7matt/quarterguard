@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zamu</string>
+    <string name="title_activity_main">Zamu</string>
+    <string name="package_name">com.askaripulse.app</string>
+    <string name="custom_url_scheme">com.askaripulse.app</string>
+</resources>

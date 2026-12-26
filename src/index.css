@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@theme {
+  /* Theme tokens mirror brand.ts so the shell stays consistent. */
+  --color-navy-950: #08233f;
+  --color-navy-900: #0b2b49;
+  --color-emerald-600: #0f766e;
+  --color-emerald-700: #115e59;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-100 text-slate-900 antialiased;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+}

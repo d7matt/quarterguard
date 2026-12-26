@@ -1,0 +1,186 @@
+/**
+ * Deployment Roster & Parade Board Component
+ * Shows tonight's parade status, list of sites with assigned guard + standby pool,
+ * and one-tap "Assign Standby Replacement" when a post is empty or a guard is absent.
+ */
+
+import { useEffect, useState, useCallback } from "react";
+import type { RosterAssignment, Site, Guard } from "../../types/domain";
+import { listSites } from "../../storage/repositories/sites";
+import { listGuards } from "../../storage/repositories/guards";
+import { listRosterAssignments } from "../../storage/repositories/roster";
+import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus } from "../../lib/roster";
+
+export function DeploymentRoster() {
+  const [sites, setSites] = useState<Site[]>([]);
+  const [guards, setGuards] = useState<Guard[]>([]);
+  const [rosters, setRosters] = useState<RosterAssignment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const sList = await listSites();
+      const gList = await listGuards();
+      let rList = await listRosterAssignments();
+
+      if (rList.length === 0) {
+        rList = await generateRosterForDate(todayStr, 'NIGHT');
+      }
+
+      setSites(sList);
+      setGuards(gList);
+      setRosters(rList);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load roster data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [todayStr]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handleCheckParade() {
+    try {
+      await checkParadeStatus(new Date());
+      await loadData();
+      setSuccessMsg("Parade status checked & evaluated successfully.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to check parade.");
+    }
+  }
+
+  async function handleAssignStandby(rosterId: string) {
+    try {
+      setError(null);
+      await assignStandbyReplacement(rosterId);
+      await loadData();
+      setSuccessMsg("Standby replacement assigned successfully.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to assign standby replacement.");
+    }
+  }
+
+  if (loading) {
+    return <div className="p-6 text-sm text-slate-500">Loading Deployment Roster...</div>;
+  }
+
+  const activeSites = sites.filter((s) => s.active);
+  const standbyGuards = guards.filter((g) => g.active && g.standbyAvailable);
+
+  const coveredCount = rosters.filter((r) => r.status === 'CLOCKED_IN' || r.status === 'REPLACED').length;
+  const lateCount = rosters.filter((r) => r.status === 'LATE').length;
+  const emptyCount = rosters.filter((r) => r.status === 'ABSENT' || r.status === 'SCHEDULED').length;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+        <div>
+          <h2 className="text-xl font-bold text-navy-950">Deployment Roster & Parade Board</h2>
+          <p className="text-sm text-slate-500">Shift Date: {todayStr} (Night Shift)</p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={handleCheckParade}
+            className="rounded-2xl bg-slate-900 text-white px-4 py-2 text-sm font-semibold hover:bg-slate-800 transition"
+          >
+            Run Parade Check
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="p-4 rounded-2xl bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
+      {successMsg && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">{successMsg}</div>}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Covered Posts</p>
+          <p className="text-3xl font-bold text-emerald-600 mt-2">{coveredCount}</p>
+        </div>
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Late Arrivals</p>
+          <p className="text-3xl font-bold text-amber-600 mt-2">{lateCount}</p>
+        </div>
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Empty / Absent</p>
+          <p className="text-3xl font-bold text-rose-600 mt-2">{emptyCount}</p>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+        <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+          <div>
+            <h3 className="text-lg font-bold text-navy-950">Active Sites Deployment</h3>
+            <p className="text-xs text-slate-500">Assigned guards and standby relief pool</p>
+          </div>
+          <div className="text-xs font-semibold px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full">
+            Standby Pool Available: {standbyGuards.length} guards
+          </div>
+        </div>
+
+        <div className="divide-y divide-slate-100 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-50/50 text-slate-500 font-semibold text-xs uppercase tracking-wider">
+                <th className="p-4">Site & Client</th>
+                <th className="p-4">Assigned Guard</th>
+                <th className="p-4">Status</th>
+                <th className="p-4">Minutes Late</th>
+                <th className="p-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {activeSites.map((site) => {
+                const roster = rosters.find((r) => r.siteId === site.id && r.shiftDate === todayStr);
+                const assignedGuard = guards.find((g) => g.id === roster?.assignedGuardId);
+                const status = roster?.status || 'SCHEDULED';
+
+                return (
+                  <tr key={site.id} className="hover:bg-slate-50/50 transition">
+                    <td className="p-4">
+                      <p className="font-bold text-navy-950">{site.name}</p>
+                      <p className="text-xs text-slate-500">{site.clientName} ({site.areaZone})</p>
+                    </td>
+                    <td className="p-4 font-medium text-slate-700">
+                      {assignedGuard ? `${assignedGuard.name} (${assignedGuard.badgeForceId})` : 'Unassigned'}
+                    </td>
+                    <td className="p-4">
+                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        status === 'CLOCKED_IN' ? 'bg-emerald-50 text-emerald-700' :
+                        status === 'LATE' ? 'bg-amber-50 text-amber-700' :
+                        status === 'REPLACED' ? 'bg-indigo-50 text-indigo-700' :
+                        status === 'ABSENT' ? 'bg-rose-50 text-rose-700' :
+                        'bg-slate-100 text-slate-600'
+                      }`}>
+                        {status}
+                      </span>
+                    </td>
+                    <td className="p-4 text-slate-600 font-mono">
+                      {roster?.minutesLate ? `${roster.minutesLate}m` : '-'}
+                    </td>
+                    <td className="p-4 text-right">
+                      {roster && (status === 'ABSENT' || status === 'SCHEDULED' || status === 'LATE') && (
+                        <button
+                          onClick={() => handleAssignStandby(roster.id)}
+                          className="rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                        >
+                          Assign Standby
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

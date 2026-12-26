@@ -1,0 +1,51 @@
+export const brand = {
+  name: "QuarterGuard",
+  tagline: "Operations systems for security companies",
+  module: {
+    name: "Zamu",
+    tagline: "Every shift accounted for.",
+  },
+  version: "2.9.1",
+} as const;
+
+/** Pilot-mode flag: hide Armoury card until legal/custody sign-off. */
+export const PILOT_HIDE_ARMOURY = true;
+
+export const theme = {
+  navy: "#0F172A",
+  emerald: "#059669",
+  invertedNavy: "#ffffff",
+  invertedEmerald: "#34d399",
+} as const;
+
+export type TabIconName =
+  | "dashboard"
+  | "sites"
+  | "checkin"
+  | "report"
+  | "roster"
+  | "people"
+  | "armoury"
+  | "incidents"
+  | "ops"
+  | "shield";
+
+/** Three wide bottom-nav tabs. */
+export const tabs = [
+  { id: "dashboard", label: "Home", icon: "dashboard" },
+  { id: "checkin", label: "Check-In", icon: "checkin" },
+  { id: "reports", label: "Reports", icon: "report" },
+] as const;
+
+export type TopTabId = (typeof tabs)[number]["id"];
+
+/** Every route the app can render. */
+export type TabId =
+  | "dashboard"
+  | "roster"
+  | "sites-qr"
+  | "checkin"
+  | "incidents"
+  | "people"
+  | "armoury"
+  | "reports";

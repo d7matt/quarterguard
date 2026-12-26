@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useState } from "react";
+import { AppShell } from "./components/AppShell";
+import { LoadingState } from "./components/LoadingState";
+import { ScreenHeader } from "./components/ScreenHeader";
+import { brand, type TabId } from "./brand";
+import { SiteList } from "./components/sites/SiteList";
+import { Dashboard } from "./components/dashboard/Dashboard";
+import { PatrolCheckIn } from "./components/checkin/PatrolCheckIn";
+import { MorningReport } from "./components/report/MorningReport";
+import { SiteForm } from "./components/sites/SiteForm";
+import { QrView } from "./components/sites/QrView";
+import { DeviceSync } from "./components/sync/DeviceSync";
+import { DataUtilities } from "./components/sites/DataUtilities";
+import { DeploymentRoster } from "./components/roster/DeploymentRoster";
+import { IncidentReportForm } from "./components/checkin/IncidentReportForm";
+import { ClientReportView } from "./components/reports/ClientReportView";
+import { PeopleManager } from "./components/people/PeopleManager";
+import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
+import type { Site } from "./types/domain";
+import { seedDemoData, listSites } from "./storage/dataService";
+
+function PeoplePage() {
+  return <PeopleManager />;
+}
+
+function ArmouryPage() {
+  return <ArmouryLedger />;
+}
+
+type SitesView = "list" | "form" | "qr" | "sync";
+
+function SitesPage({ initialView, onNavigate }: { initialView?: SitesView; onNavigate: (tab: TabId) => void }) {
+  void onNavigate;
+  const [view, setView] = useState<SitesView>(initialView ?? "list");
+  const [selectedSite, setSelectedSite] = useState<Site | undefined>(undefined);
+  const [, setRefreshKey] = useState(0);
+
+  const handleRefresh = () => setRefreshKey((k) => k + 1);
+
+  useEffect(() => {
+    setView(initialView ?? "list");
+  }, [initialView]);
+
+  return (
+    <>
+      <ScreenHeader
+        title="Zamu"
+        description="Rosters, Attendance, Relief & Patrols."
+      />
+
+      {view === "list" && (
+        <>
+          <SiteList
+            onSelectSite={(site) => {
+              setSelectedSite(site);
+              setView("qr");
+            }}
+            onEditSite={(site) => {
+              setSelectedSite(site);
+              setView("form");
+            }}
+            onAddSite={() => {
+              setSelectedSite(undefined);
+              setView("form");
+            }}
+          />
+          <DataUtilities onRefresh={handleRefresh} />
+        </>
+      )}
+
+      {view === "form" && (
+        <SiteForm
+          site={selectedSite}
+          onSave={() => {
+            setView("list");
+            handleRefresh();
+          }}
+          onCancel={() => setView("list")}
+        />
+      )}
+
+      {view === "qr" && selectedSite && (
+        <QrView
+          site={selectedSite}
+          onBack={() => setView("list")}
+          onUpdate={(updated) => setSelectedSite(updated)}
+        />
+      )}
+
+      {view === "sync" && (
+        <div className="space-y-4">
+          <button onClick={() => setView("list")} className="text-sm font-medium text-slate-600 hover:text-navy-950">&larr; Back to Sites</button>
+          <DeviceSync />
+        </div>
+      )}
+
+      {view === "list" && (
+        <div className="flex justify-end">
+          <button onClick={() => setView("sync")} className="rounded-2xl bg-indigo-600 text-white px-4 py-2 text-sm font-semibold">Device Sync & Enrolment</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function CheckInPage() {
+  return <PatrolCheckIn />;
+}
+
+function RosterPage() {
+  return (
+    <>
+      <ScreenHeader
+        title="Deployment Roster"
+        description="Parade board, shift attendance, and standby relief assignments."
+      />
+      <DeploymentRoster />
+    </>
+  );
+}
+
+function IncidentsPage() {
+  const [sites, setSites] = useState<Site[]>([]);
+  useEffect(() => {
+    listSites().then(setSites);
+  }, []);
+
+  return (
+    <div className="space-y-8">
+      <ScreenHeader
+        title="Incidents"
+        description="Reports & Client Summaries."
+      />
+      <IncidentReportForm sites={sites} onSaved={() => window.location.reload()} />
+      <ClientReportView />
+    </div>
+  );
+}
+
+function ReportPage() {
+  return (
+    <>
+      <ScreenHeader
+        title="Reports & Accounts"
+        description="Director Brief, Client PDF & Invoice Proof."
+      />
+      <MorningReport />
+    </>
+  );
+}
+
+const PAGES: Record<TabId, React.ComponentType<{ onNavigate: (tab: TabId) => void }>> = {
+  dashboard: Dashboard,
+  "sites-qr": SitesPage,
+  roster: RosterPage,
+  people: PeoplePage,
+  armoury: ArmouryPage,
+  incidents: IncidentsPage,
+  checkin: CheckInPage,
+  reports: ReportPage,
+};
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+
+  const handleNavigate = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+  }, []);
+
+  const Page = PAGES[activeTab] || PAGES["dashboard"];
+
+  const [isReady, setIsReady] = useState(false);
+  useEffect(() => {
+    async function initApp() {
+      try {
+        await seedDemoData();
+      } catch (err) {
+        console.error("Failed to seed demo data:", err);
+      } finally {
+        setIsReady(true);
+      }
+    }
+    initApp();
+  }, []);
+
+  if (!isReady) {
+    return (
+      <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
+        <LoadingState label="Opening your local records" />
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
+      <div className="space-y-4">
+        <Page onNavigate={handleNavigate} />
+        <p className="text-center text-xs text-slate-500">
+          {brand.name} {brand.version} · {brand.module.name}
+        </p>
+      </div>
+    </AppShell>
+  );
+}

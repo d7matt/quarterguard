@@ -1,0 +1,292 @@
+/**
+ * Structured Incident Report Form Component
+ * Upgraded with Category, Time & GPS lock, Photo capture, Action Taken,
+ * Police/OB Reference, and a separate Client-Ready Summary field.
+ */
+
+import { useState } from "react";
+import type { IncidentCategory, Site } from "../../types/domain";
+import { listSites } from "../../storage/dataService";
+import { createIncident } from "../../storage/repositories/incidents";
+import { isCriticalException, getOpsManagerPhone, exceptionAlertText, sendWhatsAppAlert } from "../../lib/whatsapp";
+
+interface IncidentReportFormProps {
+  sites: Site[];
+  onSaved?: () => void;
+  onCancel?: () => void;
+}
+
+export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportFormProps) {
+  const [siteId, setSiteId] = useState(sites[0]?.id || "");
+  const [category, setCategory] = useState<IncidentCategory>("INTRUSION");
+  const [summary, setSummary] = useState("");
+  const [actionTaken, setActionTaken] = useState("");
+  const [clientSafeSummary, setClientSafeSummary] = useState("");
+  const [policeObRef, setPoliceObRef] = useState("");
+  const [clientNotified, setClientNotified] = useState(false);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
+  const [lat, setLat] = useState<number>(0.3475);
+  const [lng, setLng] = useState<number>(32.5825);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+  const [showWhatsAppAlert, setShowWhatsAppAlert] = useState(false);
+  const [opsManagerPhone, setOpsManagerPhoneLocal] = useState(getOpsManagerPhone());
+  const [sendingAlert, setSendingAlert] = useState(false);
+
+  async function handleCaptureGps() {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setLat(pos.coords.latitude);
+          setLng(pos.coords.longitude);
+        },
+        () => {
+          setError("Failed to obtain current GPS location.");
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+  }
+
+  function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setPhotoDataUrl(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!summary.trim() || !actionTaken.trim()) {
+      setError("Please provide a summary and action taken.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+      await createIncident({
+        siteId,
+        occurredAtUtc: new Date().toISOString(),
+        lat,
+        lng,
+        category,
+        summary,
+        actionTaken,
+        clientNotified,
+        policeObRef: policeObRef.trim() || undefined,
+        photoDataUrl,
+        clientSafeSummary: clientSafeSummary.trim() || `Security incident resolved at site. Category: ${category}.`,
+      });
+      setSuccess(true);
+      if (onSaved) onSaved();
+
+      if (isCriticalException(category)) {
+        setShowWhatsAppAlert(true);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save incident report.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function sendCriticalWhatsAppAlert() {
+    if (!opsManagerPhone) {
+      setError("Control Room WhatsApp number not set. Save it in Device Sync settings first.");
+      return;
+    }
+    const siteList = await listSites();
+    const site = siteList.find((s) => s.id === siteId);
+    setSendingAlert(true);
+    setError(null);
+    try {
+      const text = exceptionAlertText({
+        brandName: "Zamu",
+        siteName: site?.name ?? "Unknown Site",
+        clientName: site?.clientName,
+        areaZone: site?.areaZone,
+        category,
+        occurredAtUtc: new Date().toISOString(),
+        gps: { lat, lng },
+        summary,
+      });
+      await sendWhatsAppAlert(opsManagerPhone, text);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to send WhatsApp alert.");
+    } finally {
+      setSendingAlert(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 space-y-6">
+      <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+        <div>
+          <h3 className="text-lg font-bold text-navy-950">Structured Incident Report</h3>
+          <p className="text-xs text-slate-500">Record site security events with audit trail & client-ready summary</p>
+        </div>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="text-sm font-medium text-slate-500 hover:text-navy-950">
+            Cancel
+          </button>
+        )}
+      </div>
+
+      {error && <div className="p-4 rounded-2xl bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
+      {success && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">Incident reported and secured successfully!</div>}
+
+      {showWhatsAppAlert && isCriticalException(category) && (
+        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 text-sm font-medium space-y-3">
+          <p className="font-bold">🚨 Critical exception detected — send instant WhatsApp alert to Control Room</p>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-semibold text-rose-700">Control Room Number</label>
+            <input
+              value={opsManagerPhone}
+              onChange={(e) => setOpsManagerPhoneLocal(e.target.value)}
+              placeholder="+2567xxxxxxxx"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600"
+            />
+          </div>
+          <button
+            onClick={sendCriticalWhatsAppAlert}
+            disabled={sendingAlert}
+            className="w-full rounded-2xl bg-rose-600 text-white py-3 font-semibold hover:bg-rose-700 transition disabled:opacity-50 shadow-sm"
+          >
+            {sendingAlert ? "Sending Alert..." : "Send Instant WhatsApp Alert to Control Room"}
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Target Site</label>
+          <select
+            value={siteId}
+            onChange={(e) => setSiteId(e.target.value)}
+            className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          >
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.clientName})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Incident Category</label>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as IncidentCategory)}
+            className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          >
+            <option value="INTRUSION">Intrusion</option>
+            <option value="THEFT_ATTEMPT">Theft Attempt</option>
+            <option value="PROPERTY_DAMAGE">Property Damage</option>
+            <option value="GUARD_MISCONDUCT">Guard Misconduct</option>
+            <option value="MEDICAL_EMERGENCY">Medical Emergency</option>
+            <option value="OTHER">Other</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">GPS & Time Lock</label>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono bg-slate-100 px-3 py-2 rounded-xl text-slate-700 flex-1">
+              {lat.toFixed(4)}, {lng.toFixed(4)}
+            </span>
+            <button
+              type="button"
+              onClick={handleCaptureGps}
+              className="rounded-xl bg-slate-900 text-white px-3 py-2 text-xs font-semibold hover:bg-slate-800 transition"
+            >
+              Lock GPS
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Police / OB Reference</label>
+          <input
+            type="text"
+            value={policeObRef}
+            onChange={(e) => setPoliceObRef(e.target.value)}
+            placeholder="e.g. OB 45/25/12/2026"
+            className="w-full rounded-2xl border border-slate-200 px-4 py-2 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 mb-1">Internal Incident Summary (Full Details)</label>
+        <textarea
+          rows={3}
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          placeholder="Detailed account of what happened..."
+          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 mb-1">Action Taken</label>
+        <textarea
+          rows={2}
+          value={actionTaken}
+          onChange={(e) => setActionTaken(e.target.value)}
+          placeholder="Response actions taken by supervisor / guards..."
+          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 mb-1">Client-Ready Summary (Sanitized text safe for client report)</label>
+        <textarea
+          rows={2}
+          value={clientSafeSummary}
+          onChange={(e) => setClientSafeSummary(e.target.value)}
+          placeholder="Sanitized summary for client communication..."
+          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+        />
+      </div>
+
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="clientNotified"
+            checked={clientNotified}
+            onChange={(e) => setClientNotified(e.target.checked)}
+            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+          />
+          <label htmlFor="clientNotified" className="text-sm font-medium text-slate-700">Client Notified</label>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Attach Photo Evidence</label>
+          <input type="file" accept="image/*" onChange={handlePhotoUpload} className="text-xs text-slate-500" />
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded-2xl bg-indigo-600 text-white px-6 py-3 text-sm font-semibold hover:bg-indigo-700 transition shadow-sm disabled:opacity-50"
+        >
+          {loading ? "Saving Report..." : "Submit Incident Report"}
+        </button>
+      </div>
+    </form>
+  );
+}
