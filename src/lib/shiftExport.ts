@@ -16,7 +16,8 @@
 import type { PatrolEvent } from "../types/domain";
 import { sha256Hex } from "./hash";
 import { createId, nowIso } from "./id";
-import { signMessage, verifySignature } from "./enrolment";
+import { signMessage, verifySignature, getDevicePrivateKey } from "./enrolment";
+import { getDatabase } from "../storage/db";
 
 export interface ShiftManifest {
   exportId: string;
@@ -162,4 +163,50 @@ export async function verifyShiftSignature(
   publicKeyB64: string,
 ): Promise<boolean> {
   return verifySignature(file.manifestSha256, file.signatureB64, publicKeyB64);
+}
+
+/** Export shift log: query real stored rows from IndexedDB and sign with persisted private key. */
+export async function exportShiftLog(
+  deviceId: string,
+  companyId: string,
+  shiftDate: string,
+): Promise<ShiftExportFile> {
+  const db = await getDatabase();
+  const logs = await db.logs.toArray();
+  const events = logs.map((l: any) => ({
+    schemaVersion: 1 as const,
+    eventId: l.id,
+    kind: (l.kind ?? "SCAN") as any,
+    voidsEventId: l.voidsEventId ?? null,
+    companyId: l.companyId ?? companyId,
+    deviceId: l.deviceId ?? deviceId,
+    sequenceNumber: l.sequenceNumber ?? 0,
+    prevEventHash: l.prevEventHash ?? "",
+    eventHash: l.eventHash ?? "",
+    siteId: l.siteId,
+    siteRevision: 1,
+    scannedById: l.guardId,
+    guardOnPostId: l.guardId,
+    deviceTimestampUtc: l.timestampUtc,
+    gpsTimestampUtc: l.timestampUtc,
+    monotonicBootMs: 1000,
+    bootCount: 1,
+    lat: l.gps?.lat ?? null,
+    lng: l.gps?.lng ?? null,
+    accuracyMeters: l.gps?.accuracyMeters ?? null,
+    distanceFromSiteMeters: null,
+    verificationStatus: "VERIFIED" as any,
+    fraudFlags: [] as any,
+    status: l.status,
+    notes: l.notes ?? "",
+    inspection: l.inspection,
+    syncedAtUtc: l.syncedAtUtc,
+  })) as any;
+  const sorted = [...events].sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+  const prevHashBeforeFirst = sorted.length > 0 ? sorted[0].prevEventHash : await (async () => {
+    const { genesisHash } = await import("./hash");
+    return genesisHash(companyId, deviceId);
+  })();
+  const privateKey = await getDevicePrivateKey();
+  return buildShiftExport(sorted, deviceId, companyId, shiftDate, prevHashBeforeFirst, privateKey);
 }

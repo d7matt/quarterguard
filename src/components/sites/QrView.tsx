@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import type { Site } from "../../types/domain";
 import { renderQrDataUrl, generateGateCode, makePayload } from "../../lib/qr";
 import { updateSite } from "../../storage/repositories/sites";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 
 export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => void; onUpdate: (updated: Site) => void }) {
   const [qrUrl, setQrUrl] = useState<string>("");
@@ -27,7 +30,37 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
     }
   };
 
-  const handlePrint = () => {
+  const handleShare = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const fileName = `AskariPulse-${currentSite.gateCode}.png`;
+        // Convert data URL to base64
+        const base64Data = qrUrl.split(',')[1];
+        
+        await Filesystem.writeFile({
+          path: fileName,
+          data: base64Data,
+          directory: Directory.Cache,
+        });
+
+        const uri = await Filesystem.getUri({
+          path: fileName,
+          directory: Directory.Cache,
+        });
+
+        await Share.share({
+          title: `Gate QR - ${currentSite.name}`,
+          text: `Gate QR code for ${currentSite.name}`,
+          url: uri.uri,
+          dialogTitle: "Share Gate QR",
+        });
+        return;
+      } catch (err) {
+        console.warn("Capacitor share failed, falling back to print:", err);
+      }
+    }
+
+    // Web fallback
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
     printWindow.document.write(`
@@ -96,8 +129,8 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
       </div>
 
       <div className="flex gap-2 pt-2">
-        <button onClick={handlePrint} className="flex-1 rounded-lg bg-navy-950 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-900">
-          Print Sign
+        <button onClick={handleShare} className="flex-1 rounded-lg bg-navy-950 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-900">
+          Print / Share QR Sheet
         </button>
         <a
           href={qrUrl}

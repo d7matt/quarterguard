@@ -24,9 +24,11 @@ export interface AuthContext {
 
 let current: AuthContext | null = null;
 
+const LOCAL_DEMO_ACTIVATED = "zamu_demo_activated";
+
 const LOCAL_ROLE_KEY = "zamu_local_role";
 const LOCAL_REGION_KEY = "zamu_local_region";
-const LOCAL_ZONE_KEY = "zamu_local_zone";
+const LOCAL_ZONE_KEY = "zamu_zone_key";
 const LOCAL_CLOUD_AUTH_KEY = "zamu_cloud_auth";
 const LOCAL_CLOUD_AUTH_ROLE = "zamu_cloud_auth_role";
 const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
@@ -68,17 +70,18 @@ export function getAuthContext(): AuthContext | null {
     };
   }
   const localRole = localStorage.getItem(LOCAL_ROLE_KEY) as Role | null;
-  if (localRole) {
+  const demoActivated = localStorage.getItem(LOCAL_DEMO_ACTIVATED) === "1";
+  if (localRole || demoActivated) {
     return {
       userId: "local-user",
-      email: `${localRole.toLowerCase()}@local.demo`,
-      membership: {
+      email: `${localRole?.toLowerCase() ?? "guest"}@local.demo`,
+      membership: localRole ? {
         companyId: "comp-demo",
         role: localRole,
         regionId: localStorage.getItem(LOCAL_REGION_KEY) || null,
         zoneId: localStorage.getItem(LOCAL_ZONE_KEY) || null,
         clientId: null,
-      },
+      } : null,
       regions: [
         { id: "reg-kampala", name: "Kampala Central" },
         { id: "reg-ent", name: "Entebbe / Wakiso" },
@@ -127,6 +130,15 @@ export function isLocalDemoMode(): boolean {
   return Boolean(ctx && !ctx.isSupabaseAuthenticated);
 }
 
+export function isDemoSandboxActivated(): boolean {
+  return localStorage.getItem(LOCAL_DEMO_ACTIVATED) === "1";
+}
+
+export function activateDemoSandbox() {
+  localStorage.setItem(LOCAL_DEMO_ACTIVATED, "1");
+  current = null;
+}
+
 export function setLocalRole(role: Role, regionId?: string | null, zoneId?: string | null) {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(LOCAL_ROLE_KEY, role);
@@ -142,6 +154,7 @@ export function clearLocalRole() {
   localStorage.removeItem(LOCAL_ROLE_KEY);
   localStorage.removeItem(LOCAL_REGION_KEY);
   localStorage.removeItem(LOCAL_ZONE_KEY);
+  localStorage.removeItem(LOCAL_DEMO_ACTIVATED);
   current = null;
 }
 
@@ -149,21 +162,22 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   if (!supabase) throw new Error("Cloud not configured (offline mode)");
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.user) throw error ?? new Error("Sign in failed");
-  const { data: m } = await supabase
+  const { data: m, error: mError } = await supabase
     .from("user_memberships")
     .select("company_id, role, region_id, zone_id, client_id, can_patrol")
     .eq("user_id", data.user.id)
     .single();
-  const membership: Membership | null = m
-    ? {
-        companyId: m.company_id,
-        role: m.role as Role,
-        regionId: m.region_id,
-        zoneId: m.zone_id,
-        clientId: m.client_id,
-        canPatrol: m.can_patrol,
-      }
-    : null;
+  
+  if (mError || !m) throw new Error("No Company Role Assigned");
+
+  const membership: Membership = {
+    companyId: m.company_id,
+    role: m.role as Role,
+    regionId: m.region_id,
+    zoneId: m.zone_id,
+    clientId: m.client_id,
+    canPatrol: m.can_patrol,
+  };
   const { data: regs } = await supabase.from("regions").select("id, name");
   const { data: zns } = await supabase.from("zones").select("id, region_id, name");
   current = {
@@ -175,7 +189,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     isSupabaseAuthenticated: true,
   };
   // Persist minimal cloud auth state so the session survives page reloads and the demo switcher stays locked down.
-  setCloudAuthContext(membership?.role ?? "MANAGER", membership?.regionId ?? null, membership?.zoneId ?? null);
+  setCloudAuthContext(membership.role, membership.regionId ?? null, membership.zoneId ?? null);
   if (typeof localStorage !== "undefined") localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
   return current;
 }
@@ -194,7 +208,7 @@ export async function signOut(): Promise<void> {
 /** Verify a guard's 4-digit PIN against stored pinSalt/pinHash (sha256). Falls back to accepting any 4-digit PIN when no hash is set (sandbox/demo guards). */
 export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean> {
   if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
-  if (!guard.pinHash || guard.pinHash.length === 0) return true; // sandbox guard: no PIN set yet
+  if (!guard.pinHash || guard.pinHash.length === 0 || !guard.pinSalt || guard.pinSalt.length === 0) return false;
   try {
     const expected = await sha256Hex(`${pin}|${guard.pinSalt}`);
     return expected === guard.pinHash;

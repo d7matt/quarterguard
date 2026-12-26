@@ -4,6 +4,7 @@ import type { Guard } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardProfileDrawer } from "./GuardProfileDrawer";
 import { ManagementBriefings } from "./ManagementBriefings";
+import { sha256Hex } from "../../lib/hash";
 
 export function PeopleManager() {
   const [guards, setGuards] = useState<Guard[]>([]);
@@ -45,6 +46,14 @@ export function PeopleManager() {
     loadGuards();
   };
 
+  const setGuardPin = async (guard: Guard, pin: string) => {
+    if (pin.length !== 4 || !/^\d{4}$/.test(pin)) return;
+    const salt = Math.random().toString(36).substring(2, 10);
+    const hash = await sha256Hex(`${pin}|${salt}`);
+    await updateGuard(guard.id, { pinHash: hash, pinSalt: salt });
+    loadGuards();
+  };
+
   return (
     <div className="space-y-6">
       <ScreenHeader 
@@ -69,8 +78,11 @@ export function PeopleManager() {
 
       <div className="grid gap-4">
         {filteredGuards.map(guard => (
-          <div key={guard.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm cursor-pointer" onClick={() => { setSelectedGuard(guard); setDrawerOpen(true); }}>
-            <div className="flex justify-between items-start mb-3">
+          <div key={guard.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div 
+              className="flex justify-between items-start mb-3 cursor-pointer" 
+              onClick={() => { setSelectedGuard(guard); setDrawerOpen(true); }}
+            >
               <div>
                 <h3 className="font-bold text-navy-950">{guard.name}</h3>
                 <p className="text-xs text-slate-500">{guard.badgeForceId} • {guard.role}</p>
@@ -87,7 +99,7 @@ export function PeopleManager() {
                   type="text" 
                   value={guard.nin || ""} 
                   onChange={(e) => updateGuard(guard.id, { nin: e.target.value }).then(loadGuards)}
-                  className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-0.5"
+                  className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px]"
                   placeholder="Not set"
                 />
               </div>
@@ -97,7 +109,7 @@ export function PeopleManager() {
                   type="text" 
                   value={guard.nssfNumber || ""} 
                   onChange={(e) => updateGuard(guard.id, { nssfNumber: e.target.value }).then(loadGuards)}
-                  className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-0.5"
+                  className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px]"
                   placeholder="Not set"
                 />
               </div>
@@ -105,19 +117,32 @@ export function PeopleManager() {
 
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase mb-2">Issued Kit</label>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 mb-4">
                 {KIT_ITEMS.map(item => (
-                  <label key={item} className="flex items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-lg border border-slate-100 cursor-pointer">
+                  <label key={item} className="flex items-center gap-1.5 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 cursor-pointer min-h-[44px]">
                     <input 
                       type="checkbox" 
                       checked={(guard.issuedKit || []).includes(item)}
                       onChange={() => toggleKit(guard, item)}
-                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                      className="rounded text-emerald-600 focus:ring-emerald-500 h-5 w-5"
                     />
-                    <span className="text-[11px] text-slate-700">{item}</span>
+                    <span className="text-sm text-slate-700">{item}</span>
                   </label>
                 ))}
               </div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Set 4-Digit PIN</label>
+              <input
+                type="password"
+                maxLength={4}
+                placeholder="****"
+                className="w-full border-b border-slate-300 text-center font-mono py-2 min-h-[44px] text-lg"
+                onBlur={(e) => {
+                  if (e.target.value.length === 4) {
+                    setGuardPin(guard, e.target.value);
+                    e.target.value = "";
+                  }
+                }}
+              />
             </div>
           </div>
         ))}

@@ -35,6 +35,7 @@ import {
 import { createArmouryLog, listArmouryLogs } from "./repositories/armoury";
 import { listIncidents } from "./repositories/incidents";
 import { getDatabase, initDatabase, closeDatabase } from "./db";
+import { sha256Hex } from "../lib/hash";
 
 const SEED_FLAG = "seeded";
 const SEED_FLAG_VALUE = "true";
@@ -487,7 +488,13 @@ export async function seedExecutiveDemo(): Promise<void> {
     nssfNumber: "NS123",
     issuedKit: ["Uniform x2", "Boots"]
   });
-  await createGuard({
+  // Update PINs to be real (1234, 2345, 3456)
+  const pin1 = "1234";
+  const salt1 = "s1";
+  const hash1 = await sha256Hex(`${pin1}|${salt1}`);
+  await updateGuard(g1.id, { pinHash: hash1, pinSalt: salt1 });
+
+  const g2 = await createGuard({
     name: "Grace Akello",
     badgeForceId: "G-102",
     role: "GUARD",
@@ -497,7 +504,12 @@ export async function seedExecutiveDemo(): Promise<void> {
     nin: "CF0987654321",
     issuedKit: ["Uniform x2"]
   });
-  await createGuard({
+  const pin2 = "2345";
+  const salt2 = "s2";
+  const hash2 = await sha256Hex(`${pin2}|${salt2}`);
+  await updateGuard(g2.id, { pinHash: hash2, pinSalt: salt2 });
+
+  const g3 = await createGuard({
     name: "Brian Mukasa",
     badgeForceId: "G-103",
     role: "MANAGER",
@@ -506,6 +518,10 @@ export async function seedExecutiveDemo(): Promise<void> {
     zoneId: "zone-nakawa",
     policeVettingStatus: "VERIFIED"
   });
+  const pin3 = "3456";
+  const salt3 = "s3";
+  const hash3 = await sha256Hex(`${pin3}|${salt3}`);
+  await updateGuard(g3.id, { pinHash: hash3, pinSalt: salt3 });
 
   // 5. 1 open armoury issue
   await createArmouryLog({

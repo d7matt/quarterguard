@@ -299,7 +299,13 @@ export function PatrolCheckIn() {
               <p className="font-semibold text-navy-950">{selectedSite.name}</p>
               <p className="text-sm text-slate-600">{selectedSite.clientName} • {selectedSite.areaZone}</p>
             </div>
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">VERIFIED</span>
+              <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                selectedSite.gateQrPayload.includes(selectedSite.gateCode) 
+                  ? "bg-emerald-100 text-emerald-800" 
+                  : "bg-red-100 text-red-800"
+              }`}>
+                {source === 'QR' ? "Verified QR Scan" : "Manual / Unverified"}
+              </span>
           </div>
 
           {selectedSite?.postOrders && (

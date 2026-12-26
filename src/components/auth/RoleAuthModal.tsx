@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getAuthContext, setLocalRole, signOut, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role } from "../../lib/auth";
+import { getAuthContext, setLocalRole, signOut, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role, activateDemoSandbox } from "../../lib/auth";
 import { CloudLoginModal } from "./CloudLoginModal";
 import { GuardPortal } from "../guard/GuardPortal";
 
@@ -140,15 +140,16 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
             >
               <span>🛡️</span> Guard / Supervisor PIN Login
             </button>
-            {/* 1-tap Demo Role Switcher — ONLY available when unauthenticated in local Demo Sandbox mode. */}
-            {isLocalDemoMode() && (
-              <button
-                onClick={() => setMode("roles")}
-                className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
-              >
-                <span>👤</span> Quick Role Switcher (Demo Mode)
-              </button>
-            )}
+            <button
+              onClick={() => {
+                activateDemoSandbox();
+                onClose();
+                window.location.reload();
+              }}
+              className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm shadow-sm flex items-center justify-center gap-2"
+            >
+              <span>🌐</span> Enter Offline Demo Sandbox
+            </button>
           </div>
         )}
 

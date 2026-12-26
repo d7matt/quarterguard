@@ -25,8 +25,9 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
   const [policeObRef, setPoliceObRef] = useState("");
   const [clientNotified, setClientNotified] = useState(false);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
-  const [lat, setLat] = useState<number>(0.3475);
-  const [lng, setLng] = useState<number>(32.5825);
+  const [lat, setLat] = useState<number | undefined>(undefined);
+  const [lng, setLng] = useState<number | undefined>(undefined);
+  const [gpsLabel, setGpsLabel] = useState<string>("GPS unavailable");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -40,12 +41,18 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         (pos) => {
           setLat(pos.coords.latitude);
           setLng(pos.coords.longitude);
+          setGpsLabel(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
         },
         () => {
+          setLat(undefined);
+          setLng(undefined);
+          setGpsLabel("GPS unavailable");
           setError("Failed to obtain current GPS location.");
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );
+    } else {
+      setGpsLabel("GPS unavailable");
     }
   }
 
@@ -73,8 +80,8 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
       await createIncident({
         siteId,
         occurredAtUtc: new Date().toISOString(),
-        lat,
-        lng,
+        lat: lat ?? 0,
+        lng: lng ?? 0,
         category,
         summary,
         actionTaken,
@@ -113,7 +120,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         areaZone: site?.areaZone,
         category,
         occurredAtUtc: new Date().toISOString(),
-        gps: { lat, lng },
+        gps: { lat: lat as any, lng: lng as any },
         summary,
       });
       await sendWhatsAppAlert(opsManagerPhone, text);
@@ -201,7 +208,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
           <label className="block text-xs font-semibold text-slate-600 mb-1">GPS & Time Lock</label>
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono bg-slate-100 px-3 py-2 rounded-xl text-slate-700 flex-1">
-              {lat.toFixed(4)}, {lng.toFixed(4)}
+              {gpsLabel}
             </span>
             <button
               type="button"

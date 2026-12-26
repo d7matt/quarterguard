@@ -11,7 +11,7 @@
  */
 
 import type { Guard, Site } from "../types/domain";
-import { createId, nowIso } from "./id";
+import { nowIso } from "./id";
 
 export interface AskariSetupExport {
   schemaVersion: number;
@@ -66,35 +66,27 @@ export interface StoredDeviceMetadata {
   privateKeyRef: string; // IndexedDB key ref for the non-extractable private key
 }
 
-/** Generate a non-extractable ECDSA P-256 keypair stored in IndexedDB. */
+import { getOrCreateDeviceKeypair } from "./deviceKeystore";
+
+/** Generate (or reuse) the persistent ECDSA P-256 keypair stored in IndexedDB. */
 export async function generateDeviceKeypair(): Promise<{
   publicKeyB64: string;
   privateKeyRef: string;
 }> {
-  if (typeof crypto.subtle === "undefined") {
-    throw new Error("Web Crypto API not available.");
-  }
+  const { publicKeyB64 } = await getOrCreateDeviceKeypair();
+  return { publicKeyB64, privateKeyRef: "zamu-device-keypair" };
+}
 
-  const keyPair = await crypto.subtle.generateKey(
-    {
-      name: "ECDSA",
-      namedCurve: "P-256",
-    },
-    true, // extractable: false (non-extractable)
-    ["sign", "verify"],
-  );
+/** Load the persisted device private key (always the same keypair). */
+export async function getDevicePrivateKey(): Promise<CryptoKey> {
+  const { privateKey } = await getOrCreateDeviceKeypair();
+  return privateKey;
+}
 
-  // Export public key in SPKI format, then base64url encode.
-  const exportedPublicKey = await crypto.subtle.exportKey("spki", keyPair.publicKey);
-  const publicKeyB64 = btoa(
-    String.fromCharCode(...Array.from(new Uint8Array(exportedPublicKey))),
-  );
-
-  // Store the private key in IndexedDB (non-extractable). We keep a ref string
-  // so the caller can persist it alongside device metadata.
-  const privateKeyRef = `private-key-${createId()}`;
-
-  return { publicKeyB64, privateKeyRef };
+/** Get the enrolled public key base64. */
+export async function getDevicePublicKeyB64(): Promise<string> {
+  const { publicKeyB64 } = await getOrCreateDeviceKeypair();
+  return publicKeyB64;
 }
 
 /** Sign a message string with the device's private key. Returns base64url signature. */

@@ -1,15 +1,45 @@
 import { supabase } from "../lib/supabase";
-import { getAuthContext } from "../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated } from "../lib/auth";
 import { listLogs, getDatabase } from "./dataService";
 
 export async function pushUnsyncedEvents(): Promise<number> {
-  if (!supabase) return 0;
+  if (!supabase || !isSupabaseAuthenticated()) return 0;
   const ctx = getAuthContext();
   if (!ctx?.membership) return 0;
+  const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+  if (!online) return 0;
+
   const logs = await listLogs();
-  const unsynced = logs.filter((l) => !l.syncedAtUtc);
+  const unsynced = logs.filter((l: any) => !l.syncedAtUtc);
   if (unsynced.length === 0) return 0;
-  const rows = unsynced.map((l) => ({ event_id: l.id, payload: l }));
+
+  const rows = unsynced.map((l: any) => ({
+    event_id: l.id,
+    company_id: ctx.membership!.companyId,
+    region_id: ctx.membership!.regionId,
+    zone_id: ctx.membership!.zoneId,
+    client_id: ctx.membership!.clientId,
+    site_id: l.siteId,
+    device_id: l.deviceId ?? "dev-1",
+    sequence_number: l.sequenceNumber ?? 0,
+    prev_event_hash: l.prevEventHash ?? "",
+    event_hash: l.eventHash ?? "",
+    kind: l.kind ?? "SCAN",
+    scanned_by_id: l.guardId,
+    guard_on_post_id: l.guardId,
+    device_timestamp_utc: l.timestampUtc,
+    lat: l.gps?.lat ?? null,
+    lng: l.gps?.lng ?? null,
+    accuracy_meters: l.gps?.accuracyMeters ?? null,
+    distance_from_site_meters: null,
+    verification_status: "VERIFIED",
+    fraud_flags: [],
+    status: l.status,
+    inspection: l.inspection ?? null,
+    notes: l.notes ?? "",
+    client_safe_summary: l.notes ?? "",
+  }));
+
   const { error } = await supabase.from("patrol_events").upsert(rows, { onConflict: "event_id", ignoreDuplicates: true });
   if (error) throw error;
   const db = await getDatabase();
@@ -21,15 +51,15 @@ export async function pushUnsyncedEvents(): Promise<number> {
 }
 
 export async function pullUpdates(): Promise<void> {
-  if (!supabase) return;
+  if (!supabase || !isSupabaseAuthenticated()) return;
   const ctx = getAuthContext();
   if (!ctx?.membership) return;
-  // Pull sites/guards/regions for the user's company/region into local storage.
-  // Lightweight: fetch and upsert; concrete mapping depends on schema. Keep minimal.
-  await supabase.from("sites").select("*");
-  await supabase.from("guards").select("*");
-  await supabase.from("regions").select("*");
-  await supabase.from("zones").select("*");
+  const m = ctx.membership;
+  let q = supabase.from("patrol_events").select("*").eq("company_id", m.companyId);
+  if (m.regionId) q = q.eq("region_id", m.regionId);
+  if (m.zoneId) q = q.eq("zone_id", m.zoneId);
+  if (m.clientId) q = q.eq("client_id", m.clientId);
+  await q;
 }
 
 export async function syncNow(): Promise<{ pushed: number }> {

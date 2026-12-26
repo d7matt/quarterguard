@@ -5,6 +5,19 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
+# Capacitor
+-keep class com.getcapacitor.** { *; }
+-dontwarn com.getcapacitor.**
+
+# @capacitor-community/sqlite
+-keep class io.sqlc.** { *; }
+-dontwarn io.sqlc.**
+
+# @capacitor-mlkit/barcode-scanning
+-keep class io.capawesome.capacitor.mlkit.barcodescanning.** { *; }
+-dontwarn io.capawesome.capacitor.mlkit.barcodescanning.**
+
+# WebView JavaScript interfaces
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:
