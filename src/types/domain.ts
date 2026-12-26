@@ -144,6 +144,7 @@ export interface PatrolEvent {
   status: CheckInStatus;
   notes: string;
   inspection?: InspectionData;
+  syncedAtUtc?: string;
 }
 
 export interface GpsLocation {
@@ -177,6 +178,7 @@ export interface CheckInLog {
   sequenceNumber?: number;
   prevEventHash?: string;
   eventHash?: string;
+  syncedAtUtc?: string;
 }
 
 export interface AppMetaRecord {

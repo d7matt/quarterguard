@@ -21,3 +21,9 @@ V2.9 complete.
 - Verified: `npx tsc --noEmit` (0 errors), `npm run build` (success), `npx cap sync` (success).
 
 V2.9.1 complete.
+
+## V3 Wave 1 — Cloud-Connected, Multi-Region & Role-Scoped
+- Installed @supabase/supabase-js; added src/lib/supabase.ts typed client (graceful null when env missing).
+- Added src/lib/auth.ts (email/password sign-in, user_memberships fetch, regions) and src/components/auth/CloudLoginModal.tsx.
+- Added syncedAtUtc to CheckInLog; created src/storage/cloudSync.ts (push unsynced events with ignoreDuplicates, pull updates).
+- Verified: tsc, vitest (110 tests), build, cap sync.
