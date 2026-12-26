@@ -9,7 +9,7 @@ import type { RosterAssignment, Site, Guard } from "../../types/domain";
 import { listSites } from "../../storage/repositories/sites";
 import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
-import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus } from "../../lib/roster";
+import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk } from "../../lib/roster";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 
 export function DeploymentRoster() {
@@ -20,6 +20,7 @@ export function DeploymentRoster() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [standbyReplacementGuardId, setStandbyReplacementGuardId] = useState<string | null>(null);
+  const [fatigueWarning, setFatigueWarning] = useState<string | null>(null);
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -58,6 +59,17 @@ export function DeploymentRoster() {
     }
   }
 
+  async function handleGuardSelect(guardId: string | null) {
+    setStandbyReplacementGuardId(guardId);
+    setFatigueWarning(null);
+    if (guardId) {
+      const risk = await checkFatigueRisk(guardId, todayStr, 'NIGHT');
+      if (risk.warning) {
+        setFatigueWarning("⚠️ Fatigue Alert: Guard worked the preceding 12-hour shift. Assigning here will result in 24h+ continuous duty.");
+      }
+    }
+  }
+
   async function handleAssignStandby(rosterId: string) {
     if (!standbyReplacementGuardId) {
       setError("Please select a replacement guard first.");
@@ -68,6 +80,7 @@ export function DeploymentRoster() {
       await assignStandbyReplacement(rosterId, standbyReplacementGuardId);
       await loadData();
       setStandbyReplacementGuardId(null);
+      setFatigueWarning(null);
       setSuccessMsg("Standby replacement assigned successfully.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to assign standby replacement.");
@@ -104,6 +117,7 @@ export function DeploymentRoster() {
 
       {error && <div className="p-4 rounded-2xl bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
       {successMsg && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">{successMsg}</div>}
+      {fatigueWarning && <div className="p-4 rounded-2xl bg-amber-50 text-amber-700 text-sm font-bold border border-amber-200">{fatigueWarning}</div>}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
@@ -136,7 +150,7 @@ export function DeploymentRoster() {
             label="Select Replacement Guard"
             siteId={null}
             value={standbyReplacementGuardId ?? null}
-            onChange={(guardId) => setStandbyReplacementGuardId(guardId)}
+            onChange={handleGuardSelect}
           />
         </div>
 

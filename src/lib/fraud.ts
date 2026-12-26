@@ -8,7 +8,7 @@
  * Blocking flags (event must be rejected/reviewed):
  *   GPS_MISSING, MANUAL_LOCATION, MOCK_LOCATION, POOR_GPS_ACCURACY,
  *   OUTSIDE_GEOFENCE, GEOFENCE_AMBIGUOUS, CLOCK_SKEW_DETECTED,
- *   OUT_OF_SEQUENCE_TIME, IMPOSSIBLE_TRAVEL
+ *   OUT_OF_SEQUENCE_TIME, IMPOSSIBLE_TRAVEL, INVALID_PIN
  *
  * Non-blocking flags (event accepted but flagged for review):
  *   DUPLICATE_SCAN, CLOCK_UNCHECKED, DEVICE_REBOOTED, OUTSIDE_SHIFT,
@@ -335,4 +335,69 @@ export function evaluateFraud(inputs: FraudInputs): FraudResult {
 
   const blocking = flags.some((f) => BLOCKING_FLAGS.includes(f));
   return { flags, blocking, reasons };
+}
+
+/**
+ * Wave A strict VERIFIED gate.
+ *
+ * A PatrolEvent may only be marked VERIFIED when ALL THREE are true:
+ *   (a) scanned via camera QR (source === 'QR', never manual site selection),
+ *   (b) live GPS fix inside site.geofenceRadiusMeters with isMock !== true,
+ *   (c) valid Guard 4-digit PIN verified against pinSalt/pinHash.
+ *
+ * Any manual site pick, missing GPS, mock GPS, missing/wrong Guard PIN, or
+ * outside-geofence fix saves as UNVERIFIED with explicit flags
+ * (MANUAL_LOCATION, GPS_MISSING, MOCK_LOCATION, OUTSIDE_GEOFENCE, INVALID_PIN)
+ * and requires supervisor approval before publishing to clients.
+ *
+ * Note: the CheckInSource enum in this app uses "QR" / "MANUAL_SITE" /
+ * "MANUAL_CODE"; the VERIFIED rule treats only "QR" as the camera QR scan.
+ */
+export function evaluateStrictVerified(inputs: {
+  source: string;
+  lat: number | null;
+  lng: number | null;
+  gpsTimestampUtc: string | null;
+  distanceFromSiteMeters: number | null;
+  site: Site | null;
+  isMockLocation: boolean;
+  pinOk: boolean;
+}): {
+  verificationStatus: "VERIFIED" | "UNVERIFIED";
+  disqualifyingFlags: FraudFlag[];
+  requiresApproval: boolean;
+} {
+  const { source, lat, lng, gpsTimestampUtc, distanceFromSiteMeters, site, isMockLocation, pinOk } = inputs;
+  const flags: FraudFlag[] = [];
+
+  const add = (flag: FraudFlag) => {
+    if (!flags.includes(flag)) flags.push(flag);
+  };
+
+  // (a) source must be camera QR scan; any manual pick disqualifies VERIFIED.
+  if (source !== "QR") {
+    add("MANUAL_LOCATION");
+  }
+
+  // (b) live GPS fix inside geofence, not mock.
+  const hasGpsFix = lat != null && lng != null && gpsTimestampUtc != null;
+  if (!hasGpsFix) {
+    add("GPS_MISSING");
+  } else if (isMockLocation) {
+    add("MOCK_LOCATION");
+  } else if (site && distanceFromSiteMeters != null && distanceFromSiteMeters > (site.geofenceRadiusMeters ?? 0)) {
+    add("OUTSIDE_GEOFENCE");
+  }
+
+  // (c) valid Guard PIN verified against pinSalt/pinHash.
+  if (!pinOk) {
+    add("INVALID_PIN");
+  }
+
+  const requiresApproval = flags.length > 0;
+  return {
+    verificationStatus: flags.length === 0 ? "VERIFIED" : "UNVERIFIED",
+    disqualifyingFlags: flags,
+    requiresApproval,
+  };
 }

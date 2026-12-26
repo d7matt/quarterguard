@@ -20,6 +20,11 @@ export async function getGuard(id: string): Promise<Guard | undefined> {
   return db.guards.get(id);
 }
 
+export async function getDutyOfficer(): Promise<Guard | undefined> {
+  const db = await getDatabase();
+  return db.guards.filter(g => g.role === 'DUTY_OFFICER' && g.active).first();
+}
+
 function validateGuardInput(input: GuardInput): void {
   if (!input.name || !input.name.trim()) throw new Error("Guard name is required.");
   if (!input.badgeForceId || !input.badgeForceId.trim()) throw new Error("Badge/force ID is required.");

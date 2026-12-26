@@ -9,12 +9,17 @@ import { listIncidents } from "../../storage/repositories/incidents";
 import { listSites } from "../../storage/repositories/sites";
 import { formatClientIncidentReport, computeMonthlyInvoiceProof, type InvoiceProofDTO } from "../../lib/reports";
 
-export function ClientReportView({}: { report?: any; client?: string; setClient?: any; clients?: string[] }) {
+import { publishEvent } from "../../storage/repositories/publishedEvents";
+
+export function ClientReportView({ report }: { report?: any; client?: string; setClient?: any; clients?: string[] }) {
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [invoiceProof, setInvoiceProof] = useState<InvoiceProofDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [publishedIds, setPublishedIds] = useState<Set<string>>(new Set());
+  const [publishingLog, setPublishingLog] = useState(false);
+  const [logPublished, setLogPublished] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -50,15 +55,63 @@ export function ClientReportView({}: { report?: any; client?: string; setClient?
     setTimeout(() => setCopiedId(null), 2500);
   }
 
+  async function handlePublishIncident(incident: StructuredIncident) {
+    const site = siteMap.get(incident.siteId);
+    await publishEvent({
+      clientId: site?.clientId || incident.siteId,
+      siteId: incident.siteId,
+      timestampUtc: incident.occurredAtUtc,
+      status: "INCIDENT",
+      notes: incident.clientSafeSummary,
+      category: incident.category,
+      inspectionSummary: `Action taken: ${incident.actionTaken}${incident.policeObRef ? ` | Police OB: ${incident.policeObRef}` : ''}`,
+    });
+    setPublishedIds((prev) => new Set(prev).add(incident.incidentId));
+  }
+
+  async function handlePublishPatrolLogs() {
+    if (!report || !report.logDetails) return;
+    setPublishingLog(true);
+    try {
+      for (const log of report.logDetails) {
+        const site = sites.find((s) => s.name === log.siteName);
+        if (site) {
+          await publishEvent({
+            clientId: site.clientId,
+            siteId: site.id,
+            timestampUtc: log.timestampUtc,
+            status: log.status,
+            notes: log.status === "ALL_CLEAR" ? "Patrol Check-In Verified" : (log.notes || "Patrol Check-In"),
+            inspectionSummary: `Verified patrol check-in at ${new Date(log.timestampUtc).toLocaleTimeString()}`,
+          });
+        }
+      }
+      setLogPublished(true);
+    } finally {
+      setPublishingLog(false);
+    }
+  }
+
   if (loading) {
     return <div className="p-6 text-sm text-slate-500">Loading Client Reports...</div>;
   }
 
   return (
     <div className="space-y-8">
-      <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
-        <h2 className="text-xl font-bold text-navy-950">Client-Ready Incident Reports</h2>
-        <p className="text-sm text-slate-500">Sanitized incident summaries ready to copy and share with clients (internal notes omitted). Built by Zamu (by QuarterGuard).</p>
+      <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-navy-950">Client-Ready Incident Reports</h2>
+          <p className="text-sm text-slate-500">Sanitized incident summaries ready to copy and share with clients (internal notes omitted). Built by Zamu (by QuarterGuard).</p>
+        </div>
+        {report && report.logDetails && report.logDetails.length > 0 && (
+          <button
+            onClick={handlePublishPatrolLogs}
+            disabled={publishingLog || logPublished}
+            className="shrink-0 rounded-2xl bg-emerald-600 text-white px-4 py-2.5 text-xs font-bold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+          >
+            {logPublished ? "✓ Patrol Logs Published to Client" : publishingLog ? "Publishing..." : "Approve & Publish Patrol Logs"}
+          </button>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -76,12 +129,21 @@ export function ClientReportView({}: { report?: any; client?: string; setClient?
                     <h3 className="text-base font-bold text-navy-950">{site ? site.name : "Unknown Site"}</h3>
                     <p className="text-xs text-slate-500">{new Date(inc.occurredAtUtc).toLocaleString()} · Category: {inc.category}</p>
                   </div>
-                  <button
-                    onClick={() => handleCopyCleanReport(inc)}
-                    className="rounded-xl bg-indigo-600 text-white px-4 py-2 text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
-                  >
-                    {copiedId === inc.incidentId ? "Copied Clean Report!" : "Copy Clean Report for Client"}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handlePublishIncident(inc)}
+                      disabled={publishedIds.has(inc.incidentId)}
+                      className="rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-semibold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+                    >
+                      {publishedIds.has(inc.incidentId) ? "✓ Published" : "Approve & Publish to Client"}
+                    </button>
+                    <button
+                      onClick={() => handleCopyCleanReport(inc)}
+                      className="rounded-xl bg-indigo-600 text-white px-4 py-2 text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                    >
+                      {copiedId === inc.incidentId ? "Copied Clean Report!" : "Copy Clean Report for Client"}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-2">

@@ -10,7 +10,7 @@
  * - Logs are never overwritten by seed/sample-log actions.
  */
 
-import type { AppMetaRecord, CheckInInput, CheckInLog, CheckInStatus, Guard, Site } from "../types/domain";
+import type { AppMetaRecord, CheckInInput, CheckInLog, CheckInStatus, Guard, Site, ClientContract, ClientInvoice, RosterAssignment } from "../types/domain";
 import {
   createCheckInLog,
   countLogs,
@@ -34,6 +34,8 @@ import {
 } from "./repositories/sites";
 import { createArmouryLog, listArmouryLogs } from "./repositories/armoury";
 import { listIncidents } from "./repositories/incidents";
+import { listRosterAssignments } from "./repositories/roster";
+import { publishEvent, listPublishedEvents, createNotification, listNotifications, acknowledgeNotification } from "./repositories/publishedEvents";
 import { getDatabase, initDatabase, closeDatabase } from "./db";
 import { sha256Hex } from "../lib/hash";
 
@@ -45,11 +47,15 @@ export type DataService = {
   listSites: () => Promise<Site[]>;
   listGuards: () => Promise<Guard[]>;
   listLogs: () => Promise<CheckInLog[]>;
+  listRosterAssignments: () => Promise<RosterAssignment[]>;
+  listClientContracts: () => Promise<ClientContract[]>;
+  listClientInvoices: () => Promise<ClientInvoice[]>;
   countLogs: () => Promise<number>;
   getLog: (id: string) => Promise<CheckInLog | undefined>;
   createSite: typeof createSite;
   createGuard: typeof createGuard;
   createCheckIn: typeof createCheckInLog;
+  getDutyOfficer: () => Promise<Guard | undefined>;
   resetAll: () => Promise<void>;
   seedSampleLogs: () => Promise<number>;
   seedExecutiveDemo: () => Promise<void>;
@@ -406,6 +412,26 @@ export async function listZones() {
   return db.zones.toArray();
 }
 
+export async function listClientContracts() {
+  const db = await getDatabase();
+  return db.clientContracts.toArray();
+}
+
+export async function listClientInvoices() {
+  const db = await getDatabase();
+  return db.clientInvoices.toArray();
+}
+
+export async function listCompanySubscriptions() {
+  const db = await getDatabase();
+  return db.companySubscriptions.toArray();
+}
+
+export async function getDutyOfficer() {
+  const db = await getDatabase();
+  return db.guards.filter(g => g.role === 'DUTY_OFFICER' && g.active).first();
+}
+
 export async function seedExecutiveDemo(): Promise<void> {
   await resetAllData();
 
@@ -523,6 +549,14 @@ export async function seedExecutiveDemo(): Promise<void> {
   const hash3 = await sha256Hex(`${pin3}|${salt3}`);
   await updateGuard(g3.id, { pinHash: hash3, pinSalt: salt3 });
 
+  // 4b. Client Contracts & Invoices
+  await db.clientContracts.bulkAdd([
+    { id: 'cc-1', clientId: 'c-ntinda', siteId: s1.id, dailyPostValueUgx: 50000, active: true },
+  ]);
+  await db.clientInvoices.bulkAdd([
+    { id: 'inv-1', clientId: 'c-ntinda', amountUgx: 1500000, dueDate: '2026-12-20', status: 'OVERDUE' },
+  ]);
+
   // 5. 1 open armoury issue
   await createArmouryLog({
     guardId: g1.id,
@@ -567,5 +601,11 @@ export {
   listGuards,
   listArmouryLogs,
   listIncidents,
+  listRosterAssignments,
+  publishEvent,
+  listPublishedEvents,
+  createNotification,
+  listNotifications,
+  acknowledgeNotification,
   resetAllData as resetAll,
 };

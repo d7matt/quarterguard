@@ -1,0 +1,262 @@
+import { useState, useEffect } from "react";
+import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification } from "../../types/domain";
+import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
+import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
+import { ScreenHeader } from "../ScreenHeader";
+
+export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
+  const [events, setEvents] = useState<PublishedClientEvent[]>([]);
+  const [contracts, setContracts] = useState<ClientContract[]>([]);
+  const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
+  const [notifications, setNotifications] = useState<ClientNotification[]>([]);
+  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox">("activity");
+
+  useEffect(() => {
+    async function loadClientData() {
+      try {
+        setLoading(true);
+        const [evs, cons, invs, notifs, sites] = await Promise.all([
+          listPublishedEvents(clientId),
+          listClientContracts(),
+          listClientInvoices(),
+          listNotifications(clientId),
+          listSites(),
+        ]);
+
+        const siteMap: Record<string, string> = {};
+        sites.forEach((s) => {
+          siteMap[s.id] = s.name;
+        });
+        setSiteNames(siteMap);
+
+        setEvents(evs);
+        setContracts(cons.filter((c) => c.clientId === clientId));
+        setInvoices(invs.filter((i) => i.clientId === clientId));
+        setNotifications(notifs);
+      } catch (err) {
+        console.error("Failed to load client portal data:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadClientData();
+  }, [clientId]);
+
+  const handleAcknowledge = async (notifId: string) => {
+    await acknowledgeNotification(notifId);
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, status: "READ", acknowledgedAtUtc: new Date().toISOString() } : n))
+    );
+  };
+
+  const totalOutstandingUgx = invoices
+    .filter((inv) => inv.status !== "PAID")
+    .reduce((sum, inv) => sum + inv.amountUgx, 0);
+
+  if (loading) {
+    return <div className="p-6 text-sm text-slate-500">Loading Client Portal...</div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <ScreenHeader
+        title="Client Security Portal"
+        description="Read-only view of published patrol events, active service contracts & invoice status."
+      />
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+          <p className="text-xs font-bold text-slate-500 uppercase">Active Sites & Contracts</p>
+          <p className="text-2xl font-black text-navy-950 mt-1">{contracts.length}</p>
+          <p className="text-xs text-emerald-600 font-semibold mt-0.5">Services Active</p>
+        </div>
+        <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+          <p className="text-xs font-bold text-slate-500 uppercase">Published Verified Events</p>
+          <p className="text-2xl font-black text-navy-950 mt-1">{events.length}</p>
+          <p className="text-xs text-slate-500 mt-0.5">Sanitized & Verified Logs</p>
+        </div>
+        <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+          <p className="text-xs font-bold text-slate-500 uppercase">Invoice Balance</p>
+          <p className="text-2xl font-black text-navy-950 mt-1">
+            UGX {totalOutstandingUgx.toLocaleString()}
+          </p>
+          <p className={`text-xs font-semibold mt-0.5 ${totalOutstandingUgx > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+            {totalOutstandingUgx > 0 ? "Payment Pending" : "Account Up to Date"}
+          </p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex rounded-2xl bg-slate-100 p-1.5 border border-slate-200">
+        <button
+          onClick={() => setActiveTab("activity")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
+            activeTab === "activity" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          🛡️ Published Patrol Activity
+        </button>
+        <button
+          onClick={() => setActiveTab("invoices")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
+            activeTab === "invoices" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          💳 Contracts & Balance
+        </button>
+        <button
+          onClick={() => setActiveTab("inbox")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition relative ${
+            activeTab === "inbox" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          📬 Notifications & Notices
+          {notifications.some((n) => n.status === "UNREAD") && (
+            <span className="ml-2 inline-block w-2 h-2 rounded-full bg-rose-500"></span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "activity" && (
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-950">Verified Patrol & Incident Log</h3>
+          {events.length === 0 ? (
+            <p className="text-sm text-slate-500 italic">No published events for your account yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {events.map((ev) => (
+                <div key={ev.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-sm text-navy-950">
+                      {siteNames[ev.siteId] || "Site"}
+                    </span>
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                        ev.status === "INCIDENT"
+                          ? "bg-rose-100 text-rose-800"
+                          : ev.status === "RELIEF_LATE"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {ev.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">{new Date(ev.timestampUtc).toLocaleString()}</p>
+                  <p className="text-sm text-slate-800 font-medium">{ev.notes}</p>
+                  {ev.inspectionSummary && (
+                    <p className="text-xs text-slate-600 italic bg-white p-2.5 rounded-xl border border-slate-100 mt-2">
+                      Inspection Details: {ev.inspectionSummary}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "invoices" && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Active Service Renewal Contracts</h3>
+            {contracts.length === 0 ? (
+              <p className="text-sm text-slate-500 italic">No active contracts found.</p>
+            ) : (
+              <div className="space-y-3">
+                {contracts.map((c) => (
+                  <div key={c.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex justify-between items-center">
+                    <div>
+                      <p className="font-bold text-sm text-navy-950">{siteNames[c.siteId] || "Site Contract"}</p>
+                      <p className="text-xs text-slate-500">Daily Post Rate: UGX {c.dailyPostValueUgx.toLocaleString()}</p>
+                    </div>
+                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                      Active Contract
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Invoices & Account Balance</h3>
+            {invoices.length === 0 ? (
+              <p className="text-sm text-slate-500 italic">No invoices issued yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {invoices.map((inv) => (
+                  <div key={inv.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex justify-between items-center">
+                    <div>
+                      <p className="font-bold text-sm text-navy-950">Invoice #{inv.id}</p>
+                      <p className="text-xs text-slate-500">Due Date: {inv.dueDate}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-black text-sm text-navy-950">UGX {inv.amountUgx.toLocaleString()}</p>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          inv.status === "PAID"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : inv.status === "OVERDUE"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "inbox" && (
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-950">In-App Notification Inbox</h3>
+          {notifications.length === 0 ? (
+            <p className="text-sm text-slate-500 italic">No notifications in your inbox.</p>
+          ) : (
+            <div className="space-y-3">
+              {notifications.map((n) => (
+                <div key={n.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <h4 className="font-bold text-sm text-navy-950">{n.title}</h4>
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                        n.status === "READ" ? "bg-slate-200 text-slate-700" : "bg-indigo-100 text-indigo-800 font-bold"
+                      }`}
+                    >
+                      {n.status}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-700">{n.message}</p>
+                  <div className="flex justify-between items-center pt-2">
+                    <span className="text-xs text-slate-400">{new Date(n.createdAtUtc).toLocaleString()}</span>
+                    {n.status === "UNREAD" ? (
+                      <button
+                        onClick={() => handleAcknowledge(n.id)}
+                        className="rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-indigo-700 transition"
+                      >
+                        Acknowledge Notice
+                      </button>
+                    ) : (
+                      <span className="text-xs text-emerald-600 font-semibold">
+                        ✓ Acknowledged at {new Date(n.acknowledgedAtUtc || "").toLocaleTimeString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

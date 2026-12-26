@@ -104,7 +104,11 @@ function SitesPage({ initialView, onNavigate }: { initialView?: SitesView; onNav
   );
 }
 
+import { getAuthContext } from "./lib/auth";
+import { ClientPortal } from "./components/client/ClientPortal";
+
 function CheckInPage() {
+
   return <PatrolCheckIn />;
 }
 
@@ -163,7 +167,10 @@ const PAGES: Record<TabId, React.ComponentType<{ onNavigate: (tab: TabId) => voi
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const auth = getAuthContext();
+  const role = auth?.membership?.role;
+
+  const [activeTab, setActiveTab] = useState<TabId>(role === 'CLIENT' ? 'incidents' : "dashboard");
   const [showCommandDrawer, setShowCommandDrawer] = useState(false);
 
   const handleNavigate = useCallback((tab: TabId) => {
@@ -194,6 +201,14 @@ export default function App() {
     return (
       <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
         <LoadingState label="Opening your local records" />
+      </AppShell>
+    );
+  }
+
+  if (role === 'CLIENT') {
+    return (
+      <AppShell activeTab="incidents" onNavigate={() => {}} hideNav>
+        <ClientPortal clientId={auth?.membership?.clientId || "c-ntinda"} />
       </AppShell>
     );
   }

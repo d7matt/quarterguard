@@ -10,7 +10,10 @@ import { listSites } from "../../storage/dataService";
 import { createIncident } from "../../storage/repositories/incidents";
 import { isCriticalException, getOpsManagerPhone, exceptionAlertText, sendWhatsAppAlert } from "../../lib/whatsapp";
 
+import { publishEvent } from "../../storage/repositories/publishedEvents";
+
 interface IncidentReportFormProps {
+
   sites: Site[];
   onSaved?: () => void;
   onCancel?: () => void;
@@ -34,6 +37,8 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
   const [showWhatsAppAlert, setShowWhatsAppAlert] = useState(false);
   const [opsManagerPhone, setOpsManagerPhoneLocal] = useState(getOpsManagerPhone());
   const [sendingAlert, setSendingAlert] = useState(false);
+  const [published, setPublished] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   async function handleCaptureGps() {
     if (navigator.geolocation) {
@@ -286,6 +291,40 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
       </div>
 
       <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+        <button
+          type="button"
+          disabled={publishing || published}
+          onClick={async () => {
+            if (!summary.trim() && !clientSafeSummary.trim()) {
+              setError("Please write summary text before publishing.");
+              return;
+            }
+            try {
+              setPublishing(true);
+              const siteList = await listSites();
+              const currentSite = siteList.find(s => s.id === siteId);
+              const targetClientId = currentSite?.clientId || siteId;
+              const safeText = clientSafeSummary.trim() || summary.trim() || `Sanitized Incident Report (${category})`;
+              await publishEvent({
+                clientId: targetClientId,
+                siteId,
+                timestampUtc: new Date().toISOString(),
+                status: "INCIDENT",
+                notes: safeText,
+                category,
+                inspectionSummary: `Category: ${category}. ${actionTaken ? `Action taken: ${actionTaken}` : ''}`,
+              });
+              setPublished(true);
+            } catch (err: unknown) {
+              setError(err instanceof Error ? err.message : "Failed to publish to client.");
+            } finally {
+              setPublishing(false);
+            }
+          }}
+          className="rounded-2xl bg-emerald-600 text-white px-5 py-3 text-sm font-semibold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+        >
+          {published ? "✓ Published to Client" : publishing ? "Publishing..." : "Approve & Publish to Client"}
+        </button>
         <button
           type="submit"
           disabled={loading}

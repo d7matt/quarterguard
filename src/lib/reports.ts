@@ -6,6 +6,10 @@ import type { CheckInLog, CheckInStatus, Guard, LocationMethod, CheckInSource, S
 import { nightShiftWindow } from "./compliance";
 import { computeVerifiedGuardDays } from "./roster";
 
+import { listSites } from "../storage/repositories/sites";
+import { listGuards } from "../storage/repositories/guards";
+import { listArmouryLogs } from "../storage/repositories/armoury";
+
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 export type ReportPeriodType = "last_night" | "today" | "last_24h" | "custom";
@@ -531,4 +535,26 @@ export function formatClientReportWhatsApp(dtos: ClientReportDTO[]): string {
 
 export function formatReportForWhatsApp(report: MorningReportData): string {
   return formatDirectorReportForWhatsApp(report);
+}
+
+export async function getPoliceLicencePackData() {
+  const [guards, sites, armoury] = await Promise.all([
+    listGuards(),
+    listSites(),
+    listArmouryLogs()
+  ]);
+
+  const activeGuards = guards.filter(g => g.active);
+  const vettedGuards = activeGuards.filter(g => g.policeVettingStatus === 'VERIFIED');
+  const nssfCompliant = activeGuards.filter(g => g.nssfNumber && g.nssfNumber.length > 0);
+  
+  return {
+    totalGuards: activeGuards.length,
+    vettedCount: vettedGuards.length,
+    nssfCount: nssfCompliant.length,
+    activeSites: sites.filter(s => s.active).length,
+    firearmMovementCount: armoury.length,
+    vettedPercentage: activeGuards.length > 0 ? (vettedGuards.length / activeGuards.length * 100).toFixed(1) : 0,
+    complianceStatus: vettedGuards.length === activeGuards.length ? 'FULLY COMPLIANT' : 'PENDING VETTING'
+  };
 }

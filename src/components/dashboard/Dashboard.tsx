@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents } from "../../storage/dataService";
-import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog } from "../../types/domain";
+import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
+import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription } from "../../types/domain";
 import type { TabId } from "../../brand";
+import { getAuthContext } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { ScreenHeader } from "../ScreenHeader";
+import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
 
 type ModuleCard = {
   title: string;
@@ -22,23 +24,38 @@ export function Dashboard({ onNavigate }: DashboardProps) {
   const [guards, setGuards] = useState<Guard[]>([]);
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [armoury, setArmoury] = useState<ArmouryLog[]>([]);
+  const [rosters, setRosters] = useState<RosterAssignment[]>([]);
+  const [contracts, setContracts] = useState<ClientContract[]>([]);
+  const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
+  const [subscriptions, setSubscriptions] = useState<CompanySubscription[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const auth = getAuthContext();
+  const isDirector = auth?.membership?.role === 'DIRECTOR';
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [s, l, g, i, a] = await Promise.all([
+      const [s, l, g, i, a, r, c, inv, sub] = await Promise.all([
         listSites(),
         listLogs(),
         listGuards(),
         listIncidents(),
         listArmouryLogs(),
+        listRosterAssignments(),
+        listClientContracts(),
+        listClientInvoices(),
+        listCompanySubscriptions(),
       ]);
       setSites(s);
       setLogs(l);
       setGuards(g);
       setIncidents(i);
       setArmoury(a);
+      setRosters(r);
+      setContracts(c);
+      setInvoices(inv);
+      setSubscriptions(sub);
       setLoading(false);
     })();
   }, []);
@@ -71,6 +88,22 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     ? "bg-emerald-50 text-emerald-900"
     : "bg-amber-50 text-amber-900";
 
+  // Silent sites: active sites with no check-in in the last 6 hours.
+  const SILENT_THRESHOLD_MS = 6 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const latestBySite = new Map<string, number>();
+  for (const l of logs) {
+    const t = new Date(l.timestampUtc).getTime();
+    const prev = latestBySite.get(l.siteId);
+    if (prev === undefined || t > prev) latestBySite.set(l.siteId, t);
+  }
+  const silentSites = activeSites.filter((site) => {
+    const last = latestBySite.get(site.id);
+    if (last === null || last === undefined) return true; // never checked in
+    return nowMs - last > SILENT_THRESHOLD_MS;
+  });
+  const silentCount = silentSites.length;
+
   const modules: ModuleCard[] = [
     { title: "Zamu — Parade Roster", subtitle: "Parade board & attendance", badge: rosterBadge, badgeClass: rosterBadgeClass, tab: "roster", icon: "roster" },
     { title: "Zamu — Sites & Gate QRs", subtitle: "Sites, QR codes", badge: `${activeSites.length} active`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "sites-qr", icon: "sites" },
@@ -86,6 +119,27 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     <div className="space-y-4">
       <ScreenHeader title="Command Hub" description="QuarterGuard operations overview." />
       
+      {isDirector && (
+        <div className="bg-navy-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-lg border-l-4 border-emerald-500">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400">QuarterGuard Zamu Subscription</p>
+            <p className="text-sm font-bold">
+              {subscriptions[0]?.planName || "Enterprise PSO License"} — {subscriptions[0]?.status || "ACTIVE"}
+            </p>
+            <p className="text-[10px] text-slate-400">
+              Valid until {subscriptions[0]?.expiryDate || "2027-12-31"}. Safety features (Check-In, Incidents, SOS, Sync) active.
+            </p>
+          </div>
+          <span className="text-xs font-bold bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/30">✓ SECURE</span>
+        </div>
+      )}
+
+      <MoneyAtRiskCard 
+        rosters={rosters} 
+        contracts={contracts} 
+        invoices={invoices} 
+      />
+
       {/* Pulse bar */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
@@ -101,6 +155,25 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           <p className={`text-xl font-bold ${weaponsOut > 0 ? "text-amber-700" : "text-slate-600"}`}>{weaponsOut}</p>
         </div>
       </div>
+
+      {/* Silent sites flag: > 6 hours without a check-in */}
+      {totalSites > 0 && (
+        <div className={`rounded-2xl border p-3 flex items-center justify-between ${
+          silentCount > 0 ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"
+        }`}>
+          <div>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Silent Sites</p>
+            <p className={`text-lg font-bold ${silentCount > 0 ? "text-amber-800" : "text-emerald-800"}`}>
+              {silentCount} of {totalSites}
+            </p>
+          </div>
+          <p className="text-sm text-slate-600">
+            {silentCount > 0
+              ? `${silentSites.map((s) => s.name).join(", ")} no check-in in 6+ hours`
+              : "All active sites checked in within 6 hours"}
+          </p>
+        </div>
+      )}
 
       {/* Module grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

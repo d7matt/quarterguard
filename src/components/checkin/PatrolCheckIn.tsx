@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { listSites, listGuards, createCheckIn, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
+import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
+import { isOnline, syncNow } from "../../storage/cloudSync";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 
 const LAST_GUARD_KEY = "askaripulse:lastGuardKey";
@@ -14,6 +16,7 @@ export function PatrolCheckIn() {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [selectedGuardId, setSelectedGuardId] = useState<string | null>(null);
+  const [pinOk, setPinOk] = useState(false);
   const [step, setStep] = useState<Step>("scan");
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [source, setSource] = useState<CheckInSource>("QR");
@@ -22,6 +25,7 @@ export function PatrolCheckIn() {
   const [locationMethod, setLocationMethod] = useState<"GPS" | "MANUAL">("GPS");
   const [manualLabel, setManualLabel] = useState("");
   const [gps, setGps] = useState<{ lat: number; lng: number; accuracyMeters?: number; capturedAt?: string } | undefined>();
+  const [isMockGps, setIsMockGps] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [torchOn, setTorchOn] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -30,6 +34,7 @@ export function PatrolCheckIn() {
   const [successMsg, setSuccessMsg] = useState("");
   const [manualCode, setManualCode] = useState("");
   const [postOrdersVerified, setPostOrdersVerified] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -47,8 +52,15 @@ export function PatrolCheckIn() {
   const selectedSite = useMemo(() => sites.find((s) => s.id === selectedSiteId), [sites, selectedSiteId]);
   const selectedGuard = useMemo(() => guards.find((g) => g.id === selectedGuardId), [guards, selectedGuardId]);
 
+  // Distance from the live GPS fix to the selected site (for the geofence gate).
+  const distanceFromSiteMeters = useMemo(() => {
+    if (!gps || !selectedSite) return null;
+    return haversineMeters(gps.lat, gps.lng, selectedSite.lat, selectedSite.lng);
+  }, [gps, selectedSite]);
+
   async function startCamera() {
     setCameraError("");
+    setVerifyError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
       streamRef.current = stream;
@@ -142,6 +154,7 @@ export function PatrolCheckIn() {
 
   async function captureGpsWithCountdown() {
     setCountdown(90);
+    setIsMockGps(false);
     if (!navigator.geolocation) {
       setLocationMethod("MANUAL");
       setCountdown(null);
@@ -166,11 +179,14 @@ export function PatrolCheckIn() {
           capturedAt: new Date().toISOString(),
         });
         setLocationMethod("GPS");
+        setIsMockGps(false);
       },
       () => {
         clearInterval(interval);
         setCountdown(null);
         setLocationMethod("MANUAL");
+        setGps(undefined);
+        setIsMockGps(false);
       },
       { enableHighAccuracy: true, timeout: 90000 },
     );
@@ -190,8 +206,24 @@ export function PatrolCheckIn() {
     }
   }, [step, selectedSiteId, selectedGuardId]);
 
+  // Guard PIN verification via GuardLookupInput (requirePin).
+  // onAuthenticate fires only after a valid 4-digit PIN is checked against pinSalt/pinHash.
+  const handleGuardAuthenticated = useCallback((guardId: string) => {
+    setSelectedGuardId(guardId);
+    setPinOk(true);
+    setVerifyError("");
+  }, []);
+
+  const handleGuardChange = useCallback((guardId: string | null) => {
+    setSelectedGuardId(guardId ?? null);
+    // Picking a (new) guard invalidates the PIN until it is re-verified.
+    setPinOk(false);
+    setVerifyError("");
+  }, []);
+
   async function save() {
     if (!selectedSite || !selectedGuard) return;
+    setVerifyError("");
     const input = {
       siteId: selectedSiteId,
       guardId: selectedGuardId,
@@ -208,11 +240,45 @@ export function PatrolCheckIn() {
       alert(v.errors.join("\n"));
       return;
     }
+
+    // Wave A strict VERIFIED gate: QR scan + live GPS inside geofence + valid Guard PIN.
+    const strict = evaluateStrictVerified({
+      source,
+      lat: locationMethod === "GPS" ? gps?.lat ?? null : null,
+      lng: locationMethod === "GPS" ? gps?.lng ?? null : null,
+      gpsTimestampUtc: locationMethod === "GPS" ? gps?.capturedAt ?? null : null,
+      distanceFromSiteMeters: locationMethod === "GPS" ? distanceFromSiteMeters : null,
+      site: selectedSite,
+      isMockLocation: isMockGps,
+      pinOk,
+    });
+
+    if (!pinOk && source === "QR") {
+      // PIN is mandatory for VERIFIED; prompt via GuardLookupInput requirePin flow.
+      setVerifyError("Guard PIN must be verified before saving.");
+      return;
+    }
+
+    const logInput = {
+      ...input,
+      verificationStatus: strict.verificationStatus,
+      fraudFlags: strict.disqualifyingFlags,
+    } as any;
+
     setSaving(true);
     try {
-      await createCheckIn(input as any);
-      setSuccessMsg(`Saved: ${selectedSite.name} • ${selectedGuard.name} • ${status} • ${locationMethod}`);
+      await createCheckIn(logInput);
+      setSuccessMsg(
+        `Saved: ${selectedSite.name} • ${selectedGuard.name} • ${strict.verificationStatus}${strict.disqualifyingFlags.length ? ` (${strict.disqualifyingFlags.join(", ")})` : ""}`,
+      );
       setStep("success");
+
+      // Trigger sync when online (store-and-forward: row stays in outbox until pushed).
+      if (isOnline()) {
+        void syncNow().catch(() => {
+          // Backoff is recorded per-row in cloudSync; next trigger retries.
+        });
+      }
     } catch (e: any) {
       alert(e?.message || "Save failed");
     } finally {
@@ -226,7 +292,9 @@ export function PatrolCheckIn() {
     setStatus("ALL_CLEAR");
     setManualLabel("");
     setGps(undefined);
+    setIsMockGps(false);
     setDuplicate(false);
+    setVerifyError("");
     setStep("scan");
   }
 
@@ -255,8 +323,14 @@ export function PatrolCheckIn() {
           label="Guard"
           siteId={selectedSiteId || undefined}
           value={selectedGuardId ?? null}
-          onChange={(guardId) => setSelectedGuardId(guardId)}
+          requirePin={true}
+          onAuthenticate={handleGuardAuthenticated}
+          onChange={handleGuardChange}
         />
+        {verifyError && <p className="text-sm text-red-600">{verifyError}</p>}
+        <p className="text-xs text-slate-500">
+          VERIFIED requires: camera QR scan + live GPS inside site geofence + verified 4-digit Guard PIN.
+        </p>
       </div>
 
       {step === "scan" && (
@@ -280,6 +354,7 @@ export function PatrolCheckIn() {
               <option value="">Choose site</option>
               {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
+            <p className="text-xs text-red-600">Manual site pick saves as UNVERIFIED (requires supervisor approval).</p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
@@ -300,9 +375,8 @@ export function PatrolCheckIn() {
               <p className="text-sm text-slate-600">{selectedSite.clientName} • {selectedSite.areaZone}</p>
             </div>
               <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                selectedSite.gateQrPayload.includes(selectedSite.gateCode) 
-                  ? "bg-emerald-100 text-emerald-800" 
-                  : "bg-red-100 text-red-800"
+                source === 'QR' ? "bg-emerald-100 text-emerald-800" 
+                : "bg-red-100 text-red-800"
               }`}>
                 {source === 'QR' ? "Verified QR Scan" : "Manual / Unverified"}
               </span>
@@ -319,10 +393,10 @@ export function PatrolCheckIn() {
              </div>
            )}
 
-           {duplicate && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
-              Duplicate warning: same guard/site within 2 minutes. You can still save.
-            </div>
+          {duplicate && (
+           <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+             Duplicate warning: same guard/site within 2 minutes. You can still save.
+           </div>
           )}
 
           <div>
@@ -362,11 +436,14 @@ export function PatrolCheckIn() {
             {locationMethod === "MANUAL" && (
               <input value={manualLabel} onChange={(e) => setManualLabel(e.target.value)} placeholder="Location label" className="w-full rounded-2xl border border-slate-300 px-3 py-2 mt-2" />
             )}
+            {locationMethod === "GPS" && selectedSite && distanceFromSiteMeters != null && (
+              <p className="text-xs text-slate-600 mt-1">Distance from site: {distanceFromSiteMeters.toFixed(0)}m (geofence {selectedSite.geofenceRadiusMeters}m)</p>
+            )}
           </div>
 
           <div className="flex gap-2">
             <button onClick={() => setStep("scan")} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold">Back</button>
-            <button onClick={save} disabled={saving || !selectedGuardId} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold disabled:opacity-50">
+            <button onClick={save} disabled={saving || !selectedGuardId || !pinOk} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold disabled:opacity-50">
               {saving ? "Saving…" : "Save check-in"}
             </button>
           </div>

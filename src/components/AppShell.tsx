@@ -1,21 +1,56 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { CheckIcon } from "./CheckIcon";
 import { BrandLockup } from "./BrandMark";
 import { BottomNav } from "./BottomNav";
 import { brand, type TabId } from "../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated } from "../lib/auth";
 import { RoleAuthModal } from "./auth/RoleAuthModal";
+import { getSyncStatus, registerSyncTriggers, syncNow } from "../storage/cloudSync";
 
 type AppShellProps = {
   activeTab: TabId;
   onNavigate: (tab: TabId) => void;
   children: React.ReactNode;
+  hideNav?: boolean;
 };
 
-export function AppShell({ activeTab, onNavigate, children }: AppShellProps) {
+export function AppShell({ activeTab, onNavigate, children, hideNav = false }: AppShellProps) {
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<{
+    pill: string;
+    queued: number;
+    synced: boolean;
+    syncing: boolean;
+    offlineQueued: number;
+  }>({ pill: "Offline · 0 Queued", queued: 0, synced: false, syncing: false, offlineQueued: 0 });
   const ctx = getAuthContext();
   const currentRole = ctx?.membership?.role;
+
+  // Refresh sync status on mount, on online/resume triggers, and after saves.
+  const refreshStatus = useCallback(async () => {
+    const status = await getSyncStatus();
+    setSyncStatus({
+      pill: status.pill,
+      queued: status.queued,
+      synced: status.synced,
+      syncing: status.syncing,
+      offlineQueued: status.offlineQueued,
+    });
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  // Register durable store-and-forward sync triggers (Wave A):
+  // (b) window online event, (c) Capacitor appStateChange resume.
+  // (a) event save when online is handled by PatrolCheckIn / dataService callers.
+  useEffect(() => {
+    const unregister = registerSyncTriggers(() => {
+      void refreshStatus();
+    });
+    return unregister;
+  }, [refreshStatus]);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-slate-100">
@@ -37,6 +72,35 @@ export function AppShell({ activeTab, onNavigate, children }: AppShellProps) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Sync status pill: Synced · HH:MM · Syncing (N) · Offline · N Queued */}
+              <span
+                title={syncStatus.syncing ? "Syncing outbox queue…" : syncStatus.synced ? "All events synced to cloud" : `Offline: ${syncStatus.offlineQueued} events queued locally`}
+                className={`hidden sm:inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold ring-1 ${
+                  syncStatus.syncing
+                    ? "bg-amber-50 ring-amber-200 text-amber-900"
+                    : syncStatus.synced
+                    ? "bg-emerald-50 ring-emerald-200 text-emerald-900"
+                    : "bg-slate-100 ring-slate-200 text-slate-700"
+                }`}
+              >
+                {syncStatus.syncing ? (
+                  <>
+                    <span className="h-3 w-3 rounded-full animate-pulse bg-amber-500" />
+                    Syncing ({syncStatus.queued})
+                  </>
+                ) : syncStatus.synced ? (
+                  <>
+                    <CheckIcon className="h-3 w-3 text-emerald-700" />
+                    {syncStatus.pill}
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-slate-400" />
+                    {syncStatus.pill}
+                  </>
+                )}
+              </span>
+
               {isSupabaseAuthenticated() ? (
                 <span
                   title="Connected to Supabase Cloud"
@@ -56,7 +120,11 @@ export function AppShell({ activeTab, onNavigate, children }: AppShellProps) {
               )}
 
               <button
-                onClick={() => setShowAuthModal(true)}
+                onClick={async () => {
+                  await syncNow();
+                  void refreshStatus();
+                  setShowAuthModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-full bg-navy-950 px-3 py-1 text-[0.75rem] font-semibold text-white shadow-sm hover:bg-navy-900 transition"
               >
                 <span>👤</span>
@@ -83,7 +151,7 @@ export function AppShell({ activeTab, onNavigate, children }: AppShellProps) {
           )}
         </main>
 
-        <BottomNav activeTab={activeTab} onNavigate={onNavigate} />
+        {!hideNav && <BottomNav activeTab={activeTab} onNavigate={onNavigate} />}
 
         {showAuthModal && <RoleAuthModal onClose={() => setShowAuthModal(false)} />}
       </div>

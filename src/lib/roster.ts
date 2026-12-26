@@ -199,3 +199,71 @@ export async function computeVerifiedGuardDays(startDate: string, endDate: strin
 
   return siteGuardDays;
 }
+
+/**
+ * Checks if a guard has worked the immediately preceding shift.
+ */
+export async function checkFatigueRisk(guardId: string, shiftDate: string, shiftType: ShiftType): Promise<{ consecutiveShifts: number; warning: boolean }> {
+  const rosters = await listRosterAssignments();
+  
+  // Previous shift calculation
+  let prevDate = shiftDate;
+  let prevType: ShiftType = shiftType === 'NIGHT' ? 'DAY' : 'NIGHT';
+  if (shiftType === 'DAY') {
+    const d = new Date(shiftDate);
+    d.setDate(d.getDate() - 1);
+    prevDate = d.toISOString().split('T')[0];
+  }
+
+  const prevShift = rosters.find(r => 
+    r.assignedGuardId === guardId && 
+    r.shiftDate === prevDate && 
+    r.shiftType === prevType &&
+    (r.status === 'CLOCKED_IN' || r.status === 'LATE' || r.status === 'REPLACED')
+  );
+
+  if (prevShift) {
+    return { consecutiveShifts: 2, warning: true };
+  }
+
+  return { consecutiveShifts: 1, warning: false };
+}
+
+export async function getGuardShiftStatement(guardId: string, month: string) {
+  const rosters = await listRosterAssignments();
+  const monthPrefix = month; // e.g., "2026-12"
+  const guardRosters = rosters.filter(r => 
+    r.assignedGuardId === guardId && 
+    r.shiftDate.startsWith(monthPrefix) &&
+    (r.status === 'CLOCKED_IN' || r.status === 'LATE' || r.status === 'REPLACED')
+  );
+
+  let totalHours = 0;
+  let doubleShifts = 0;
+  
+  // To find double shifts, we check consecutive assignments
+  for (let i = 0; i < guardRosters.length; i++) {
+    totalHours += 12; // Standard 12h shift
+    const r = guardRosters[i];
+    
+    let nextDate = r.shiftDate;
+    let nextType: ShiftType = r.shiftType === 'NIGHT' ? 'DAY' : 'NIGHT';
+    if (r.shiftType === 'NIGHT') {
+      const d = new Date(r.shiftDate);
+      d.setDate(d.getDate() + 1);
+      nextDate = d.toISOString().split('T')[0];
+    }
+
+    const hasNext = guardRosters.some(nr => nr.shiftDate === nextDate && nr.shiftType === nextType);
+    if (hasNext) {
+      doubleShifts++;
+    }
+  }
+
+  return {
+    totalHours,
+    doubleShifts,
+    shiftCount: guardRosters.length,
+    shifts: guardRosters
+  };
+}

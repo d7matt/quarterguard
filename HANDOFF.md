@@ -1,31 +1,35 @@
-﻿- [x] **Wave 4: Android Release Signing, Manifest Hardening & APK Size Optimization:**
-    - Manifest Hardening: Set `android:allowBackup="false"` and `android:usesCleartextTraffic="false"`.
-    - Capacitor Hardening: Set `androidScheme: 'https'`.
-    - Release Signing: Configured `signingConfigs.release` reading from `android/app/keystore.properties`.
-    - R8 Shrinking: Enabled `minifyEnabled true`, `shrinkResources true`, and added ProGuard rules for Capacitor, SQLite, Barcode Scanning, and WebView.
-    - ABI Splits: Enabled `splits.abi` to drop x86 emulator bloat (only armeabi-v7a and arm64-v8a).
-    - Security: Added `android/app/keystore.properties` to `.gitignore`.
-    - Verified: `tsc --noEmit`, `vitest`, `npm run build`, and `cap sync` passed.
+﻿# HANDOFF - Wave C (Supervisor Publish Gate, Client Portal & Notifications)
 
+## Completed Tasks
 
-- [x] **Unified Versioning (3.3.0):**
-    - Set version "3.3.0" in `src/brand.ts`.
-    - Removed redundant version/label display from `src/components/AppShell.tsx`.
-- [x] **Mobile UI Fixes (360px Header):**
-    - Refactored `AppShell` header into a clean single-row app bar.
-    - Added responsive utilities to prevent clipping on 360px widths (flex items-center justify-between gap-2).
-    - Removed stacked breadcrumb components on inner screens.
-- [x] **Bottom-Bar Routing:**
-    - Verified routing: Reports opens `MorningReport` correctly.
-    - Verified routing: Command opens `CommandCenterDrawer` without duplicating Home.
-- [x] **360px Touch Targets & PeopleManager:**
-    - Ensured "+ Add Site" button in `SiteList.tsx` is responsive.
-    - Enlarged interactive elements in `PeopleManager.tsx` to meet 44px touch target standards (`min-h-[44px]`).
-- [x] **Capacitor Native Share:**
-    - Refactored `src/components/sites/QrView.tsx`:
-        - Removed reliance on `window.print()` for mobile.
-        - Added Capacitor FileSystem/Share logic (write to `Directory.Cache`, then share) when on native platforms.
-        - Kept `window.print()` fallback for desktop web.
-- [x] **Verified Build:**
-    - `npx tsc --noEmit` -> Passed.
-    - `npm run build` -> Passed.
+### 1. Supervisor "Approve & Publish to Client" Gate
+- **Data Model**: Added `PublishedClientEvent` type to `src/types/domain.ts` and new Dexie tables `publishedClientEvents`, `clientNotifications`, `companySubscriptions` (DB Version 8 migration).
+- **Repository Layer**: Added `src/storage/repositories/publishedEvents.ts` exposing `publishEvent`, `listPublishedEvents`, `createNotification`, `listNotifications`, `acknowledgeNotification`.
+- **Data Service**: `src/storage/dataService.ts` now exports `publishEvent`, `listPublishedEvents`, `createNotification`, `listNotifications`, `acknowledgeNotification`, `listCompanySubscriptions`.
+- **Incident Report Form** (`src/components/checkin/IncidentReportForm.tsx`): Added "Approve & Publish to Client" button that writes only to `public.published_client_events` using sanitized client-safe text — never exposing raw patrol_events or guards columns.
+- **Morning Report / ClientReportView** (`src/components/reports/ClientReportView.tsx`): Added "Approve & Publish Patrol Logs" (publishes verified patrol check-ins as sanitized client events) plus per-incident "Approve & Publish to Client" button alongside the existing Copy Clean Report action.
+- **Subscription Guard**: `src/components/dashboard/Dashboard.tsx` now shows the company_subscriptions/Zamu subscription banner only when `role === 'DIRECTOR'` and confirms safety features (Check-In, Incidents, SOS, Sync) remain active during the grace period.
+
+### 2. Read-Only Client Portal & Notification Inbox
+- **Routing** (`src/App.tsx`): When logged in with `role === 'CLIENT'`, the app routes exclusively to `ClientPortal.tsx` with navigation disabled and BottomNav hidden.
+- **ClientPortal.tsx** (`src/components/client/ClientPortal.tsx` — new): Read-only client portal reading `published_client_events`, `client_contracts` (service renewal & invoice balance), and `client_notifications`. In-App Inbox with Read/Unread status and an "Acknowledge Notice" button that logs `acknowledged_at`.
+- **Shell** (`src/components/AppShell.tsx`): Added optional `hideNav` prop to suppress bottom navigation for the client portal.
+
+### 3. Verification & Sync
+- `npx tsc --noEmit` passed with zero errors.
+- `npx vitest run` passed (127 tests).
+- `npm run build` passed (production build clean).
+- `npx cap sync` completed successfully.
+
+## Files Modified/Created
+- `src/types/domain.ts` (Added PublishedClientEvent, ClientNotification, CompanySubscription types)
+- `src/storage/db.ts` (Version 8 migration with new tables)
+- `src/storage/dataService.ts` (Added publish/notification/subscription list functions & exports)
+- `src/storage/repositories/publishedEvents.ts` (New repository layer)
+- `src/components/checkin/IncidentReportForm.tsx` (Added Approve & Publish to Client gate)
+- `src/components/reports/ClientReportView.tsx` (Added patrol-log & incident publish actions)
+- `src/components/reports/MorningReport.tsx` (Tab wiring intact)
+- `src/components/client/ClientPortal.tsx` (New read-only client portal with inbox & acknowledge)
+- `src/App.tsx` (CLIENT role routes exclusively to ClientPortal, nav disabled)
+- `src/components/AppShell.tsx` (Added hideNav prop)
+- `src/components/dashboard/Dashboard.tsx` (DIRECTOR-only subscription banner)

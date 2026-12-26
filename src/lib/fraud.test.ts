@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { evaluateFraud, haversineMeters } from "./fraud";
+import { evaluateFraud, evaluateStrictVerified, haversineMeters } from "./fraud";
 import type { PatrolEvent, Site, FraudFlag } from "../types/domain";
 
 // ---------------------------------------------------------------------------
@@ -429,3 +429,86 @@ describe("blocking classification", () => {
     expect(r.reasons).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Wave A strict VERIFIED gate (evaluateStrictVerified)
+// ---------------------------------------------------------------------------
+
+function strictInputs(overrides: Partial<Parameters<typeof evaluateStrictVerified>[0]> = {}) {
+  return {
+    source: "QR",
+    lat: 0.3476,
+    lng: 32.5825,
+    gpsTimestampUtc: now(),
+    distanceFromSiteMeters: 5,
+    site: site(),
+    isMockLocation: false,
+    pinOk: true,
+    ...overrides,
+  } as Parameters<typeof evaluateStrictVerified>[0];
+}
+
+describe("evaluateStrictVerified (Wave A gate)", () => {
+  it("VERIFIED when QR + live GPS inside geofence + valid PIN", () => {
+    const r = evaluateStrictVerified(strictInputs());
+    expect(r.verificationStatus).toBe("VERIFIED");
+    expect(r.disqualifyingFlags).toEqual([]);
+    expect(r.requiresApproval).toBe(false);
+  });
+
+  it("UNVERIFIED + MANUAL_LOCATION when site is manually picked (source MANUAL_SITE)", () => {
+    const r = evaluateStrictVerified(strictInputs({ source: "MANUAL_SITE", pinOk: true }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("MANUAL_LOCATION");
+    expect(r.requiresApproval).toBe(true);
+  });
+
+  it("UNVERIFIED + MANUAL_LOCATION when source is MANUAL_CODE", () => {
+    const r = evaluateStrictVerified(strictInputs({ source: "MANUAL_CODE", pinOk: true }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("MANUAL_LOCATION");
+  });
+
+  it("UNVERIFIED + GPS_MISSING when no GPS fix", () => {
+    const r = evaluateStrictVerified(strictInputs({ lat: null, lng: null, gpsTimestampUtc: null }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("GPS_MISSING");
+  });
+
+  it("UNVERIFIED + MOCK_GPS when isMockLocation is true", () => {
+    const r = evaluateStrictVerified(strictInputs({ isMockLocation: true }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("MOCK_LOCATION");
+  });
+
+  it("UNVERIFIED + OUTSIDE_GEOFENCE when GPS fix outside site radius", () => {
+    const r = evaluateStrictVerified(strictInputs({ distanceFromSiteMeters: 500, site: site({ geofenceRadiusMeters: 75 }) }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("OUTSIDE_GEOFENCE");
+  });
+
+  it("UNVERIFIED + INVALID_PIN when PIN missing or wrong", () => {
+    const r = evaluateStrictVerified(strictInputs({ pinOk: false }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("INVALID_PIN");
+  });
+
+  it("accumulates all disqualifying flags when multiple rules fail", () => {
+    const r = evaluateStrictVerified(
+      strictInputs({ source: "MANUAL_SITE", lat: null, lng: null, gpsTimestampUtc: null, pinOk: false }),
+    );
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("MANUAL_LOCATION");
+    expect(r.disqualifyingFlags).toContain("GPS_MISSING");
+    expect(r.disqualifyingFlags).toContain("INVALID_PIN");
+    expect(r.requiresApproval).toBe(true);
+  });
+
+  it("no site => geofence cannot be verified; missing GPS still disqualifies", () => {
+    const r = evaluateStrictVerified(strictInputs({ site: null, pinOk: true, lat: null, lng: null, gpsTimestampUtc: null }));
+    expect(r.verificationStatus).toBe("UNVERIFIED");
+    expect(r.disqualifyingFlags).toContain("GPS_MISSING");
+    expect(r.requiresApproval).toBe(true);
+  });
+});
+

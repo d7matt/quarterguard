@@ -3,10 +3,11 @@
  */
 
 import Dexie, { type Table } from "dexie";
-import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog, Region, Zone } from "../types/domain";
+import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog, Region, Zone, ClientContract, ClientInvoice, PublishedClientEvent, ClientNotification, CompanySubscription } from "../types/domain";
 
 const DB_NAME = "askaripulse";
-const DB_VERSION = 6;
+
+const DB_VERSION = 8;
 
 class AskariPulseDb extends Dexie {
   sites!: Table<Site, string>;
@@ -18,6 +19,11 @@ class AskariPulseDb extends Dexie {
   regions!: Table<Region, string>;
   zones!: Table<Zone, string>;
   meta!: Table<AppMetaRecord, string>;
+  clientContracts!: Table<ClientContract, string>;
+  clientInvoices!: Table<ClientInvoice, string>;
+  publishedClientEvents!: Table<PublishedClientEvent, string>;
+  clientNotifications!: Table<ClientNotification, string>;
+  companySubscriptions!: Table<CompanySubscription, string>;
 
   constructor() {
     super(DB_NAME);
@@ -51,6 +57,30 @@ class AskariPulseDb extends Dexie {
       armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
       meta: "key",
     });
+    this.version(6).stores({
+      sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId",
+      guards: "id, active, badgeForceId, role, policeVettingStatus, regionId, zoneId",
+      logs: "id, siteId, guardId, timestampUtc, status, sequenceNumber",
+      rosterAssignments: "id, siteId, shiftDate, shiftType, assignedGuardId, status",
+      incidents: "incidentId, siteId, occurredAtUtc, category",
+      armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
+      regions: "id, companyId, name",
+      zones: "id, companyId, regionId, name",
+      meta: "key",
+    });
+    this.version(7).stores({
+      sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId",
+      guards: "id, active, badgeForceId, role, policeVettingStatus, regionId, zoneId",
+      logs: "id, siteId, guardId, timestampUtc, status, sequenceNumber",
+      rosterAssignments: "id, siteId, shiftDate, shiftType, assignedGuardId, status",
+      incidents: "incidentId, siteId, occurredAtUtc, category",
+      armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
+      regions: "id, companyId, name",
+      zones: "id, companyId, regionId, name",
+      clientContracts: "id, clientId, siteId, active",
+      clientInvoices: "id, clientId, status, dueDate",
+      meta: "key",
+    });
     this.version(DB_VERSION).stores({
       sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId",
       guards: "id, active, badgeForceId, role, policeVettingStatus, regionId, zoneId",
@@ -60,6 +90,11 @@ class AskariPulseDb extends Dexie {
       armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
       regions: "id, companyId, name",
       zones: "id, companyId, regionId, name",
+      clientContracts: "id, clientId, siteId, active",
+      clientInvoices: "id, clientId, status, dueDate",
+      publishedClientEvents: "id, clientId, siteId",
+      clientNotifications: "id, clientId, status",
+      companySubscriptions: "id, companyId",
       meta: "key",
     });
   }

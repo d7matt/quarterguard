@@ -54,7 +54,8 @@ export type FraudFlag =
   | "AMMO_DISCREPANCY"
   | "WEAPON_SERIAL_MISMATCH"
   | "WEAPON_UNATTENDED"
-  | "UNMANNED_POST_ALERT";
+  | "UNMANNED_POST_ALERT"
+  | "INVALID_PIN";
 
 export type PatrolEventKind = "SCAN" | "HANDOVER" | "DUTY_LOG" | "VOID";
 
@@ -126,6 +127,52 @@ export interface Guard {
   issuedKit?: string[];
 }
 
+export interface ClientContract {
+  id: string;
+  clientId: string;
+  siteId: string;
+  dailyPostValueUgx: number;
+  active: boolean;
+}
+
+export interface ClientInvoice {
+  id: string;
+  clientId: string;
+  amountUgx: number;
+  dueDate: string;
+  status: 'PENDING' | 'PAID' | 'OVERDUE';
+}
+
+export interface PublishedClientEvent {
+  id: string;
+  clientId: string;
+  siteId: string;
+  timestampUtc: string;
+  status: CheckInStatus;
+  notes: string;
+  category?: string; // For incidents
+  inspectionSummary?: string; // Sanitized inspection info
+}
+
+export interface ClientNotification {
+  id: string;
+  clientId: string;
+  title: string;
+  message: string;
+  createdAtUtc: string;
+  status: 'UNREAD' | 'READ';
+  acknowledgedAtUtc?: string;
+}
+
+export interface CompanySubscription {
+  id: string;
+  companyId: string;
+  planName: string;
+  status: 'ACTIVE' | 'GRACE_PERIOD' | 'EXPIRED';
+  expiryDate: string;
+  featuresEnabled: string[]; // e.g., ['CHECK_IN', 'INCIDENTS', 'SOS', 'SYNC']
+}
+
 export interface DeviceMetadata {
   deviceId: string;
   installedAt: string;
@@ -191,12 +238,17 @@ export interface CheckInLog {
   schemaVersion: number;
   createdAt: string;
   inspection?: InspectionData;
+  verificationStatus?: VerificationStatus;
+  fraudFlags?: FraudFlag[];
 
   // Hash chain fields
   sequenceNumber?: number;
   prevEventHash?: string;
   eventHash?: string;
-  syncedAtUtc?: string;
+  syncedAtUtc?: string | null;
+  // Durable store-and-forward sync metadata (Wave A).
+  retryCount?: number;
+  lastSyncError?: string | null;
 }
 
 export interface AppMetaRecord {
@@ -261,13 +313,14 @@ export interface CheckInInput {
   notes?: string;
   source: CheckInSource;
   inspection?: InspectionData;
+  verificationStatus?: VerificationStatus;
+  fraudFlags?: FraudFlag[];
   // Hash chain fields (optional; defaults applied in createCheckInLog)
   eventId?: string;
   kind?: PatrolEventKind;
   companyId?: string;
   deviceId?: string;
   voidsEventId?: string | null;
-  verificationStatus?: VerificationStatus;
 }
 
 export type RosterStatus = 'SCHEDULED' | 'CLOCKED_IN' | 'LATE' | 'ABSENT' | 'REPLACED';

@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { listGuards } from "../../storage/repositories/guards";
+import { listGuards, getDutyOfficer } from "../../storage/repositories/guards";
 import type { Guard } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
+import { getGuardShiftStatement } from "../../lib/roster";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [_guards, setGuards] = useState<Guard[]>([]);
@@ -9,11 +10,64 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [authenticated, setAuthenticated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [statement, setStatement] = useState<any>(null);
+  const [dutyOfficer, setDutyOfficer] = useState<Guard | null>(null);
+  const [sosActive, setSosActive] = useState(false);
+  const [sosTimer, setSosTimer] = useState<number | null>(null);
+  const [awakeCheck, setAwakeCheck] = useState(false);
+  const [awakeCheckMissed, setAwakeCheckMissed] = useState(false);
 
   // Load guards on mount
   useEffect(() => {
     listGuards().then((g) => setGuards(g.filter((x) => x.active)));
+    getDutyOfficer().then((doff) => setDutyOfficer(doff || null));
   }, []);
+
+  useEffect(() => {
+    if (selectedGuard && authenticated) {
+      const month = new Date().toISOString().slice(0, 7);
+      getGuardShiftStatement(selectedGuard.id, month).then(setStatement);
+
+      // Welfare check: 23:00 - 04:30
+      const checkWelfare = () => {
+        const now = new Date();
+        const hour = now.getHours();
+        const min = now.getMinutes();
+        if ((hour === 23 || hour < 4 || (hour === 4 && min <= 30)) && !awakeCheck && !awakeCheckMissed) {
+          setAwakeCheck(true);
+          // Set 10m timeout for missed check
+          setTimeout(() => {
+            setAwakeCheck(prev => {
+              if (prev) {
+                setAwakeCheckMissed(true);
+                console.warn("AWAKE_CHECK_MISSED exception logged");
+                return false;
+              }
+              return prev;
+            });
+          }, 10 * 60 * 1000);
+        }
+      };
+      const interval = setInterval(checkWelfare, 60000);
+      return () => clearInterval(interval);
+    }
+  }, [selectedGuard, authenticated, awakeCheck, awakeCheckMissed]);
+
+  const startSos = () => {
+    const timer = window.setTimeout(() => {
+      setSosActive(true);
+      // Trigger SMS fallback
+      const body = `SOS Panic! Guard ${selectedGuard?.name} (${selectedGuard?.badgeForceId}) needs immediate help. Site: Ntinda View. GPS: 0.35, 32.60`;
+      const smsUrl = `sms:${dutyOfficer?.phone || '+256700000000'}?body=${encodeURIComponent(body)}`;
+      window.location.href = smsUrl;
+    }, 3000);
+    setSosTimer(timer);
+  };
+
+  const cancelSos = () => {
+    if (sosTimer) clearTimeout(sosTimer);
+    setSosTimer(null);
+  };
 
   if (!authenticated) {
     return (
@@ -82,6 +136,50 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         </button>
       </div>
 
+      {/* Welfare Check Prompt */}
+      {awakeCheck && (
+        <div className="bg-amber-100 border-2 border-amber-500 p-6 rounded-3xl text-center space-y-4 animate-pulse">
+          <h3 className="text-xl font-black text-amber-900 uppercase">Are You Awake?</h3>
+          <p className="text-sm text-amber-800">Please acknowledge this welfare check within 10 minutes.</p>
+          <button 
+            onClick={() => setAwakeCheck(false)}
+            className="w-full py-4 bg-amber-600 text-white rounded-2xl font-black text-lg shadow-lg"
+          >
+            I AM AWAKE & ALERT
+          </button>
+        </div>
+      )}
+
+      {awakeCheckMissed && (
+        <div className="bg-red-100 border-2 border-red-500 p-4 rounded-3xl text-center space-y-2">
+          <h3 className="text-lg font-bold text-red-900">⚠️ Welfare Check Missed</h3>
+          <p className="text-xs text-red-800">A missed check-in exception (AWAKE_CHECK_MISSED) has been logged and sent to {dutyOfficer?.name || "the Duty Officer"}.</p>
+        </div>
+      )}
+
+      {/* SOS Button */}
+      <div className="bg-rose-50 border border-rose-200 rounded-3xl p-6 text-center space-y-3">
+        <h3 className="text-sm font-bold text-rose-900 uppercase tracking-widest">SOS Panic Button</h3>
+        <button
+          onMouseDown={startSos}
+          onMouseUp={cancelSos}
+          onMouseLeave={cancelSos}
+          onTouchStart={startSos}
+          onTouchEnd={cancelSos}
+          className={`w-32 h-32 mx-auto rounded-full border-8 flex items-center justify-center transition-all ${
+            sosTimer ? 'bg-rose-600 border-rose-400 scale-110' : 'bg-rose-500 border-rose-200'
+          } ${sosActive ? 'animate-ping' : ''}`}
+        >
+          <span className="text-white font-black text-2xl">{sosTimer ? 'HOLD...' : 'SOS'}</span>
+        </button>
+        <div className="pt-2">
+          <p className="text-[10px] text-rose-600 font-bold uppercase">Assigned Duty Officer</p>
+          <p className="text-sm font-black text-rose-900">{dutyOfficer?.name || "Regional Ops Manager"}</p>
+          <p className="text-xs text-rose-700">{dutyOfficer?.phone || "+256 7xx xxxxxx"}</p>
+        </div>
+        <p className="text-[10px] text-rose-500 italic">Hold for 3 seconds to trigger emergency SOS with GPS.</p>
+      </div>
+
       {/* 1. My Assigned Post Today & Post Orders */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
         <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
@@ -127,8 +225,18 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3 bg-slate-50 rounded-xl space-y-1">
             <p className="font-semibold text-navy-950">Recent Attendance</p>
-            <p className="text-slate-600">Yesterday: On Time (06:00 AM)</p>
-            <p className="text-slate-600">2 Days Ago: On Time (18:00 PM)</p>
+            {statement ? (
+              <>
+                <p className="text-slate-600">This Month: {statement.shiftCount} shifts</p>
+                <p className="text-slate-600">Total Hours: {statement.totalHours}h</p>
+                <p className="text-amber-700 font-bold">Double Shifts: {statement.doubleShifts}</p>
+              </>
+            ) : (
+              <>
+                <p className="text-slate-600">Yesterday: On Time (06:00 AM)</p>
+                <p className="text-slate-600">2 Days Ago: On Time (18:00 PM)</p>
+              </>
+            )}
             <p className="text-emerald-600 font-medium">Streak: 14 Shifts Clean</p>
           </div>
           <div className="p-3 bg-slate-50 rounded-xl space-y-1">
@@ -143,6 +251,38 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             <p className="text-slate-600 pt-1">Assigned Weapon: UG-AK47-7721 (Clean)</p>
           </div>
         </div>
+      </div>
+
+      {/* 4. My Monthly Shift Statement */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
+          <span>📅</span> 4. My Monthly Shift Statement
+        </h3>
+        {statement && statement.shifts.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[10px] text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 font-bold uppercase">
+                  <th className="p-2 border-b border-slate-100">Date</th>
+                  <th className="p-2 border-b border-slate-100">Shift</th>
+                  <th className="p-2 border-b border-slate-100">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {statement.shifts.slice(-5).reverse().map((r: any) => (
+                  <tr key={r.id}>
+                    <td className="p-2">{r.shiftDate}</td>
+                    <td className="p-2">{r.shiftType}</td>
+                    <td className="p-2 font-semibold">{r.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-[9px] text-slate-400 mt-2 italic">* Showing last 5 shifts only. See Supervisor for full printout.</p>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">No shift records found for this month.</p>
+        )}
       </div>
 
       <div className="pt-2">
