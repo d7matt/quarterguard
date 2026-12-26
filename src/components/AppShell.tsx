@@ -23,6 +23,7 @@ const TAB_NAMES: Record<TabId, string> = {
   incidents: "Incidents",
   checkin: "Patrol Check-In",
   reports: "Reports & Accounts",
+  command: "Command Center",
 };
 
 export function AppShell({ activeTab, subView, onNavigate, children }: AppShellProps) {

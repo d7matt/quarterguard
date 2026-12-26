@@ -1,34 +1,19 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { listGuards } from "../../storage/repositories/guards";
 import type { Guard } from "../../types/domain";
+import { GuardLookupInput } from "../common/GuardLookupInput";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
-  const [guards, setGuards] = useState<Guard[]>([]);
+  const [_guards, setGuards] = useState<Guard[]>([]);
   const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
-  const [pin, setPin] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
 
   // Load guards on mount
-  useState(() => {
-    listGuards().then(setGuards);
-  });
-
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedGuard) {
-      setError("Please select your guard profile.");
-      return;
-    }
-    if (pin.length !== 4) {
-      setError("Please enter a 4-digit PIN.");
-      return;
-    }
-    // For demo/lightweight portal, verify pin or accept any 4-digit PIN
-    setAuthenticated(true);
-    setError(null);
-  };
+  useEffect(() => {
+    listGuards().then((g) => setGuards(g.filter((x) => x.active)));
+  }, []);
 
   if (!authenticated) {
     return (
@@ -38,42 +23,31 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           <p className="text-xs text-slate-500">Select your name and enter your 4-digit PIN to access your post orders, notices, and attendance.</p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Select Guard Name</label>
-            <select
-              className="w-full rounded-xl border border-slate-200 p-2.5 text-sm"
-              value={selectedGuard?.id || ""}
-              onChange={(e) => {
-                const g = guards.find((item) => item.id === e.target.value);
-                setSelectedGuard(g || null);
-              }}
-            >
-              <option value="">-- Choose your name --</option>
-              {guards.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.badgeForceId})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit PIN</label>
-            <input
-              type="password"
-              maxLength={4}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              placeholder="••••"
-              className="w-full rounded-xl border border-slate-200 p-2.5 text-center text-lg tracking-widest"
-            />
-          </div>
-
+        <form onSubmit={(e) => e.preventDefault()} className="space-y-4">
+          <GuardLookupInput
+            label="Guard"
+            requirePin
+            value={selectedGuard?.id ?? null}
+            onAuthenticate={(_guardId, guard) => {
+              setSelectedGuard(guard);
+              setAuthenticated(true);
+              setError(null);
+            }}
+            onChange={(_guardId, guard) => {
+              setSelectedGuard(guard);
+              setError(null);
+            }}
+          />
           {error && <p className="text-red-600 text-xs text-center">{error}</p>}
-
           <button
-            type="submit"
+            type="button"
+            onClick={() => {
+              if (!selectedGuard) {
+                setError("Please select your guard profile.");
+                return;
+              }
+              setError("Enter your 4-digit PIN above and tap Unlock.");
+            }}
             className="w-full py-3 bg-navy-950 text-white rounded-xl font-semibold text-sm shadow-md"
           >
             Access Guard Portal
@@ -100,7 +74,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         <button
           onClick={() => {
             setAuthenticated(false);
-            setPin("");
+            setSelectedGuard(null);
           }}
           className="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium"
         >

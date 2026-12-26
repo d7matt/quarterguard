@@ -30,11 +30,12 @@ export type TabIconName =
   | "ops"
   | "shield";
 
-/** Three wide bottom-nav tabs. */
+/** Four bottom-nav tabs. */
 export const tabs = [
   { id: "dashboard", label: "Home", icon: "dashboard" },
   { id: "checkin", label: "Check-In", icon: "checkin" },
   { id: "reports", label: "Reports", icon: "report" },
+  { id: "command", label: "Command", icon: "shield" },
 ] as const;
 
 export type TopTabId = (typeof tabs)[number]["id"];
@@ -48,4 +49,5 @@ export type TabId =
   | "incidents"
   | "people"
   | "armoury"
-  | "reports";
+  | "reports"
+  | "command";

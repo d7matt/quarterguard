@@ -10,6 +10,7 @@ import { listSites } from "../../storage/repositories/sites";
 import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
 import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus } from "../../lib/roster";
+import { GuardLookupInput } from "../common/GuardLookupInput";
 
 export function DeploymentRoster() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -18,6 +19,7 @@ export function DeploymentRoster() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [standbyReplacementGuardId, setStandbyReplacementGuardId] = useState<string | null>(null);
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -57,10 +59,15 @@ export function DeploymentRoster() {
   }
 
   async function handleAssignStandby(rosterId: string) {
+    if (!standbyReplacementGuardId) {
+      setError("Please select a replacement guard first.");
+      return;
+    }
     try {
       setError(null);
-      await assignStandbyReplacement(rosterId);
+      await assignStandbyReplacement(rosterId, standbyReplacementGuardId);
       await loadData();
+      setStandbyReplacementGuardId(null);
       setSuccessMsg("Standby replacement assigned successfully.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to assign standby replacement.");
@@ -122,6 +129,15 @@ export function DeploymentRoster() {
           <div className="text-xs font-semibold px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full">
             Standby Pool Available: {standbyGuards.length} guards
           </div>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <GuardLookupInput
+            label="Select Replacement Guard"
+            siteId={null}
+            value={standbyReplacementGuardId ?? null}
+            onChange={(guardId) => setStandbyReplacementGuardId(guardId)}
+          />
         </div>
 
         <div className="divide-y divide-slate-100 overflow-x-auto">

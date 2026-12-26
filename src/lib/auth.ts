@@ -1,4 +1,6 @@
 import { supabase } from "./supabase";
+import type { Guard } from "../types/domain";
+import { sha256Hex } from "./hash";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
@@ -17,6 +19,7 @@ export interface AuthContext {
   membership: Membership | null;
   regions: { id: string; name: string }[];
   zones: { id: string; regionId: string; name: string }[];
+  isSupabaseAuthenticated: boolean;
 }
 
 let current: AuthContext | null = null;
@@ -24,10 +27,46 @@ let current: AuthContext | null = null;
 const LOCAL_ROLE_KEY = "zamu_local_role";
 const LOCAL_REGION_KEY = "zamu_local_region";
 const LOCAL_ZONE_KEY = "zamu_local_zone";
+const LOCAL_CLOUD_AUTH_KEY = "zamu_cloud_auth";
+const LOCAL_CLOUD_AUTH_ROLE = "zamu_cloud_auth_role";
+const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
+const LOCAL_CLOUD_AUTH_ZONE = "zamu_cloud_auth_zone";
+const LOCAL_CLOUD_AUTH_EMAIL = "zamu_cloud_auth_email";
+
+const VALID_ROLES: Role[] = [
+  "DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "ARMOURY", "OPS_MANAGER", "GUARD", "CLIENT",
+];
 
 export function getAuthContext(): AuthContext | null {
   if (current) return current;
   if (typeof localStorage === "undefined") return null;
+  const cloudAuth = localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1";
+  if (cloudAuth) {
+    return {
+      userId: "cloud-user",
+      email: localStorage.getItem(LOCAL_CLOUD_AUTH_EMAIL) ?? "cloud-user@demo",
+      membership: {
+        companyId: "comp-demo",
+        role: (() => {
+          const stored = localStorage.getItem(LOCAL_CLOUD_AUTH_ROLE) ?? "";
+          return VALID_ROLES.includes(stored as Role) ? (stored as Role) : "MANAGER";
+        })(),
+        regionId: localStorage.getItem(LOCAL_CLOUD_AUTH_REGION) || null,
+        zoneId: localStorage.getItem(LOCAL_CLOUD_AUTH_ZONE) || null,
+        clientId: null,
+      },
+      regions: [
+        { id: "reg-kampala", name: "Kampala Central" },
+        { id: "reg-ent", name: "Entebbe / Wakiso" },
+      ],
+      zones: [
+        { id: "zn-ntinda", regionId: "reg-kampala", name: "Ntinda / Nakawa" },
+        { id: "zn-kololo", regionId: "reg-kampala", name: "Kololo / Nakasero" },
+        { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
+      ],
+      isSupabaseAuthenticated: true,
+    };
+  }
   const localRole = localStorage.getItem(LOCAL_ROLE_KEY) as Role | null;
   if (localRole) {
     return {
@@ -49,9 +88,43 @@ export function getAuthContext(): AuthContext | null {
         { id: "zn-kololo", regionId: "reg-kampala", name: "Kololo / Nakasero" },
         { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
       ],
+      isSupabaseAuthenticated: false,
     };
   }
   return null;
+}
+
+export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null) {
+  if (typeof localStorage === "undefined") return;
+  localStorage.setItem(LOCAL_CLOUD_AUTH_KEY, "1");
+  localStorage.setItem(LOCAL_CLOUD_AUTH_ROLE, role);
+  if (regionId) localStorage.setItem(LOCAL_CLOUD_AUTH_REGION, regionId);
+  else localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
+  if (zoneId) localStorage.setItem(LOCAL_CLOUD_AUTH_ZONE, zoneId);
+  else localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
+  current = null;
+}
+
+export function clearCloudAuthContext() {
+  if (typeof localStorage === "undefined") return;
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_KEY);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_ROLE);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_EMAIL);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
+  current = null;
+}
+
+/** Returns true when an active Supabase-backed session is present (not local Demo Sandbox mode). */
+export function isSupabaseAuthenticated(): boolean {
+  const ctx = getAuthContext();
+  return Boolean(ctx?.isSupabaseAuthenticated);
+}
+
+/** Returns true when running in unauthenticated local Demo Sandbox mode. */
+export function isLocalDemoMode(): boolean {
+  const ctx = getAuthContext();
+  return Boolean(ctx && !ctx.isSupabaseAuthenticated);
 }
 
 export function setLocalRole(role: Role, regionId?: string | null, zoneId?: string | null) {
@@ -99,7 +172,11 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     membership,
     regions: (regs ?? []).map((r: any) => ({ id: r.id, name: r.name })),
     zones: (zns ?? []).map((z: any) => ({ id: z.id, regionId: z.region_id, name: z.name })),
+    isSupabaseAuthenticated: true,
   };
+  // Persist minimal cloud auth state so the session survives page reloads and the demo switcher stays locked down.
+  setCloudAuthContext(membership?.role ?? "MANAGER", membership?.regionId ?? null, membership?.zoneId ?? null);
+  if (typeof localStorage !== "undefined") localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
   return current;
 }
 
@@ -110,7 +187,20 @@ export async function signOut(): Promise<void> {
     } catch {}
   }
   clearLocalRole();
+  clearCloudAuthContext();
   current = null;
+}
+
+/** Verify a guard's 4-digit PIN against stored pinSalt/pinHash (sha256). Falls back to accepting any 4-digit PIN when no hash is set (sandbox/demo guards). */
+export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean> {
+  if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
+  if (!guard.pinHash || guard.pinHash.length === 0) return true; // sandbox guard: no PIN set yet
+  try {
+    const expected = await sha256Hex(`${pin}|${guard.pinSalt}`);
+    return expected === guard.pinHash;
+  } catch {
+    return false;
+  }
 }
 
 export function regionName(id: string | null): string {

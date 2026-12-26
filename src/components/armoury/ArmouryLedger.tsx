@@ -5,6 +5,7 @@ import { createArmouryLog, listArmouryLogs, updateArmouryLog } from "../../stora
 import type { Guard, Site, ArmouryLog } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { nowIso } from "../../lib/id";
+import { GuardLookupInput } from "../common/GuardLookupInput";
 
 const FIELD_CLASS =
   "w-full min-w-0 box-border rounded-xl border border-emerald-700 bg-emerald-800 p-3 text-white placeholder-emerald-300 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-1 focus:ring-offset-emerald-900";
@@ -17,10 +18,10 @@ export function ArmouryLedger() {
   const [logs, setLogs] = useState<ArmouryLog[]>([]);
   
   const [selectedGuardId, setSelectedGuardId] = useState("");
+  const [verifiedGuardId, setVerifiedGuardId] = useState("");
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [serial, setSerial] = useState("");
   const [rounds, setRounds] = useState(10);
-  const [pin, setPin] = useState("");
 
   useEffect(() => {
     loadData();
@@ -34,13 +35,13 @@ export function ArmouryLedger() {
   }
 
   async function handleIssue() {
-    if (!selectedGuardId || !selectedSiteId || !serial || !pin) {
-      alert("Please fill all fields including Guard PIN.");
+    if (!selectedGuardId || !selectedSiteId || !serial) {
+      alert("Please fill all fields including Guard and Firearm Serial.");
       return;
     }
-    // PIN verification would go here (demo mode: any 4 digits)
-    if (pin.length !== 4) {
-      alert("Invalid Guard PIN.");
+    // Guard 4-digit PIN must be verified against pinSalt/pinHash before unlocking.
+    if (verifiedGuardId !== selectedGuardId) {
+      alert("Please verify the Guard's 4-digit PIN before issuing.");
       return;
     }
 
@@ -53,8 +54,8 @@ export function ArmouryLedger() {
       status: 'ISSUED'
     });
 
-    setPin("");
     setSerial("");
+    setVerifiedGuardId("");
     loadData();
   }
 
@@ -90,16 +91,19 @@ export function ArmouryLedger() {
         <h3 className="text-base sm:text-lg font-bold mb-4">Issue Weapon (16:30 Shift)</h3>
         <div className="space-y-4">
           <div>
-            <label className={LABEL_CLASS} htmlFor="armoury-guard">Guard</label>
-            <select
-              id="armoury-guard"
-              value={selectedGuardId}
-              onChange={e => setSelectedGuardId(e.target.value)}
-              className={FIELD_CLASS}
-            >
-              <option value="">Select Guard...</option>
-              {guards.map(g => <option key={g.id} value={g.id}>{g.name} ({g.badgeForceId})</option>)}
-            </select>
+            <GuardLookupInput
+              label="Guard"
+              requirePin
+              value={selectedGuardId || null}
+              onAuthenticate={(guardId) => {
+                setSelectedGuardId(guardId);
+                setVerifiedGuardId(guardId);
+              }}
+              onChange={(guardId) => {
+                setSelectedGuardId(guardId ?? "");
+                setVerifiedGuardId("");
+              }}
+            />
           </div>
 
           <div>
@@ -142,20 +146,12 @@ export function ArmouryLedger() {
             </div>
           </div>
 
-          <div>
-            <label className={LABEL_CLASS} htmlFor="armoury-pin">Guard 4-digit PIN</label>
-            <input
-              id="armoury-pin"
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]{4}"
-              maxLength={4}
-              placeholder="0000"
-              autoComplete="off"
-              value={pin}
-              onChange={e => setPin(e.target.value.replace(/\D/g, ""))}
-              className={FIELD_CLASS}
-            />
+          <div className="flex gap-2">
+            {verifiedGuardId !== selectedGuardId ? (
+              <p className="text-[10px] text-red-600 mt-2 leading-none">Enter Guard PIN above and tap Unlock guard.</p>
+            ) : (
+              <p className="text-[10px] text-emerald-600 mt-2 leading-none">Guard PIN verified — ready to issue.</p>
+            )}
           </div>
 
           <button

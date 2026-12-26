@@ -30,13 +30,14 @@ V2.9 complete.
 
 V2.9.1 complete.
 
-## V3 Wave 2 — 4-Tab Guard Profile Drawer & Management Briefings
-- Added src/components/people/GuardProfileDrawer.tsx (4 tabs: Today, Profile & Readiness, Deployment History, Directives & Conduct) with masked NIN/NSSF, vetting expiry countdown warnings, kit list, directive send (NORMAL/URGENT).
-- Added src/components/people/ManagementBriefings.tsx with segmented briefings (All/Region/Site), X/Y read progress bar, 4-digit PIN acknowledge.
-- Integrated drawer + briefings into PeopleManager; tapping a guard opens drawer.
-- Verified: tsc (0), vitest (110), build, cap sync.
+## V3.2 Security Hardening — Role Lockdown, Indexed Guard Search & Command Center
 
-V3 Wave 2 complete.
+- **Lock Down Role Switching**: Strictly disabled the Demo Role Switcher when authenticated via Supabase (`isSupabaseAuthenticated` check in `src/lib/auth.ts`, `src/components/auth/RoleAuthModal.tsx`). Role elevation now requires signing out and logging in again or Guard PIN verification for PIN-protected guard actions.
+- **GuardLookupInput**: Replaced guard `<select>` dropdowns (which caused performance issues with 1,000+ guards) in `GuardPortal.tsx`, `PatrolCheckIn.tsx`, and `ArmouryLedger.tsx` with a new reusable `GuardLookupInput` (`src/components/common/GuardLookupInput.tsx`). Implemented case-insensitive name/Force Number search with 8-result limit, 1-tap quick-select pill for tonight's rostered guard, and secure PIN verification for PIN-protected actions.
+- **Command Center**: Added 4th bottom navigation tab ("Command", icon `shield`). Tapping it opens `CommandCenterDrawer.tsx` with role-routed one-tap assistance: WhatsApp to Control Room (pre-filled with user/site/GPS), Call Control Room, and QuarterGuard Technical Support.
+- **Verified**: `npx tsc --noEmit` (0 errors), `npx vitest run` (110 passed), `npm run build` (success), `npx cap sync` (success).
+
+V3.2 complete.
 
 ## V3 Wave 1 — Cloud-Connected, Multi-Region & Role-Scoped
 - Installed @supabase/supabase-js; added src/lib/supabase.ts typed client (graceful null when env missing).

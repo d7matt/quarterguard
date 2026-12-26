@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getAuthContext, setLocalRole, signOut, regionName, zoneName, type Role } from "../../lib/auth";
+import { getAuthContext, setLocalRole, signOut, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role } from "../../lib/auth";
 import { CloudLoginModal } from "./CloudLoginModal";
 import { GuardPortal } from "../guard/GuardPortal";
 
@@ -8,6 +8,7 @@ type Mode = "menu" | "cloud" | "guard" | "roles";
 export function RoleAuthModal({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<Mode>("menu");
   const ctx = getAuthContext();
+  const supabaseAuth = isSupabaseAuthenticated();
 
   if (mode === "cloud") {
     return (
@@ -30,11 +31,18 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
   }
 
   if (mode === "roles") {
+    // Demo Role Switcher is ONLY available in unauthenticated local Demo Sandbox mode.
+    // Supabase-authenticated users must sign out before switching roles — they cannot
+    // elevate SUPERVISOR/MANAGER to DIRECTOR from this modal.
+    if (supabaseAuth || !isLocalDemoMode()) {
+      onClose();
+      return null;
+    }
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
         <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-4">
           <h3 className="text-lg font-bold text-navy-950">Select Demo Role</h3>
-          <p className="text-xs text-slate-500">Choose a security role for immediate testing:</p>
+          <p className="text-xs text-slate-500">Demo Sandbox only — available while not signed into Supabase.</p>
           <div className="grid grid-cols-1 gap-2">
             {[
               { role: "DIRECTOR" as Role, label: "Director (Full Regional & Zone Access)", desc: "Sees all regions & zones, override tools" },
@@ -81,19 +89,31 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
           <div className="space-y-3 rounded-2xl bg-slate-50 p-4 border border-slate-200">
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              <p className="text-sm font-bold text-navy-950">{ctx.membership?.role ?? "Active User"}</p>
+              <p className="text-sm font-bold text-navy-950">{ctx.membership?.role ?? "Active User"} {supabaseAuth ? "• Signed in (Supabase)" : "• Demo"}</p>
             </div>
             <p className="text-xs text-slate-600">Email/User: {ctx.email}</p>
             <p className="text-xs text-slate-600">
               Region: {regionName(ctx.membership?.regionId ?? null)} • Zone: {zoneName(ctx.membership?.zoneId ?? null)}
             </p>
             <div className="pt-2 flex gap-2">
-              <button
-                onClick={() => setMode("roles")}
-                className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-navy-950 rounded-xl font-semibold text-xs"
-              >
-                Switch Role
-              </button>
+              {/* Switch Role is disabled/hidden when Supabase-authenticated — only local demo sandbox users may switch roles via 1-tap Demo Role Switcher. */}
+              {!supabaseAuth && (
+                <button
+                  onClick={() => setMode("roles")}
+                  disabled={supabaseAuth}
+                  className="flex-1 py-2 rounded-xl font-semibold text-xs flex items-center justify-center gap-2"
+                  aria-disabled={supabaseAuth}
+                  title={supabaseAuth ? "Switch role locked — sign out first" : "Switch demo role"}
+                >
+                  {supabaseAuth
+                    ? "Switch Role (locked — sign out first)"
+                    : (
+                      <>
+                        <span>👤</span> Switch Role
+                      </>
+                    )}
+                </button>
+              )}
               <button
                 onClick={async () => {
                   await signOut();
@@ -120,12 +140,15 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
             >
               <span>🛡️</span> Guard / Supervisor PIN Login
             </button>
-            <button
-              onClick={() => setMode("roles")}
-              className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
-            >
-              <span>👤</span> Quick Role Switcher (Demo Mode)
-            </button>
+            {/* 1-tap Demo Role Switcher — ONLY available when unauthenticated in local Demo Sandbox mode. */}
+            {isLocalDemoMode() && (
+              <button
+                onClick={() => setMode("roles")}
+                className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
+              >
+                <span>👤</span> Quick Role Switcher (Demo Mode)
+              </button>
+            )}
           </div>
         )}
 

@@ -16,6 +16,7 @@ import { IncidentReportForm } from "./components/checkin/IncidentReportForm";
 import { ClientReportView } from "./components/reports/ClientReportView";
 import { PeopleManager } from "./components/people/PeopleManager";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
+import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import type { Site } from "./types/domain";
 import { seedDemoData, listSites } from "./storage/dataService";
 
@@ -158,12 +159,18 @@ const PAGES: Record<TabId, React.ComponentType<{ onNavigate: (tab: TabId) => voi
   incidents: IncidentsPage,
   checkin: CheckInPage,
   reports: ReportPage,
+  command: Dashboard,
 };
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const [showCommandDrawer, setShowCommandDrawer] = useState(false);
 
   const handleNavigate = useCallback((tab: TabId) => {
+    if (tab === "command") {
+      setShowCommandDrawer(true);
+      return;
+    }
     setActiveTab(tab);
   }, []);
 
@@ -199,6 +206,7 @@ export default function App() {
           {brand.name} {brand.version} · {brand.module.name}
         </p>
       </div>
+      <CommandCenterDrawer open={showCommandDrawer} onClose={() => setShowCommandDrawer(false)} />
     </AppShell>
   );
 }

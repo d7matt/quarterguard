@@ -17,12 +17,12 @@ const TAB_ACTIVE = "bg-emerald-50 text-emerald-900";
 
 export function BottomNav({ activeTab, onNavigate }: BottomNavProps) {
   // Map unknown to dashboard
-  const normalized = ["dashboard", "checkin", "reports"].includes(activeTab) ? activeTab : "dashboard";
+  const normalized = ["dashboard", "checkin", "reports", "command"].includes(activeTab) ? activeTab : "dashboard";
 
   return (
     <nav aria-label="Primary" className="border-t border-slate-200 bg-white">
       <div className="mx-auto w-full max-w-3xl px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           {tabs.map((tab) => {
             const isActive = normalized === tab.id;
             return (

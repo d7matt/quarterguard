@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listSites, listGuards, createCheckIn, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
+import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { BrowserMultiFormatReader } from "@zxing/browser";
@@ -12,8 +13,7 @@ type Step = "scan" | "confirm" | "success";
 export function PatrolCheckIn() {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
-  const [guardId, setGuardId] = useState<string>(() => localStorage.getItem(LAST_GUARD_KEY) || "");
-  const [pin, setPin] = useState("");
+  const [selectedGuardId, setSelectedGuardId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("scan");
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [source, setSource] = useState<CheckInSource>("QR");
@@ -38,15 +38,14 @@ export function PatrolCheckIn() {
       const [s, g] = await Promise.all([listSites(), listGuards()]);
       setSites(s.filter((x) => x.active));
       setGuards(g.filter((x) => x.active));
+      // Restore last used guard
+      const last = typeof localStorage !== "undefined" ? localStorage.getItem(LAST_GUARD_KEY) : null;
+      if (last && g.some((x) => x.id === last)) setSelectedGuardId(last);
     })();
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem(LAST_GUARD_KEY, guardId);
-  }, [guardId]);
-
   const selectedSite = useMemo(() => sites.find((s) => s.id === selectedSiteId), [sites, selectedSiteId]);
-  const selectedGuard = useMemo(() => guards.find((g) => g.id === guardId), [guards, guardId]);
+  const selectedGuard = useMemo(() => guards.find((g) => g.id === selectedGuardId), [guards, selectedGuardId]);
 
   async function startCamera() {
     setCameraError("");
@@ -183,19 +182,19 @@ export function PatrolCheckIn() {
       (async () => {
         const logs = await listLogs();
         const dup = isDuplicateWarning(
-          { siteId: selectedSiteId, guardId, timestampUtc: new Date().toISOString() },
+          { siteId: selectedSiteId, guardId: selectedGuardId ?? "", timestampUtc: new Date().toISOString() },
           logs,
         );
         setDuplicate(dup);
       })();
     }
-  }, [step, selectedSiteId, guardId]);
+  }, [step, selectedSiteId, selectedGuardId]);
 
   async function save() {
     if (!selectedSite || !selectedGuard) return;
     const input = {
       siteId: selectedSiteId,
-      guardId,
+      guardId: selectedGuardId,
       timestampUtc: new Date().toISOString(),
       status,
       locationMethod,
@@ -252,21 +251,12 @@ export function PatrolCheckIn() {
       <ScreenHeader title="Patrol Check-In" description="Fast gate check-in with QR/manual fallback." />
 
       <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
-        <label className="block text-sm font-semibold text-navy-950">Guard</label>
-        <select
-          value={guardId}
-          onChange={(e) => setGuardId(e.target.value)}
-          className="w-full rounded-2xl border border-slate-300 px-3 py-2"
-        >
-          <option value="">Select guard</option>
-          {guards.map((g) => (
-            <option key={g.id} value={g.id}>{g.name} ({g.badgeForceId})</option>
-          ))}
-        </select>
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mt-2">Guard PIN (optional 4-digit)</label>
-          <input type="password" maxLength={4} value={pin} onChange={e => setPin(e.target.value)} placeholder="••••" className="w-32 rounded-xl border border-slate-300 px-3 py-1 text-sm font-mono" />
-        </div>
+        <GuardLookupInput
+          label="Guard"
+          siteId={selectedSiteId || undefined}
+          value={selectedGuardId ?? null}
+          onChange={(guardId) => setSelectedGuardId(guardId)}
+        />
       </div>
 
       {step === "scan" && (
@@ -370,7 +360,7 @@ export function PatrolCheckIn() {
 
           <div className="flex gap-2">
             <button onClick={() => setStep("scan")} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold">Back</button>
-            <button onClick={save} disabled={saving || !guardId} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold disabled:opacity-50">
+            <button onClick={save} disabled={saving || !selectedGuardId} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold disabled:opacity-50">
               {saving ? "Saving…" : "Save check-in"}
             </button>
           </div>
