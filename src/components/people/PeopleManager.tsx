@@ -2,10 +2,14 @@ import { useEffect, useState } from "react";
 import { listGuards, updateGuard } from "../../storage/repositories/guards";
 import type { Guard } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
+import { GuardProfileDrawer } from "./GuardProfileDrawer";
+import { ManagementBriefings } from "./ManagementBriefings";
 
 export function PeopleManager() {
   const [guards, setGuards] = useState<Guard[]>([]);
   const [filter, setFilter] = useState<"ALL" | "INCOMPLETE">("ALL");
+  const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     loadGuards();
@@ -65,7 +69,7 @@ export function PeopleManager() {
 
       <div className="grid gap-4">
         {filteredGuards.map(guard => (
-          <div key={guard.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <div key={guard.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm cursor-pointer" onClick={() => { setSelectedGuard(guard); setDrawerOpen(true); }}>
             <div className="flex justify-between items-start mb-3">
               <div>
                 <h3 className="font-bold text-navy-950">{guard.name}</h3>
@@ -118,6 +122,10 @@ export function PeopleManager() {
           </div>
         ))}
       </div>
+
+      <ManagementBriefings />
+
+      <GuardProfileDrawer guard={selectedGuard} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>
   );
 }

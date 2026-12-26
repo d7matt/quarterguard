@@ -1,5 +1,13 @@
 ﻿# HANDOFF — AskariPulse
 
+## V3 Wave 3 — Region -> District/Division Hierarchy, Dual-Hat Manager/Supervisor Support & Guard PIN Portal
+- Extended hierarchy & scope (`src/types/domain.ts`, `src/lib/auth.ts`, `src/storage/cloudSync.ts`, `src/storage/db.ts`): added `Region` and `Zone` models, regionId/zoneId fields on Site and Guard, extended roles to include `DIRECTOR`, `REGIONAL_MANAGER`, `MANAGER` (with `canPatrol?: boolean`), `SUPERVISOR`, `DUTY_OFFICER`, `GUARD`, `CLIENT`.
+- Created lightweight Guard PIN Portal (`src/components/guard/GuardPortal.tsx`): allows guards to select their name + 4-digit PIN to access assigned posts/post orders, management briefings & notices (with one-tap PIN acknowledgment), and recent attendance/issued kit.
+- Updated Executive Demo Seed (`src/storage/dataService.ts`): included sample regions (Central Region, Western Region) and zones (Nakawa Division, Kololo / Central Division, Mbarara District) for live multi-region -> district/division filtering.
+- Verified: `npx tsc --noEmit` (0 errors), `npx vitest run` (110 passed), `npm run build` (success), `npx cap sync` (success).
+
+V3 Wave 3 complete.
+
 ## Pass 2 (V2.9) — Reliable QR Camera Scanner + Site Post Orders
 
 Completed:
@@ -21,6 +29,14 @@ V2.9 complete.
 - Verified: `npx tsc --noEmit` (0 errors), `npm run build` (success), `npx cap sync` (success).
 
 V2.9.1 complete.
+
+## V3 Wave 2 — 4-Tab Guard Profile Drawer & Management Briefings
+- Added src/components/people/GuardProfileDrawer.tsx (4 tabs: Today, Profile & Readiness, Deployment History, Directives & Conduct) with masked NIN/NSSF, vetting expiry countdown warnings, kit list, directive send (NORMAL/URGENT).
+- Added src/components/people/ManagementBriefings.tsx with segmented briefings (All/Region/Site), X/Y read progress bar, 4-digit PIN acknowledge.
+- Integrated drawer + briefings into PeopleManager; tapping a guard opens drawer.
+- Verified: tsc (0), vitest (110), build, cap sync.
+
+V3 Wave 2 complete.
 
 ## V3 Wave 1 — Cloud-Connected, Multi-Region & Role-Scoped
 - Installed @supabase/supabase-js; added src/lib/supabase.ts typed client (graceful null when env missing).

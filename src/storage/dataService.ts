@@ -389,20 +389,45 @@ export async function seedSampleLogs(): Promise<number> {
 /** Clears every table and the seed flag so the next launch reseeds. */
 export async function resetAllData(): Promise<void> {
   const db = await getDatabase();
-  const tables = [db.sites, db.guards, db.logs, db.rosterAssignments, db.incidents, db.armouryLogs, db.meta];
+  const tables = [db.sites, db.guards, db.logs, db.rosterAssignments, db.incidents, db.armouryLogs, db.regions, db.zones, db.meta];
   for (const table of tables) {
     await table.clear();
   }
 }
 
+export async function listRegions() {
+  const db = await getDatabase();
+  return db.regions.toArray();
+}
+
+export async function listZones() {
+  const db = await getDatabase();
+  return db.zones.toArray();
+}
+
 export async function seedExecutiveDemo(): Promise<void> {
   await resetAllData();
+
+  const db = await getDatabase();
+
+  // 1. Regions
+  const regCentral = { id: "reg-central", companyId: "comp-1", name: "Central Region" };
+  const regWestern = { id: "reg-western", companyId: "comp-1", name: "Western Region" };
+  await db.regions.bulkAdd([regCentral, regWestern]);
+
+  // 2. Zones
+  const zoneNakawa = { id: "zone-nakawa", companyId: "comp-1", regionId: "reg-central", name: "Nakawa Division" };
+  const zoneKololo = { id: "zone-kololo", companyId: "comp-1", regionId: "reg-central", name: "Kololo / Central Division" };
+  const zoneMbarara = { id: "zone-mbarara", companyId: "comp-1", regionId: "reg-western", name: "Mbarara District" };
+  await db.zones.bulkAdd([zoneNakawa, zoneKololo, zoneMbarara]);
   
-  // 1. Realistic Kampala Sites
+  // 3. Realistic Sites
   const s1 = await createSite({
     name: "Ntinda View Apartments",
     clientName: "Ntinda Residents Ltd",
     clientId: "c-ntinda",
+    regionId: "reg-central",
+    zoneId: "zone-nakawa",
     areaZone: "Ntinda",
     checkInIntervalMinutes: 30,
     gateCode: "1234",
@@ -414,6 +439,8 @@ export async function seedExecutiveDemo(): Promise<void> {
     name: "Kiwatule Trading Center",
     clientName: "Kiwatule Business Assoc",
     clientId: "c-kiwatule",
+    regionId: "reg-central",
+    zoneId: "zone-nakawa",
     areaZone: "Kiwatule",
     checkInIntervalMinutes: 60,
     gateCode: "5678",
@@ -425,6 +452,8 @@ export async function seedExecutiveDemo(): Promise<void> {
     name: "Kololo Embassy Row",
     clientName: "Diplomatic Security Group",
     clientId: "c-kololo",
+    regionId: "reg-central",
+    zoneId: "zone-kololo",
     areaZone: "Kololo",
     checkInIntervalMinutes: 15,
     gateCode: "9999",
@@ -432,12 +461,27 @@ export async function seedExecutiveDemo(): Promise<void> {
     lat: 0.33, lng: 32.59,
     postType: "ARMED"
   });
+  await createSite({
+    name: "Mbarara High Street Post",
+    clientName: "Ankole Commercial Holdings",
+    clientId: "c-mbarara",
+    regionId: "reg-western",
+    zoneId: "zone-mbarara",
+    areaZone: "Mbarara District",
+    checkInIntervalMinutes: 60,
+    gateCode: "8888",
+    gateQrPayload: "AP1|8888",
+    lat: -0.60, lng: 30.65,
+    postType: "ARMED"
+  });
 
-  // 2. Guards
+  // 4. Guards
   const g1 = await createGuard({
     name: "Musa Okello",
     badgeForceId: "G-101",
     role: "GUARD",
+    regionId: "reg-central",
+    zoneId: "zone-nakawa",
     policeVettingStatus: "VERIFIED",
     nin: "CM1234567890",
     nssfNumber: "NS123",
@@ -447,6 +491,8 @@ export async function seedExecutiveDemo(): Promise<void> {
     name: "Grace Akello",
     badgeForceId: "G-102",
     role: "GUARD",
+    regionId: "reg-central",
+    zoneId: "zone-kololo",
     policeVettingStatus: "EXPIRED",
     nin: "CF0987654321",
     issuedKit: ["Uniform x2"]
@@ -454,11 +500,14 @@ export async function seedExecutiveDemo(): Promise<void> {
   await createGuard({
     name: "Brian Mukasa",
     badgeForceId: "G-103",
-    role: "GUARD",
-    policeVettingStatus: "PENDING"
+    role: "MANAGER",
+    canPatrol: true,
+    regionId: "reg-central",
+    zoneId: "zone-nakawa",
+    policeVettingStatus: "VERIFIED"
   });
 
-  // 3. 1 open armoury issue
+  // 5. 1 open armoury issue
   await createArmouryLog({
     guardId: g1.id,
     siteId: s1.id,
@@ -468,7 +517,6 @@ export async function seedExecutiveDemo(): Promise<void> {
     status: 'ISSUED'
   });
 
-  const db = await getDatabase();
   await db.meta.put({
     key: SEED_FLAG,
     value: SEED_FLAG_VALUE,

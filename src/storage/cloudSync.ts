@@ -29,6 +29,7 @@ export async function pullUpdates(): Promise<void> {
   await supabase.from("sites").select("*");
   await supabase.from("guards").select("*");
   await supabase.from("regions").select("*");
+  await supabase.from("zones").select("*");
 }
 
 export async function syncNow(): Promise<{ pushed: number }> {

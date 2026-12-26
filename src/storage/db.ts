@@ -3,10 +3,10 @@
  */
 
 import Dexie, { type Table } from "dexie";
-import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog } from "../types/domain";
+import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog, Region, Zone } from "../types/domain";
 
 const DB_NAME = "askaripulse";
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 class AskariPulseDb extends Dexie {
   sites!: Table<Site, string>;
@@ -15,6 +15,8 @@ class AskariPulseDb extends Dexie {
   rosterAssignments!: Table<RosterAssignment, string>;
   incidents!: Table<StructuredIncident, string>;
   armouryLogs!: Table<ArmouryLog, string>;
+  regions!: Table<Region, string>;
+  zones!: Table<Zone, string>;
   meta!: Table<AppMetaRecord, string>;
 
   constructor() {
@@ -40,13 +42,24 @@ class AskariPulseDb extends Dexie {
       incidents: "incidentId, siteId, occurredAtUtc, category",
       meta: "key",
     });
-    this.version(DB_VERSION).stores({
+    this.version(5).stores({
       sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode",
       guards: "id, active, badgeForceId, role, policeVettingStatus",
       logs: "id, siteId, guardId, timestampUtc, status, sequenceNumber",
       rosterAssignments: "id, siteId, shiftDate, shiftType, assignedGuardId, status",
       incidents: "incidentId, siteId, occurredAtUtc, category",
       armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
+      meta: "key",
+    });
+    this.version(DB_VERSION).stores({
+      sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId",
+      guards: "id, active, badgeForceId, role, policeVettingStatus, regionId, zoneId",
+      logs: "id, siteId, guardId, timestampUtc, status, sequenceNumber",
+      rosterAssignments: "id, siteId, shiftDate, shiftType, assignedGuardId, status",
+      incidents: "incidentId, siteId, occurredAtUtc, category",
+      armouryLogs: "id, siteId, guardId, status, issuedAtUtc, returnedAtUtc",
+      regions: "id, companyId, name",
+      zones: "id, companyId, regionId, name",
       meta: "key",
     });
   }

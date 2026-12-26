@@ -4,7 +4,20 @@
 
 export const DATA_SCHEMA_VERSION = 1;
 
-export type GuardRole = "GUARD" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER";
+export type GuardRole = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
+
+export interface Region {
+  id: string;
+  companyId: string;
+  name: string;
+}
+
+export interface Zone {
+  id: string;
+  companyId: string;
+  regionId: string;
+  name: string;
+}
 
 export type CheckInStatus = "ALL_CLEAR" | "INCIDENT" | "RELIEF_LATE";
 
@@ -63,6 +76,8 @@ export interface Site {
   name: string;
   clientName: string;
   clientId: string;
+  regionId?: string;
+  zoneId?: string;
   areaZone: string;
   checkInIntervalMinutes: number;
   gateCode: string;
@@ -93,6 +108,9 @@ export interface Guard {
   name: string;
   badgeForceId: string;
   role: GuardRole;
+  canPatrol?: boolean;
+  regionId?: string;
+  zoneId?: string;
   phone?: string;
   active: boolean;
   createdAt: string;
@@ -191,6 +209,8 @@ export interface SiteInput {
   name: string;
   clientName: string;
   clientId: string;
+  regionId?: string;
+  zoneId?: string;
   areaZone: string;
   checkInIntervalMinutes: number;
   gateCode: string;
@@ -216,6 +236,9 @@ export interface GuardInput {
   name: string;
   badgeForceId: string;
   role: GuardRole;
+  canPatrol?: boolean;
+  regionId?: string;
+  zoneId?: string;
   phone?: string;
   active?: boolean;
   pin?: string;
