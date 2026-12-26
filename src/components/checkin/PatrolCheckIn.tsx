@@ -30,6 +30,7 @@ export function PatrolCheckIn() {
   const [gps, setGps] = useState<{ lat: number; lng: number; accuracyMeters?: number; capturedAt?: string } | undefined>();
   const [isMockGps, setIsMockGps] = useState(false);
   const [cameraError, setCameraError] = useState("");
+  const [cameraRunning, setCameraRunning] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [duplicate, setDuplicate] = useState(false);
@@ -76,7 +77,7 @@ export function PatrolCheckIn() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
       streamRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
+      setCameraRunning(true); if (videoRef.current) videoRef.current.srcObject = stream;
       const BD = (window as any).BarcodeDetector;
       if (BD) {
         const detector = new BD({ formats: ["qr_code"] });
@@ -116,6 +117,7 @@ export function PatrolCheckIn() {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setCameraRunning(false);
     if (videoRef.current && (videoRef.current as any)._interval) {
       clearInterval((videoRef.current as any)._interval);
     }
@@ -371,7 +373,13 @@ export function PatrolCheckIn() {
               <p className="text-sm font-semibold text-navy-950">Camera scan</p>
               <button onClick={toggleTorch} className="rounded-xl bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 min-h-[44px]">{torchOn ? "Torch ON" : "Torch OFF"}</button>
             </div>
-            <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video" />
+            {cameraRunning ? (
+              <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video" />
+            ) : (
+              <div className="w-full rounded-2xl bg-slate-100 aspect-video flex items-center justify-center text-sm text-slate-500">
+                Camera ready — tap Start camera to scan Gate QR
+              </div>
+            )}
             <div className="flex gap-2">
               <button onClick={startCamera} className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold min-h-[44px]">Start camera</button>
               <button onClick={stopCamera} className="flex-1 rounded-2xl border border-slate-300 py-2 font-semibold min-h-[44px]">Stop</button>

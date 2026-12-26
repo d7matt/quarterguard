@@ -114,15 +114,7 @@ function CheckInPage() {
 }
 
 function RosterPage() {
-  return (
-    <>
-      <ScreenHeader
-        title="Deployment Roster"
-        description="Parade board, shift attendance, and standby relief assignments."
-      />
-      <DeploymentRoster />
-    </>
-  );
+  return <DeploymentRoster />;
 }
 
 function IncidentsPage() {

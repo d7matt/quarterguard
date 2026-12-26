@@ -4,7 +4,6 @@ import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAss
 import type { TabId } from "../../brand";
 import { getAuthContext } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
-import { ScreenHeader } from "../ScreenHeader";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
 
 type ModuleCard = {
@@ -117,8 +116,6 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 
   return (
     <div className="space-y-4">
-      <ScreenHeader title="Command Hub" description="QuarterGuard operations overview." />
-      
       {isDirector && (
         <div className="bg-navy-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-lg border-l-4 border-emerald-500">
           <div>
@@ -158,14 +155,16 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 
       {/* Silent sites flag: > 6 hours without a check-in */}
       {totalSites > 0 && (
-        <div className={`rounded-2xl border p-3 flex items-center justify-between ${
+        <div className={`rounded-2xl border p-3 flex flex-col gap-1 ${
           silentCount > 0 ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"
         }`}>
-          <div>
-            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Silent Sites</p>
-            <p className={`text-lg font-bold ${silentCount > 0 ? "text-amber-800" : "text-emerald-800"}`}>
-              {silentCount} of {totalSites}
-            </p>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Silent Sites</p>
+              <p className={`text-lg font-bold ${silentCount > 0 ? "text-amber-800" : "text-emerald-800"}`}>
+                {silentCount} of {totalSites}
+              </p>
+            </div>
           </div>
           <p className="text-sm text-slate-600">
             {silentCount > 0

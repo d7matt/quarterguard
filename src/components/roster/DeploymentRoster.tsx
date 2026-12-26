@@ -119,18 +119,18 @@ export function DeploymentRoster() {
       {successMsg && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">{successMsg}</div>}
       {fatigueWarning && <div className="p-4 rounded-2xl bg-amber-50 text-amber-700 text-sm font-bold border border-amber-200">{fatigueWarning}</div>}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Covered Posts</p>
-          <p className="text-3xl font-bold text-emerald-600 mt-2">{coveredCount}</p>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
+          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Covered Posts</p>
+          <p className="text-xl sm:text-3xl font-bold text-emerald-600 mt-1">{coveredCount}</p>
         </div>
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Late Arrivals</p>
-          <p className="text-3xl font-bold text-amber-600 mt-2">{lateCount}</p>
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
+          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Late Arrivals</p>
+          <p className="text-xl sm:text-3xl font-bold text-amber-600 mt-1">{lateCount}</p>
         </div>
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Empty / Absent</p>
-          <p className="text-3xl font-bold text-rose-600 mt-2">{emptyCount}</p>
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
+          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Empty / Absent</p>
+          <p className="text-xl sm:text-3xl font-bold text-rose-600 mt-1">{emptyCount}</p>
         </div>
       </div>
 

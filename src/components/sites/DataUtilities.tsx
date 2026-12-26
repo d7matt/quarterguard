@@ -46,13 +46,15 @@ export function DataUtilities({ onRefresh }: { onRefresh: () => void }) {
       <h3 className="text-sm font-semibold text-navy-950">Data & Demo Utilities</h3>
       {message && <p className="text-xs font-medium text-slate-700 bg-slate-50 p-2 rounded border">{message}</p>}
       <div className="flex flex-wrap gap-2">
-        <button
-          onClick={handleSeedLogs}
-          disabled={loading}
-          className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
-        >
-          Seed Sample Night Logs (Demo)
-        </button>
+        {import.meta.env.VITE_ENABLE_DEMO_SANDBOX === 'true' && (
+          <button
+            onClick={handleSeedLogs}
+            disabled={loading}
+            className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+          >
+            Seed Sample Night Logs (Demo)
+          </button>
+        )}
         <button
           onClick={handleReset}
           disabled={loading}

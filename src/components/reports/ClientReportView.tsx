@@ -178,10 +178,10 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50/50 text-slate-500 font-semibold text-xs uppercase tracking-wider">
-                <th className="p-4">Client / Site</th>
-                <th className="p-4">Scheduled Shifts</th>
-                <th className="p-4">Verified Shifts</th>
-                <th className="p-4">Compliance Rate</th>
+                <th className="p-3">Client / Site</th>
+                <th className="p-3">Sched.</th>
+                <th className="p-3">Verified</th>
+                <th className="p-3">Rate</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

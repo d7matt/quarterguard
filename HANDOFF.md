@@ -21,3 +21,42 @@
 ### Verification
 - npx tsc --noEmit: 0 errors
 - npx vitest run: 128/128 passed
+
+---
+
+## V3.5.1 Real-Phone UI & Layout Polish Pass
+
+### 1. Compact Header & Remove Redundant Command Hub Card
+- `src/components/AppShell.tsx`: Added compact Online (emerald pill with dot) / Offline (slate pill with dot) status indicator next to `v3.5.0` without text wrapping on 360px mobile screens (`whitespace-nowrap`).
+- `src/components/dashboard/Dashboard.tsx`: Removed redundant "Command Hub — QuarterGuard operations overview" header card so Money at Risk, Live Shift Pulse, and Module Cards sit immediately above the fold on mobile screens.
+
+### 2. Silent Sites Alert Layout Cleanup
+- `src/components/dashboard/Dashboard.tsx`: Restructured Silent Sites card layout to `flex-col gap-1`, stacking the "Silent Sites (X of Y)" header above the clean comma-separated list of sites without horizontal text collision.
+
+### 3. Fix Monthly Invoice Proof Table Clipping
+- `src/components/reports/ClientReportView.tsx`: Compacted column headers to "Client / Site", "Sched.", "Verified", "Rate" inside the `overflow-x-auto` wrapper to eliminate percentage column clipping on 360px devices.
+
+### 4. Clean Check-In Camera Placeholder & Hide Demo Button in Production
+- `src/components/checkin/PatrolCheckIn.tsx`: Added camera active state tracking (`cameraRunning`) to hide the `<video>` element when stopped and display a clean viewfinder placeholder ("Camera ready — tap Start camera to scan Gate QR").
+- `src/components/sites/DataUtilities.tsx`: Gate-kept "Seed Sample Night Logs (Demo)" button behind `import.meta.env.VITE_ENABLE_DEMO_SANDBOX === 'true'`.
+
+### 5. Verification
+- `npx tsc --noEmit`: 0 errors
+- `npx vitest run`: 128/128 tests passed
+- `npm run build`: Build succeeded with zero errors
+- `npx cap sync`: Android assets synchronized cleanly
+
+---
+
+## Deployment Roster Mobile Polish Pass
+
+### 1. Title Header Cleanup
+- Removed outer `ScreenHeader` title card ("QUARTERGUARD · 3.5.0 · Deployment Roster") from `src/App.tsx`'s `RosterPage` so "Deployment Roster & Parade Board" sits cleanly at the top without redundant header wrapping.
+
+### 2. Stat Cards Compacting
+- `src/components/roster/DeploymentRoster.tsx`: Transformed statutory cards (COVERED POSTS, LATE ARRIVALS, EMPTY / ABSENT) into a tight 3-column horizontal grid (`grid grid-cols-3 gap-2`) with compact padding (`p-3`) and responsive text sizes (`text-[10px] sm:text-xs`, `text-xl sm:text-3xl`).
+- Ensures Active Sites Deployment list and standby assignment buttons appear immediately above the fold on mobile screens.
+
+### 3. Build & Sync Verification
+- `npm run build`: Succeeded cleanly with 0 TypeScript / bundle errors.
+- `npx cap sync`: Successfully copied web assets to Android platform.

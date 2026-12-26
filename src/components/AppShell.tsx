@@ -66,9 +66,20 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false }: A
           <div className="flex items-center justify-between gap-2 px-4 py-2">
             <div className="flex items-center gap-2 min-w-0">
               <BrandLockup />
-              <span className="text-[0.6875rem] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0">
+              <span className="text-[0.6875rem] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap">
                 v{brand.version}
               </span>
+              {isSupabaseAuthenticated() ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-emerald-900 ring-1 ring-emerald-200 whitespace-nowrap">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Online
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[0.6875rem] font-semibold text-slate-700 ring-1 ring-slate-200 whitespace-nowrap">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  Offline
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
