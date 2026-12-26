@@ -116,6 +116,16 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     return { pushed: 0, failed: 0 };
   }
 
+  // B2: In an authenticated Supabase session, always stamp with the REAL
+  // membership.companyId (and regionId / zoneId). Never fall back to 'comp-demo'.
+  // Abort sync with a clear error if companyId is missing or is the demo placeholder.
+  if (!m.companyId || m.companyId === "comp-demo") {
+    throw new Error(
+      "Sync aborted: no real companyId in the authenticated session. " +
+      "Sign in with a valid Supabase account before syncing patrol events.",
+    );
+  }
+
   const allLogs = await listLogs();
   const unsynced = allLogs.filter((l) => l.syncedAtUtc == null);
   if (unsynced.length === 0) { return { pushed: 0, failed: 0 }; }
@@ -144,7 +154,10 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     status: l.status,
     inspection: l.inspection ?? null,
     notes: l.notes ?? "",
-    client_safe_summary: l.notes ?? "",
+    // B2: Never copy internal event.notes into client_safe_summary on upload.
+    // Leave client_safe_summary null unless explicitly written as a sanitized
+    // client summary via the Approve & Publish gate.
+    client_safe_summary: null,
   }));
 
   const db = await getDatabase();
@@ -201,23 +214,138 @@ export async function syncNow(): Promise<{ pushed: number }> {
   syncing = true;
   try {
     const result = await pushUnsyncedEvents();
-    await pullUpdates();
+    await pullRemoteChanges();
     return { pushed: result.pushed };
   } finally {
     syncing = false;
   }
 }
 
-export async function pullUpdates(): Promise<void> {
+/**
+ * B3 — Real bidirectional cloud sync.
+ *
+ * Pulls remote changes down and persists them into local IndexedDB so the
+ * app works fully offline after a sync:
+ *   - Staff roles (DIRECTOR, SUPERVISOR, GUARD, ...): patrol_events for the
+ *     authenticated company are persisted into the local `logs` table, so a
+ *     Director sees check-ins recorded on supervisor phones.
+ *   - CLIENT role: published_client_events, client_contracts and
+ *     client_notifications for the authenticated clientId are persisted into
+ *     their local tables, so a Client sees published reports on their own phone.
+ *
+ * Uses Dexie `put` (upsert) so re-pulls are idempotent.
+ */
+export async function pullRemoteChanges(): Promise<void> {
   if (!supabase || !isCloudConfigured() || !isSupabaseAuthenticated()) return;
   const ctx = getAuthContext();
   const m = ctx?.membership;
   if (!m) return;
+  if (!m.companyId || m.companyId === "comp-demo") {
+    throw new Error(
+      "Sync aborted: no real companyId in the authenticated session.",
+    );
+  }
+
+  const db = await getDatabase();
+  const now = nowIso();
+
+  // CLIENT role: pull client-scoped data into local tables.
+  if (m.role === "CLIENT") {
+    if (!m.clientId) return;
+
+    const { data: pubEvents, error: pubError } = await supabase
+      .from("published_client_events")
+      .select("*")
+      .eq("client_id", m.clientId);
+    if (pubError) throw pubError;
+    for (const row of pubEvents ?? []) {
+      await db.publishedClientEvents.put({
+        id: row.id,
+        clientId: row.client_id,
+        siteId: row.site_id,
+        timestampUtc: row.timestamp_utc,
+        status: row.status,
+        notes: row.notes ?? "",
+        category: row.category ?? undefined,
+        inspectionSummary: row.inspection_summary ?? undefined,
+      });
+    }
+
+    const { data: contracts, error: cError } = await supabase
+      .from("client_contracts")
+      .select("*")
+      .eq("client_id", m.clientId);
+    if (cError) throw cError;
+    for (const row of contracts ?? []) {
+      await db.clientContracts.put({
+        id: row.id,
+        clientId: row.client_id,
+        siteId: row.site_id,
+        dailyPostValueUgx: row.daily_post_value_ugx,
+        active: row.active,
+      });
+    }
+
+    const { data: notifs, error: nError } = await supabase
+      .from("client_notifications")
+      .select("*")
+      .eq("client_id", m.clientId);
+    if (nError) throw nError;
+    for (const row of notifs ?? []) {
+      await db.clientNotifications.put({
+        id: row.id,
+        clientId: row.client_id,
+        title: row.title,
+        message: row.message,
+        createdAtUtc: row.created_at_utc,
+        status: row.status,
+        acknowledgedAtUtc: row.acknowledged_at_utc ?? undefined,
+      });
+    }
+    return;
+  }
+
+  // Staff roles: pull patrol_events into the local logs table.
   let q = supabase.from("patrol_events").select("*").eq("company_id", m.companyId);
   if (m.regionId) q = q.eq("region_id", m.regionId);
   if (m.zoneId) q = q.eq("zone_id", m.zoneId);
   if (m.clientId) q = q.eq("client_id", m.clientId);
-  await q;
+  const { data, error } = await q;
+  if (error) throw error;
+
+  for (const row of data ?? []) {
+    const hasGps = row.lat != null || row.lng != null;
+    const gps = hasGps
+      ? {
+          lat: row.lat ?? 0,
+          lng: row.lng ?? 0,
+          accuracyMeters: row.accuracy_meters ?? undefined,
+          capturedAt: row.device_timestamp_utc,
+        }
+      : undefined;
+    await db.logs.put({
+      id: row.event_id,
+      siteId: row.site_id,
+      guardId: row.scanned_by_id,
+      timestampUtc: row.device_timestamp_utc,
+      status: row.status,
+      locationMethod: hasGps ? ("GPS" as const) : ("MANUAL" as const),
+      gps,
+      notes: row.notes ?? undefined,
+      source: "QR",
+      schemaVersion: 1,
+      createdAt: row.device_timestamp_utc,
+      inspection: row.inspection ?? undefined,
+      verificationStatus: row.verification_status ?? "VERIFIED",
+      fraudFlags: row.fraud_flags ?? [],
+      sequenceNumber: row.sequence_number ?? 0,
+      prevEventHash: row.prev_event_hash ?? "",
+      eventHash: row.event_hash ?? "",
+      syncedAtUtc: now,
+      retryCount: 0,
+      lastSyncError: null,
+    } as any);
+  }
 }
 
 /**

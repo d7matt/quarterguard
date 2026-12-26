@@ -92,7 +92,7 @@ export function SiteList({
         />
         <button
           onClick={onAddSite}
-          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0"
+          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0 min-h-[44px]"
         >
           + Add Site
         </button>
@@ -108,7 +108,7 @@ export function SiteList({
               <button
                 key={type}
                 onClick={() => setPostTypeFilter(type)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition min-h-[44px] ${
                   postTypeFilter === type
                     ? "bg-navy-950 text-white shadow-sm"
                     : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"

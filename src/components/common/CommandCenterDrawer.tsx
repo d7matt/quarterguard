@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { getAuthContext } from "../../lib/auth";
-import { getWhatsAppNumberForRole, sendWhatsAppAlert } from "../../lib/whatsapp";
+import { getWhatsAppNumberForRole, sendWhatsAppAlert, getOpsManagerPhone } from "../../lib/whatsapp";
 
 export function CommandCenterDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [gps, setGps] = useState<string>("");
@@ -8,13 +8,32 @@ export function CommandCenterDrawer({ open, onClose }: { open: boolean; onClose:
   const role = ctx?.membership?.role ?? "DIRECTOR";
 
   useEffect(() => {
-    if (open && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setGps(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`),
-        () => setGps("GPS unavailable"),
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
+    let isMounted = true;
+    if (open) {
+      (async () => {
+        try {
+          const { Geolocation } = await import("@capacitor/geolocation");
+          const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
+          if (isMounted && pos?.coords) {
+            setGps(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`);
+            return;
+          }
+        } catch {
+          // fallback to web geolocation
+        }
+
+        if (isMounted && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => isMounted && setGps(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`),
+            () => isMounted && setGps("GPS unavailable — check last site"),
+            { enableHighAccuracy: true, timeout: 5000 }
+          );
+        } else if (isMounted) {
+          setGps("GPS unavailable — check last site");
+        }
+      })();
     }
+    return () => { isMounted = false; };
   }, [open]);
 
   if (!open) return null;
@@ -29,7 +48,11 @@ export function CommandCenterDrawer({ open, onClose }: { open: boolean; onClose:
           <h3 className="text-lg font-bold text-navy-950">Command Center</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm font-semibold">✕</button>
         </div>
-        <p className="text-xs text-slate-500">Role-routed 1-tap actions for {role}.</p>
+        {!getOpsManagerPhone() && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium">
+            ⚠️ Warning: No responder phone number is configured in settings!
+          </div>
+        )}
 
         <button
           onClick={() => sendWhatsAppAlert(phone, msg)}

@@ -4,6 +4,54 @@ import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
 import { verifyGuardPin } from "../../lib/auth";
 
+// PIN brute-force rate limiting: lock out for 60s after 5 wrong attempts.
+export const PIN_MAX_WRONG_ATTEMPTS = 5;
+export const PIN_LOCKOUT_MS = 60 * 1000;
+
+function pinStorageKey(guardId: string, suffix: string): string {
+  return `askaripulse:pin:${guardId}:${suffix}`;
+}
+
+function getPinWrongCount(guardId: string): number {
+  if (typeof localStorage === "undefined") return 0;
+  try {
+    return Number.parseInt(localStorage.getItem(pinStorageKey(guardId, "wrongCount")) ?? "0", 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setPinWrongCount(guardId: string, count: number): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    if (count <= 0) {
+      localStorage.removeItem(pinStorageKey(guardId, "wrongCount"));
+    } else {
+      localStorage.setItem(pinStorageKey(guardId, "wrongCount"), String(count));
+    }
+  } catch {}
+}
+
+function getPinLockoutUntil(guardId: string): number {
+  if (typeof localStorage === "undefined") return 0;
+  try {
+    return Number.parseInt(localStorage.getItem(pinStorageKey(guardId, "lockoutUntil")) ?? "0", 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setPinLockoutUntil(guardId: string, untilMs: number | null): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    if (untilMs === null) {
+      localStorage.removeItem(pinStorageKey(guardId, "lockoutUntil"));
+    } else {
+      localStorage.setItem(pinStorageKey(guardId, "lockoutUntil"), String(untilMs));
+    }
+  } catch {}
+}
+
 export interface GuardLookupInputProps {
   /** Optional site to scope the lookup to (used for tonight's roster quick-select pill). */
   siteId?: string | null;
@@ -39,6 +87,7 @@ export function GuardLookupInput({
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState("");
+  const [pinLockedUntil, setPinLockedUntil] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(valueProp ?? null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -51,6 +100,23 @@ export function GuardLookupInput({
   useEffect(() => {
     listGuards().then((g) => setGuards(g.filter((x) => x.active)));
   }, []);
+
+  // Initialize lockout state from persisted storage for the selected guard.
+  useEffect(() => {
+    if (!selectedId) {
+      setPinLockedUntil(null);
+      return;
+    }
+    const until = getPinLockoutUntil(selectedId);
+    if (until > Date.now()) {
+      setPinLockedUntil(until);
+    } else {
+      // Lockout expired: clear persisted state.
+      setPinLockedUntil(null);
+      setPinWrongCount(selectedId, 0);
+      setPinLockoutUntil(selectedId, null);
+    }
+  }, [selectedId]);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -132,14 +198,36 @@ export function GuardLookupInput({
       setPinError("Guard not found.");
       return;
     }
+
+    // Brute-force rate limiting: if locked out, reject until the lockout expires.
+    const lockoutUntil = getPinLockoutUntil(selectedId);
+    if (lockoutUntil > Date.now()) {
+      const remainingSec = Math.ceil((lockoutUntil - Date.now()) / 1000);
+      setPinError(`Too many wrong attempts. Try again in ${remainingSec}s.`);
+      return;
+    }
+
     if (requirePin) {
       const ok = await verifyGuardPin(g, pin);
       if (!ok) {
-        setPinError("Invalid 4-digit PIN for this guard.");
+        const wrongCount = getPinWrongCount(selectedId) + 1;
+        setPinWrongCount(selectedId, wrongCount);
+        if (wrongCount >= PIN_MAX_WRONG_ATTEMPTS) {
+          const until = Date.now() + PIN_LOCKOUT_MS;
+          setPinLockoutUntil(selectedId, until);
+          setPinLockedUntil(until);
+          setPinError(`Too many wrong attempts (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS}). Locked out for 60s.`);
+        } else {
+          setPinError(`Invalid 4-digit PIN for this guard. (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS} wrong attempts)`);
+        }
         return;
       }
+      // Correct PIN: clear any prior wrong-attempt state for this guard.
+      setPinWrongCount(selectedId, 0);
+      setPinLockoutUntil(selectedId, null);
     }
     setPinError("");
+    setPinLockedUntil(null);
     onAuthenticate?.(selectedId, g);
     onChange?.(selectedId, g);
   };
@@ -231,6 +319,11 @@ export function GuardLookupInput({
           <div className="flex items-center gap-2">
             <span className="font-semibold text-xs text-slate-700">Verify PIN for {selectedGuard.name}</span>
           </div>
+          {pinLockedUntil && pinLockedUntil > Date.now() ? (
+            <p className="text-xs text-red-600 font-medium">
+              Locked out: too many wrong PIN attempts. Try again in {Math.ceil((pinLockedUntil - Date.now()) / 1000)}s.
+            </p>
+          ) : null}
           <form onSubmit={handleConfirmPin} className="space-y-2">
             <input
               type="password"

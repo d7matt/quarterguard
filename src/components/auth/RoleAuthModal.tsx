@@ -140,6 +140,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
             >
               <span>🛡️</span> Guard / Supervisor PIN Login
             </button>
+            {import.meta.env.VITE_ENABLE_DEMO_SANDBOX === 'true' && (
             <button
               onClick={() => {
                 activateDemoSandbox();
@@ -150,6 +151,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
             >
               <span>🌐</span> Enter Offline Demo Sandbox
             </button>
+            )}
           </div>
         )}
 

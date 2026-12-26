@@ -31,6 +31,7 @@ const LOCAL_REGION_KEY = "zamu_local_region";
 const LOCAL_ZONE_KEY = "zamu_zone_key";
 const LOCAL_CLOUD_AUTH_KEY = "zamu_cloud_auth";
 const LOCAL_CLOUD_AUTH_ROLE = "zamu_cloud_auth_role";
+const LOCAL_CLOUD_AUTH_COMPANY = "zamu_cloud_auth_company";
 const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
 const LOCAL_CLOUD_AUTH_ZONE = "zamu_cloud_auth_zone";
 const LOCAL_CLOUD_AUTH_EMAIL = "zamu_cloud_auth_email";
@@ -48,7 +49,7 @@ export function getAuthContext(): AuthContext | null {
       userId: "cloud-user",
       email: localStorage.getItem(LOCAL_CLOUD_AUTH_EMAIL) ?? "cloud-user@demo",
       membership: {
-        companyId: "comp-demo",
+        companyId: localStorage.getItem(LOCAL_CLOUD_AUTH_COMPANY) ?? "",
         role: (() => {
           const stored = localStorage.getItem(LOCAL_CLOUD_AUTH_ROLE) ?? "";
           return VALID_ROLES.includes(stored as Role) ? (stored as Role) : "MANAGER";
@@ -97,10 +98,12 @@ export function getAuthContext(): AuthContext | null {
   return null;
 }
 
-export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null) {
+export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null, companyId?: string | null) {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(LOCAL_CLOUD_AUTH_KEY, "1");
   localStorage.setItem(LOCAL_CLOUD_AUTH_ROLE, role);
+  if (companyId) localStorage.setItem(LOCAL_CLOUD_AUTH_COMPANY, companyId);
+  else localStorage.removeItem(LOCAL_CLOUD_AUTH_COMPANY);
   if (regionId) localStorage.setItem(LOCAL_CLOUD_AUTH_REGION, regionId);
   else localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   if (zoneId) localStorage.setItem(LOCAL_CLOUD_AUTH_ZONE, zoneId);
@@ -189,7 +192,13 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     isSupabaseAuthenticated: true,
   };
   // Persist minimal cloud auth state so the session survives page reloads and the demo switcher stays locked down.
-  setCloudAuthContext(membership.role, membership.regionId ?? null, membership.zoneId ?? null);
+  // Store the REAL companyId from the Supabase membership (never 'comp-demo' in an authenticated session).
+  setCloudAuthContext(
+    membership.role,
+    membership.regionId ?? null,
+    membership.zoneId ?? null,
+    membership.companyId,
+  );
   if (typeof localStorage !== "undefined") localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
   return current;
 }

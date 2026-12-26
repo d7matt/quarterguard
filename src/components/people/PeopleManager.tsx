@@ -64,13 +64,13 @@ export function PeopleManager() {
       <div className="flex gap-2">
         <button 
           onClick={() => setFilter("ALL")}
-          className={`px-3 py-1 text-sm font-medium rounded-lg ${filter === "ALL" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
+          className={`px-3 py-1 text-sm font-medium rounded-lg min-h-[44px] ${filter === "ALL" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
         >
           All Staff
         </button>
         <button 
           onClick={() => setFilter("INCOMPLETE")}
-          className={`px-3 py-1 text-sm font-medium rounded-lg ${filter === "INCOMPLETE" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
+          className={`px-3 py-1 text-sm font-medium rounded-lg min-h-[44px] ${filter === "INCOMPLETE" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
         >
           Incomplete File
         </button>

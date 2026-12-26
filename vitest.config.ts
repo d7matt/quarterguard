@@ -2,9 +2,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // Pure domain/data tests run in Node; IndexedDB is faked per test file.
-    environment: "node",
-    include: ["src/**/*.test.ts"],
+    // DOM tests (components) run in jsdom; IndexedDB is faked per test file.
+    environment: "jsdom",
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     restoreMocks: true,
   },
 });

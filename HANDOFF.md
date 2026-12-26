@@ -1,35 +1,23 @@
-﻿# HANDOFF - Wave C (Supervisor Publish Gate, Client Portal & Notifications)
+﻿# HANDOFF
 
-## Completed Tasks
+## Hardening Pass 2 — B4, B5, Role Isolation
 
-### 1. Supervisor "Approve & Publish to Client" Gate
-- **Data Model**: Added `PublishedClientEvent` type to `src/types/domain.ts` and new Dexie tables `publishedClientEvents`, `clientNotifications`, `companySubscriptions` (DB Version 8 migration).
-- **Repository Layer**: Added `src/storage/repositories/publishedEvents.ts` exposing `publishEvent`, `listPublishedEvents`, `createNotification`, `listNotifications`, `acknowledgeNotification`.
-- **Data Service**: `src/storage/dataService.ts` now exports `publishEvent`, `listPublishedEvents`, `createNotification`, `listNotifications`, `acknowledgeNotification`, `listCompanySubscriptions`.
-- **Incident Report Form** (`src/components/checkin/IncidentReportForm.tsx`): Added "Approve & Publish to Client" button that writes only to `public.published_client_events` using sanitized client-safe text — never exposing raw patrol_events or guards columns.
-- **Morning Report / ClientReportView** (`src/components/reports/ClientReportView.tsx`): Added "Approve & Publish Patrol Logs" (publishes verified patrol check-ins as sanitized client events) plus per-incident "Approve & Publish to Client" button alongside the existing Copy Clean Report action.
-- **Subscription Guard**: `src/components/dashboard/Dashboard.tsx` now shows the company_subscriptions/Zamu subscription banner only when `role === 'DIRECTOR'` and confirms safety features (Check-In, Incidents, SOS, Sync) remain active during the grace period.
+### B4 — Live GPS & Configured Responder (SOS)
+- Removed hard-coded "Ntinda View, GPS 0.35, 32.60" string from GuardPortal SOS flow.
+- SOS now requests a fresh live GPS reading via @capacitor/geolocation (enableHighAccuracy: true), falls back to web geolocation, then "GPS unavailable — check last site".
+- Routes to configured duty officer / ops manager number (no silent fake placeholder); settings warning shown in CommandCenterDrawer when no responder number configured.
+- CommandCenterDrawer also upgraded to live GPS via Capacitor.
 
-### 2. Read-Only Client Portal & Notification Inbox
-- **Routing** (`src/App.tsx`): When logged in with `role === 'CLIENT'`, the app routes exclusively to `ClientPortal.tsx` with navigation disabled and BottomNav hidden.
-- **ClientPortal.tsx** (`src/components/client/ClientPortal.tsx` — new): Read-only client portal reading `published_client_events`, `client_contracts` (service renewal & invoice balance), and `client_notifications`. In-App Inbox with Read/Unread status and an "Acknowledge Notice" button that logs `acknowledged_at`.
-- **Shell** (`src/components/AppShell.tsx`): Added optional `hideNav` prop to suppress bottom navigation for the client portal.
+### B5 — Honest Welfare Check Persistence
+- Removed console.log-only mock. Missed and confirmed "Are You Awake?" checks now write real PatrolEvent records (kind: DUTY_LOG, status AWAKE_CHECK_MISSED / AWAKE_CONFIRMED) to localStorage + cloud sync queue.
 
-### 3. Verification & Sync
-- `npx tsc --noEmit` passed with zero errors.
-- `npx vitest run` passed (127 tests).
-- `npm run build` passed (production build clean).
-- `npx cap sync` completed successfully.
+### Strict Role-Gated Routing & Demo Sandbox
+- "Enter Offline Demo Sandbox" hidden unless VITE_ENABLE_DEMO_SANDBOX === 'true'.
+- GUARD logins route exclusively to GuardPortal (no management tabs).
+- CLIENT logins route exclusively to ClientPortal immediately.
+- Removed hard-coded "Enterprise PSO License ACTIVE until 2027-12-31"; subscription status rendered from company_subscriptions or "Pilot Mode".
+- MoneyAtRiskCard already computes on mount.
 
-## Files Modified/Created
-- `src/types/domain.ts` (Added PublishedClientEvent, ClientNotification, CompanySubscription types)
-- `src/storage/db.ts` (Version 8 migration with new tables)
-- `src/storage/dataService.ts` (Added publish/notification/subscription list functions & exports)
-- `src/storage/repositories/publishedEvents.ts` (New repository layer)
-- `src/components/checkin/IncidentReportForm.tsx` (Added Approve & Publish to Client gate)
-- `src/components/reports/ClientReportView.tsx` (Added patrol-log & incident publish actions)
-- `src/components/reports/MorningReport.tsx` (Tab wiring intact)
-- `src/components/client/ClientPortal.tsx` (New read-only client portal with inbox & acknowledge)
-- `src/App.tsx` (CLIENT role routes exclusively to ClientPortal, nav disabled)
-- `src/components/AppShell.tsx` (Added hideNav prop)
-- `src/components/dashboard/Dashboard.tsx` (DIRECTOR-only subscription banner)
+### Verification
+- npx tsc --noEmit: 0 errors
+- npx vitest run: 128/128 passed

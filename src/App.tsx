@@ -106,6 +106,7 @@ function SitesPage({ initialView, onNavigate }: { initialView?: SitesView; onNav
 
 import { getAuthContext } from "./lib/auth";
 import { ClientPortal } from "./components/client/ClientPortal";
+import { GuardPortal } from "./components/guard/GuardPortal";
 
 function CheckInPage() {
 
@@ -209,6 +210,16 @@ export default function App() {
     return (
       <AppShell activeTab="incidents" onNavigate={() => {}} hideNav>
         <ClientPortal clientId={auth?.membership?.clientId || "c-ntinda"} />
+      </AppShell>
+    );
+  }
+
+  if (role === 'GUARD') {
+    return (
+      <AppShell activeTab="checkin" onNavigate={() => {}} hideNav>
+        <div className="max-w-2xl mx-auto p-4">
+          <GuardPortal onExit={() => {}} />
+        </div>
       </AppShell>
     );
   }

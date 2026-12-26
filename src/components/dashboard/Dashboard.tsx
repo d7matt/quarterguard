@@ -124,10 +124,10 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400">QuarterGuard Zamu Subscription</p>
             <p className="text-sm font-bold">
-              {subscriptions[0]?.planName || "Enterprise PSO License"} — {subscriptions[0]?.status || "ACTIVE"}
+              {subscriptions[0]?.planName || "Pilot Mode"} — {subscriptions[0]?.status || "Pilot Mode"}
             </p>
             <p className="text-[10px] text-slate-400">
-              Valid until {subscriptions[0]?.expiryDate || "2027-12-31"}. Safety features (Check-In, Incidents, SOS, Sync) active.
+              {subscriptions[0]?.expiryDate ? `Valid until ${subscriptions[0].expiryDate}. ` : ""}Safety features (Check-In, Incidents, SOS, Sync) active.
             </p>
           </div>
           <span className="text-xs font-bold bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/30">✓ SECURE</span>

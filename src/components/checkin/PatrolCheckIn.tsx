@@ -16,7 +16,10 @@ export function PatrolCheckIn() {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [selectedGuardId, setSelectedGuardId] = useState<string | null>(null);
-  const [pinOk, setPinOk] = useState(false);
+  const [pinVerified, setPinVerified] = useState(false);
+  // Tracks which guard the current PIN verification applies to. PIN is only
+  // cleared when the user explicitly picks a *different* guard ID.
+  const [pinVerifiedForGuardId, setPinVerifiedForGuardId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("scan");
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [source, setSource] = useState<CheckInSource>("QR");
@@ -35,8 +38,17 @@ export function PatrolCheckIn() {
   const [manualCode, setManualCode] = useState("");
   const [postOrdersVerified, setPostOrdersVerified] = useState(false);
   const [verifyError, setVerifyError] = useState("");
+  const [pinConfirmationMsg, setPinConfirmationMsg] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // Ref so handleGuardChange always reads the latest verified-guard id (avoids
+  // stale-closure bugs when onAuthenticate and onChange fire in the same tick).
+  const pinVerifiedForGuardIdRef = useRef(pinVerifiedForGuardId);
+  pinVerifiedForGuardIdRef.current = pinVerifiedForGuardId;
+  // Set synchronously in handleGuardAuthenticated (not via state) so handleGuardChange,
+  // which GuardLookupInput calls immediately after onAuthenticate in the same tick,
+  // can recognize that this same guard was just verified.
+  const justAuthenticatedGuardIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -208,16 +220,32 @@ export function PatrolCheckIn() {
 
   // Guard PIN verification via GuardLookupInput (requirePin).
   // onAuthenticate fires only after a valid 4-digit PIN is checked against pinSalt/pinHash.
-  const handleGuardAuthenticated = useCallback((guardId: string) => {
+  // onAuthenticate sets pinVerified=true and does NOT clear it; only an explicit
+  // pick of a *different* guard ID clears it (see handleGuardChange).
+  const handleGuardAuthenticated = useCallback((guardId: string, guard: Guard) => {
+    justAuthenticatedGuardIdRef.current = guardId;
     setSelectedGuardId(guardId);
-    setPinOk(true);
+    setPinVerified(true);
+    setPinVerifiedForGuardId(guardId);
     setVerifyError("");
+    setPinConfirmationMsg(`✓ PIN Verified for ${guard.name}`);
   }, []);
 
   const handleGuardChange = useCallback((guardId: string | null) => {
     setSelectedGuardId(guardId ?? null);
-    // Picking a (new) guard invalidates the PIN until it is re-verified.
-    setPinOk(false);
+    // Picking a different guard invalidates the PIN until it is re-verified.
+    // Picking the same guard keeps the PIN verified. GuardLookupInput calls
+    // onChange immediately after onAuthenticate with the SAME guard id, so we
+    // must NOT clear the PIN there (handled via justAuthenticatedGuardIdRef).
+    const justAuthed = justAuthenticatedGuardIdRef.current;
+    justAuthenticatedGuardIdRef.current = null;
+    if (justAuthed === guardId) {
+      // Just authenticated this same guard — keep PIN verified.
+    } else if (guardId === null || guardId !== pinVerifiedForGuardIdRef.current) {
+      setPinVerified(false);
+      setPinVerifiedForGuardId(null);
+      setPinConfirmationMsg("");
+    }
     setVerifyError("");
   }, []);
 
@@ -250,10 +278,10 @@ export function PatrolCheckIn() {
       distanceFromSiteMeters: locationMethod === "GPS" ? distanceFromSiteMeters : null,
       site: selectedSite,
       isMockLocation: isMockGps,
-      pinOk,
+      pinOk: pinVerified,
     });
 
-    if (!pinOk && source === "QR") {
+    if (!pinVerified && source === "QR") {
       // PIN is mandatory for VERIFIED; prompt via GuardLookupInput requirePin flow.
       setVerifyError("Guard PIN must be verified before saving.");
       return;
@@ -307,8 +335,8 @@ export function PatrolCheckIn() {
           <p className="text-sm text-emerald-800 mt-1">Time: {new Date().toLocaleString()}</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={resetFlow} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold">Scan next</button>
-          <button onClick={() => window.location.hash = "#dashboard"} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold">View dashboard</button>
+          <button onClick={resetFlow} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold min-h-[44px]">Scan next</button>
+          <button onClick={() => window.location.hash = "#dashboard"} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold min-h-[44px]">View dashboard</button>
         </div>
       </div>
     );
@@ -328,6 +356,9 @@ export function PatrolCheckIn() {
           onChange={handleGuardChange}
         />
         {verifyError && <p className="text-sm text-red-600">{verifyError}</p>}
+        {pinVerified && pinConfirmationMsg && (
+          <p className="text-sm text-emerald-700 font-semibold">{pinConfirmationMsg}</p>
+        )}
         <p className="text-xs text-slate-500">
           VERIFIED requires: camera QR scan + live GPS inside site geofence + verified 4-digit Guard PIN.
         </p>
@@ -338,12 +369,12 @@ export function PatrolCheckIn() {
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-navy-950">Camera scan</p>
-              <button onClick={toggleTorch} className="rounded-xl bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">{torchOn ? "Torch ON" : "Torch OFF"}</button>
+              <button onClick={toggleTorch} className="rounded-xl bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 min-h-[44px]">{torchOn ? "Torch ON" : "Torch OFF"}</button>
             </div>
             <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video" />
             <div className="flex gap-2">
-              <button onClick={startCamera} className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold">Start camera</button>
-              <button onClick={stopCamera} className="flex-1 rounded-2xl border border-slate-300 py-2 font-semibold">Stop</button>
+              <button onClick={startCamera} className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold min-h-[44px]">Start camera</button>
+              <button onClick={stopCamera} className="flex-1 rounded-2xl border border-slate-300 py-2 font-semibold min-h-[44px]">Stop</button>
             </div>
             {cameraError && <p className="text-sm text-red-600">{cameraError}</p>}
           </div>
@@ -361,7 +392,7 @@ export function PatrolCheckIn() {
             <p className="text-sm font-semibold text-navy-950">Manual gate code</p>
             <div className="flex gap-2">
               <input value={manualCode} onChange={(e) => setManualCode(e.target.value)} className="flex-1 rounded-2xl border border-slate-300 px-3 py-2" placeholder="Gate code" />
-              <button onClick={handleManualCode} className="rounded-2xl bg-navy-900 text-white px-4 py-2 font-semibold">Go</button>
+              <button onClick={handleManualCode} className="rounded-2xl bg-navy-900 text-white px-4 py-2 font-semibold min-h-[44px]">Go</button>
             </div>
           </div>
         </>
@@ -406,7 +437,7 @@ export function PatrolCheckIn() {
                 <button
                   key={s}
                   onClick={() => setStatus(s)}
-                  className={`flex-1 rounded-2xl py-2 text-sm font-semibold border ${status === s ? "bg-navy-900 text-white border-navy-900" : "border-slate-300"}`}
+                  className={`flex-1 rounded-2xl py-2 text-sm font-semibold border min-h-[44px] ${status === s ? "bg-navy-900 text-white border-navy-900" : "border-slate-300"}`}
                 >
                   {s.replace("_", " ")}
                 </button>
@@ -424,8 +455,8 @@ export function PatrolCheckIn() {
           <div>
             <label className="block text-sm font-semibold text-navy-950">Location</label>
             <div className="flex gap-2 mt-1">
-              <button onClick={() => setLocationMethod("GPS")} className={`flex-1 rounded-2xl py-2 text-sm font-semibold border ${locationMethod === "GPS" ? "bg-emerald-600 text-white border-emerald-600" : "border-slate-300"}`}>GPS</button>
-              <button onClick={() => setLocationMethod("MANUAL")} className={`flex-1 rounded-2xl py-2 text-sm font-semibold border ${locationMethod === "MANUAL" ? "bg-emerald-600 text-white border-emerald-600" : "border-slate-300"}`}>Manual</button>
+              <button onClick={() => setLocationMethod("GPS")} className={`flex-1 rounded-2xl py-2 text-sm font-semibold border min-h-[44px] ${locationMethod === "GPS" ? "bg-emerald-600 text-white border-emerald-600" : "border-slate-300"}`}>GPS</button>
+              <button onClick={() => setLocationMethod("MANUAL")} className={`flex-1 rounded-2xl py-2 text-sm font-semibold border min-h-[44px] ${locationMethod === "MANUAL" ? "bg-emerald-600 text-white border-emerald-600" : "border-slate-300"}`}>Manual</button>
             </div>
             {countdown !== null && (
               <p className="text-xs text-amber-600 font-semibold mt-1">Stay at the post! GPS best-fix countdown: {countdown}s remaining…</p>
@@ -442,8 +473,8 @@ export function PatrolCheckIn() {
           </div>
 
           <div className="flex gap-2">
-            <button onClick={() => setStep("scan")} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold">Back</button>
-            <button onClick={save} disabled={saving || !selectedGuardId || !pinOk} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold disabled:opacity-50">
+            <button onClick={() => setStep("scan")} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold min-h-[44px]">Back</button>
+            <button onClick={save} disabled={saving || !selectedGuardId || !pinVerified} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold min-h-[44px] disabled:opacity-50 min-h-[44px]">
               {saving ? "Saving…" : "Save check-in"}
             </button>
           </div>

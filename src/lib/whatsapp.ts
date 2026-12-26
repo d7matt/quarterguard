@@ -19,8 +19,8 @@ export function isCriticalException(category: string): boolean {
 }
 
 export function getOpsManagerPhone(): string {
-  if (typeof localStorage === "undefined") return DEFAULT_COMMAND_CENTER;
-  return localStorage.getItem(PHONE_KEY) ?? DEFAULT_COMMAND_CENTER;
+  if (typeof localStorage === "undefined") return "";
+  return localStorage.getItem(PHONE_KEY) ?? "";
 }
 
 export function setOpsManagerPhone(phone: string): boolean {

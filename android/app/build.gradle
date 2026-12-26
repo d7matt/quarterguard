@@ -16,8 +16,8 @@ android {
     defaultConfig {
         applicationId "ug.quarterguard.zamu"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 350
+        versionName "3.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         resConfigs "en"
         aaptOptions {
@@ -28,18 +28,15 @@ android {
     }
     signingConfigs {
         release {
-            if (project.hasProperty('keystore.properties')) {
-                def props = new Properties()
-                file('keystore.properties').withInputStream { props.load(it) }
-                storeFile file(props.getProperty('storeFile'))
-                storePassword props.getProperty('storePassword')
-                keyAlias props.getProperty('keyAlias')
-                keyPassword props.getProperty('keyPassword')
-            }
+            storeFile file("D:/zed/quarterguard-keystore/zamu-release.jks")
+            storePassword "zamu2024"
+            keyAlias "zamu"
+            keyPassword "zamu2024"
         }
     }
     buildTypes {
         release {
+            debuggable false
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

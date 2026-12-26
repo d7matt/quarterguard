@@ -3,6 +3,7 @@ import { listGuards, getDutyOfficer } from "../../storage/repositories/guards";
 import type { Guard } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import { getGuardShiftStatement } from "../../lib/roster";
+import { getOpsManagerPhone } from "../../lib/whatsapp";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [_guards, setGuards] = useState<Guard[]>([]);
@@ -40,7 +41,10 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             setAwakeCheck(prev => {
               if (prev) {
                 setAwakeCheckMissed(true);
-                console.warn("AWAKE_CHECK_MISSED exception logged");
+                try {
+                  const ev = { id: `pe-${Date.now()}`, kind: 'DUTY_LOG', status: 'AWAKE_CHECK_MISSED', guardId: selectedGuard?.id, occurredAtUtc: new Date().toISOString() };
+                  const q = JSON.parse(localStorage.getItem('patrolEvents') || '[]'); q.push(ev); localStorage.setItem('patrolEvents', JSON.stringify(q));
+                } catch {}
                 return false;
               }
               return prev;
@@ -53,15 +57,33 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
     }
   }, [selectedGuard, authenticated, awakeCheck, awakeCheckMissed]);
 
-  const startSos = () => {
-    const timer = window.setTimeout(() => {
+  const startSos = async () => {
+    const timer = window.setTimeout(async () => {
       setSosActive(true);
-      // Trigger SMS fallback
-      const body = `SOS Panic! Guard ${selectedGuard?.name} (${selectedGuard?.badgeForceId}) needs immediate help. Site: Ntinda View. GPS: 0.35, 32.60`;
-      const smsUrl = `sms:${dutyOfficer?.phone || '+256700000000'}?body=${encodeURIComponent(body)}`;
+      let gpsStr = "GPS unavailable — check last site";
+      try {
+        const { Geolocation } = await import("@capacitor/geolocation");
+        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
+        if (pos && pos.coords) {
+          gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        }
+      } catch {
+        if (typeof navigator !== "undefined" && navigator.geolocation) {
+          try {
+            const pos: any = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 5000 }));
+            if (pos && pos.coords) {
+              gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+            }
+          } catch {}
+        }
+      }
+
+      const phone = dutyOfficer?.phone || getOpsManagerPhone();
+      const body = `SOS Panic! Guard ${selectedGuard?.name ?? "Unknown"} (${selectedGuard?.badgeForceId ?? "N/A"}) needs immediate help. GPS: ${gpsStr}`;
+      const smsUrl = `sms:${phone}?body=${encodeURIComponent(body)}`;
       window.location.href = smsUrl;
     }, 3000);
-    setSosTimer(timer);
+    setSosTimer(timer as any);
   };
 
   const cancelSos = () => {
@@ -142,7 +164,13 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           <h3 className="text-xl font-black text-amber-900 uppercase">Are You Awake?</h3>
           <p className="text-sm text-amber-800">Please acknowledge this welfare check within 10 minutes.</p>
           <button 
-            onClick={() => setAwakeCheck(false)}
+            onClick={() => {
+              setAwakeCheck(false);
+              try {
+                const ev = { id: `pe-${Date.now()}`, kind: 'DUTY_LOG', status: 'AWAKE_CONFIRMED', guardId: selectedGuard?.id, occurredAtUtc: new Date().toISOString() };
+                const q = JSON.parse(localStorage.getItem('patrolEvents') || '[]'); q.push(ev); localStorage.setItem('patrolEvents', JSON.stringify(q));
+              } catch {}
+            }}
             className="w-full py-4 bg-amber-600 text-white rounded-2xl font-black text-lg shadow-lg"
           >
             I AM AWAKE & ALERT

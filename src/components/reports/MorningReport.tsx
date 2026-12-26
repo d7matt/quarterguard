@@ -1,4 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
 import type { Site, CheckInLog, Guard } from "../../types/domain";
@@ -123,13 +126,21 @@ export function MorningReport() {
               <p className="text-sm text-slate-500">Annual inspection data for the Uganda Police Force (UPF).</p>
             </div>
             <button 
-              onClick={() => {
+              onClick={async () => {
                 const csv = `Metric,Value\nTotal Active Guards,${licencePack.totalGuards}\nVerified NIN/Vetting,${licencePack.vettedCount}\nNSSF Compliant,${licencePack.nssfCount}\nActive Sites,${licencePack.activeSites}\nFirearm Movements (30d),${licencePack.firearmMovementCount}\nCompliance Status,${licencePack.complianceStatus}`;
                 const blob = new Blob([csv], { type: 'text/csv' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `Police_Licence_Pack_${new Date().toISOString().slice(0,10)}.csv`;
+                const fileName = `Police_Licence_Pack_${new Date().toISOString().slice(0,10)}.csv`;
+                 if (Capacitor.isNativePlatform()) {
+                   try {
+                     const savedFile = await Filesystem.writeFile({ path: fileName, data: btoa(csv), directory: Directory.Cache });
+                     await Share.share({ title: "Police Licence Pack CSV", url: savedFile.uri, dialogTitle: "Share CSV" });
+                     return;
+                   } catch (err) { console.warn("Native CSV share failed, falling back", err); }
+                 }
+                 a.download = fileName;
                 a.click();
               }}
               className="bg-emerald-700 text-white text-xs font-bold py-2 px-4 rounded-xl hover:bg-emerald-800"

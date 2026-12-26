@@ -101,7 +101,12 @@ export function ArmouryLedger() {
               }}
               onChange={(guardId) => {
                 setSelectedGuardId(guardId ?? "");
-                setVerifiedGuardId("");
+                // Picking a different guard invalidates the PIN until re-verified.
+                // Picking the same guard keeps the PIN verified (do not clear here;
+                // GuardLookupInput calls onChange right after onAuthenticate).
+                if (guardId === null || guardId !== verifiedGuardId) {
+                  setVerifiedGuardId("");
+                }
               }}
             />
           </div>
