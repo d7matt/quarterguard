@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listSites, listGuards, resetAll, seedExecutiveDemo } from "../../storage/dataService";
+import { isSupabaseAuthenticated } from "../../lib/auth";
 import { listPinnedDevices, pinDeviceKey, parseApEnrol, exportAskariSetup, serializeAskariSetup, generateDeviceKeypair, loadDeviceMetadata, saveDeviceMetadata, deserializeAskariSetup } from "../../lib/enrolment";
 import { shiftExportFilename } from "../../lib/shiftExport";
 import { mergeShiftFiles } from "../../lib/shiftMerge";
@@ -131,6 +132,10 @@ export function DeviceSync() {
               <button 
                 onClick={async () => {
                   if(confirm("This will WIPE all current data and load the Executive Demo scenario. Proceed?")) {
+                    if (isSupabaseAuthenticated()) {
+                      alert("Executive Demo is disabled when signed in to a real Supabase account. A fresh company starts clean and pulls master data from Supabase.");
+                      return;
+                    }
                     await seedExecutiveDemo();
                     window.location.reload();
                   }

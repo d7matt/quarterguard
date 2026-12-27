@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
 import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
+import type { Site } from "../../types/domain";
 import { listClientTickets, saveClientTicket } from "../../storage/repositories/tickets";
 import { ScreenHeader } from "../ScreenHeader";
 
@@ -11,11 +12,12 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
   const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
   const [notifications, setNotifications] = useState<ClientNotification[]>([]);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
+  const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets">("activity");
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [ticketType, setTicketType] = useState<"ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST">("ROUTINE_FEEDBACK");
-  const [ticketSiteName, setTicketSiteName] = useState("");
+  const [ticketSiteId, setTicketSiteId] = useState("");
   const [ticketDescription, setTicketDescription] = useState("");
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
 
@@ -38,14 +40,12 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         });
         setSiteNames(siteMap);
 
+        setSites(sites);
         setEvents(evs);
         setContracts(cons.filter((c) => c.clientId === clientId));
         setInvoices(invs.filter((i) => i.clientId === clientId));
         setNotifications(notifs);
         setTickets(allTickets.filter((t) => t.clientId === clientId));
-        if (sites.length > 0) {
-          setTicketSiteName(sites[0].name);
-        }
       } catch (err) {
         console.error("Failed to load client portal data:", err);
       } finally {
@@ -54,6 +54,9 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
     }
     loadClientData();
   }, [clientId]);
+
+  /** Sites belonging strictly to this client (clientId), for the ticket picker. */
+  const clientSites = sites.filter((s) => s.clientId === clientId);
 
   const handleAcknowledge = async (notifId: string) => {
     await acknowledgeNotification(notifId);
@@ -286,12 +289,20 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
-                  <input
-                    type="text"
-                    value={ticketSiteName}
-                    onChange={(e) => setTicketSiteName(e.target.value)}
+                  <select
+                    value={ticketSiteId}
+                    onChange={(e) => setTicketSiteId(e.target.value)}
                     className="w-full border border-slate-200 rounded-lg p-2 text-sm"
-                  />
+                    disabled={clientSites.length === 0}
+                  >
+                    <option value="">— Select a site —</option>
+                    {clientSites.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                  {clientSites.length === 0 && (
+                    <p className="text-[10px] text-rose-600 mt-1 italic">No sites found for your account.</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Type</label>
@@ -318,11 +329,12 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
               <div className="flex gap-2">
                 <button
                   onClick={async () => {
+                    if (!ticketSiteId) { alert("Please select a site."); return; }
                     const ticket: ClientTicket = {
                       id: `ticket-${Date.now()}`,
                       companyId: "company-1",
                       clientId,
-                      siteName: ticketSiteName.trim(),
+                      siteName: clientSites.find((s) => s.id === ticketSiteId)?.name ?? ticketSiteId,
                       ticketType,
                       description: ticketDescription.trim(),
                       status: ticketType === "GUARD_REMOVAL_REQUEST" ? "OPEN" : "OPEN",
@@ -330,7 +342,7 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
                     };
                     await saveClientTicket(ticket);
                     setTickets([ticket, ...tickets]);
-                    setTicketSiteName("");
+                    setTicketSiteId("");
                     setTicketDescription("");
                     setTicketSubmitted(true);
                   }}
@@ -340,7 +352,7 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
                 </button>
                 <button
                   onClick={() => {
-                    setTicketSiteName("");
+                    setTicketSiteId("");
                     setTicketDescription("");
                     setTicketSubmitted(false);
                   }}
@@ -384,6 +396,21 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
                       >
                         {t.status}
                       </span>
+                      {t.syncedAtUtc ? (
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          title={`Sent to server at ${new Date(t.syncedAtUtc).toLocaleTimeString()}`}
+                        >
+                          Sent · {new Date(t.syncedAtUtc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      ) : (
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                          title="Saved locally — queued for sync to the cloud"
+                        >
+                          Saved on phone (Pending sync)
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-slate-700">{t.description}</p>
                     <div className="flex justify-between items-center pt-2">

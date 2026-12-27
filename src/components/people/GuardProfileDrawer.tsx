@@ -238,14 +238,27 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase text-rose-500">Kit Deductions (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">NSSF (5%) (UGX)</label>
                     <input
                       type="number"
-                      value={editingStatement.kitDeductionsUgx}
+                      value={editingStatement.nssfEmployeeUgx}
                       onChange={(e) => {
                         const val = parseInt(e.target.value) || 0;
-                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - (editingStatement.advancesUgx || 0) - val;
-                        setEditingStatement({ ...editingStatement, kitDeductionsUgx: val, netPayUgx: net });
+                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - val - (editingStatement.payeTaxUgx || 0) - (editingStatement.advancesUgx || 0) - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, nssfEmployeeUgx: val, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">PAYE (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.payeTaxUgx}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value) || 0;
+                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - (editingStatement.nssfEmployeeUgx || 0) - val - (editingStatement.advancesUgx || 0) - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, payeTaxUgx: val, netPayUgx: net });
                       }}
                       className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
                     />

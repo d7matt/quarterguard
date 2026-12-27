@@ -1,5 +1,43 @@
 ﻿# HANDOFF.md
 
+## V4.1.0 — Multi-Device Hardening: Full Multi-Device Cloud Sync (Pass 2)
+
+**Version bumped to 4.1.0** across:
+- `package.json`
+- `src/brand.ts`
+- `android/app/build.gradle`
+
+### Changes implemented:
+
+1. **Never seed fake demo data into a real cloud account.**
+   - `seedExecutiveDemo()` in `src/storage/dataService.ts` now returns early when `isSupabaseAuthenticated()` is true, so a fresh company starts clean and pulls real master data from Supabase.
+   - `DeviceSync.tsx` "Load Exec Demo" is blocked when authenticated with a real Supabase account.
+
+2. **Bidirectional multi-device sync for all core tables (`src/storage/cloudSync.ts` — new `syncAll()`).**
+   - Pushes unsynced local records AND pulls company-scoped records using exact shared cloud UUIDs across all tables:
+     - companies (duty_officer_phone, duty_officer_name, client_desk_phone)
+     - sites (gate_code, lat, lng, post_type, post_orders, checkpoints, enforce_order, client_id)
+     - guards (force_number, full_name, role, pin_salt, pin_hash, police_vetting_status, issued_kit, is_active — guard created on Phone A immediately unlocks Phone B with their PIN)
+     - roster_assignments
+     - patrol_events (AWAKE_CHECK_MISSED welfare alerts, SCAN, HANDOVER, DUTY_LOG)
+     - incidents & published_client_events (supervisor-approved client events pushed up so ClientPortal on another phone sees them)
+     - armoury_logs, pay_statements, leave_requests, client_tickets (new tickets pushed up; status/resolution replies pulled back down to the client)
+   - All remote pulls paginated with `.range(0, 499)`, idempotent Dexie `put` upserts.
+
+3. **Honest Delivery Status Badges.**
+   - `ClientTicket` gained `syncedAtUtc`. New tickets are saved with `syncedAtUtc: null` ("Saved on phone (Pending sync)").
+   - After `syncAll` confirms receipt, `syncedAtUtc` is set → "Sent · HH:MM".
+   - `ClientPortal.tsx` ticket cards now render honest Saved vs Sent badges instead of claiming delivery while local-only.
+
+4. **Verification & Bump to 4.1.0.**
+   - Added `src/storage/cloudSync.multiDevice.test.ts` — integration tests for multi-device sites + guards + client_tickets + pay_statements sync and honest Saved vs Sent status.
+   - `npx tsc --noEmit` — passed (0 errors).
+   - `npx vitest run` — passed (151 tests across 17 files).
+   - `npm run build` — passed (fresh dist bundle).
+   - `npx cap sync` — passed (dist copied to Android assets).
+
+V4.1.0 complete.
+
 ## V4.0.1 — Multi-Device Sync & Audit Blocker Fix
 
 **Version bumped to 4.0.1** across:

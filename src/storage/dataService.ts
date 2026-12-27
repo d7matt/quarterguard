@@ -439,6 +439,10 @@ export async function getDutyOfficer() {
 }
 
 export async function seedExecutiveDemo(): Promise<void> {
+  // Never seed fake demo data into a real Supabase cloud account. A fresh
+  // company starts clean and pulls its real master data from Supabase.
+  if (isSupabaseAuthenticated()) return;
+
   await resetAllData();
 
   const db = await getDatabase();

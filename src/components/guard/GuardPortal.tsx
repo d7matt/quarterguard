@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
 import { listGuards, getDutyOfficer } from "../../storage/repositories/guards";
 import { listSites, listRosterAssignments } from "../../storage/dataService";
+import { listLogsByGuard } from "../../storage/repositories/logs";
+import { getActiveArmouryLog } from "../../storage/repositories/armoury";
 import type { Guard, PayStatement, Site } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import { getGuardShiftStatement } from "../../lib/roster";
-import { getOpsManagerPhone } from "../../lib/whatsapp";
+import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
 import { syncNow } from "../../storage/cloudSync";
 
@@ -18,13 +20,18 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [statement, setStatement] = useState<any>(null);
   const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
-  const [activeTab, setActiveTab] = useState<"HOME" | "PAY">("HOME");
+  const [activeTab, setActiveTab] = useState<"HOME" | "PAY" | "ATTENDANCE">("HOME");
   const [dutyOfficer, setDutyOfficer] = useState<Guard | null>(null);
   const [sosActive, setSosActive] = useState(false);
   const [sosTimer, setSosTimer] = useState<number | null>(null);
   const [awakeCheck, setAwakeCheck] = useState(false);
   const [awakeCheckMissed, setAwakeCheckMissed] = useState(false);
   const [awakeCheckStatus, setAwakeCheckStatus] = useState<"syncing" | "synced" | "offline" | null>(null);
+
+  // Weapon & attendance state (queried from real records, never hardcoded).
+  const [weaponSerial, setWeaponSerial] = useState<string | null>(null);
+  const [weaponRounds, setWeaponRounds] = useState<number | null>(null);
+  const [streakShifts, setStreakShifts] = useState<number>(0);
 
   // Load guards on mount
   useEffect(() => {
@@ -57,6 +64,59 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
       }
     })();
   }, [selectedGuard, sites]);
+
+  // Query the guard's real active ArmouryLog (status === 'ISSUED') for their
+  // issued weapon serial + rounds, falling back to "Unarmed Post — No Weapon Issued".
+  useEffect(() => {
+    if (!selectedGuard) {
+      setWeaponSerial(null);
+      setWeaponRounds(null);
+      return;
+    }
+    (async () => {
+      try {
+        const activeLog = await getActiveArmouryLog(selectedGuard.id);
+        if (activeLog) {
+          setWeaponSerial(activeLog.weaponSerial);
+          setWeaponRounds(activeLog.roundsIssued);
+        } else {
+          setWeaponSerial(null);
+          setWeaponRounds(null);
+        }
+      } catch {
+        setWeaponSerial(null);
+        setWeaponRounds(null);
+      }
+    })();
+  }, [selectedGuard]);
+
+  // Compute attendance streak from real PatrolEvent history (consecutive clean
+  // ALL_CLEAR shifts, counting back from the most recent logged shift).
+  useEffect(() => {
+    if (!selectedGuard) {
+      setStreakShifts(0);
+      return;
+    }
+    (async () => {
+      try {
+        const logs = await listLogsByGuard(selectedGuard.id);
+        const byDate = logs
+          .map((l) => ({ date: l.timestampUtc.slice(0, 10), status: l.status }))
+          .sort((a, b) => b.date.localeCompare(a.date));
+        let streak = 0;
+        for (const entry of byDate) {
+          if (entry.status === "ALL_CLEAR") {
+            streak += 1;
+          } else {
+            break;
+          }
+        }
+        setStreakShifts(streak);
+      } catch {
+        setStreakShifts(0);
+      }
+    })();
+  }, [selectedGuard]);
 
   useEffect(() => {
     if (selectedGuard && authenticated) {
@@ -103,6 +163,8 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   }, [selectedGuard, authenticated, awakeCheck, awakeCheckMissed]);
 
   const startSos = async () => {
+    // SOS only works when a real Duty Officer phone number is configured.
+    if (!isOpsManagerPhoneConfigured() && !dutyOfficer?.phone) return;
     const timer = window.setTimeout(async () => {
       setSosActive(true);
       let gpsStr = "GPS unavailable — check last site";
@@ -135,6 +197,8 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
     if (sosTimer) clearTimeout(sosTimer);
     setSosTimer(null);
   };
+
+  const sosDisabled = !isOpsManagerPhoneConfigured() && !dutyOfficer?.phone;
 
   if (!authenticated) {
     return (
@@ -201,7 +265,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           }}
           className="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium"
         >
-          Lock / Switch
+          Sign Out
         </button>
       </div>
 
@@ -212,7 +276,15 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             activeTab === "HOME" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
           }`}
         >
-          Home & Briefings
+          Check-In / Welfare & SOS
+        </button>
+        <button
+          onClick={() => setActiveTab("ATTENDANCE")}
+          className={`flex-1 py-2 text-xs font-bold rounded-xl border transition ${
+            activeTab === "ATTENDANCE" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
+          }`}
+        >
+          Attendance & Kit
         </button>
         <button
           onClick={() => setActiveTab("PAY")}
@@ -226,6 +298,36 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
 
       {activeTab === "HOME" && (
         <>
+          {/* SOS Button — first thing on the visible screen */}
+          <div className="bg-rose-50 border border-rose-200 rounded-3xl p-6 text-center space-y-3">
+            <h3 className="text-sm font-bold text-rose-900 uppercase tracking-widest">SOS Panic Button</h3>
+            <button
+              onMouseDown={startSos}
+              onMouseUp={cancelSos}
+              onMouseLeave={cancelSos}
+              onTouchStart={startSos}
+              onTouchEnd={cancelSos}
+              disabled={sosDisabled}
+              className={`w-32 h-32 mx-auto rounded-full border-8 flex items-center justify-center transition-all ${
+                sosTimer ? 'bg-rose-600 border-rose-400 scale-110' : 'bg-rose-500 border-rose-200'
+              } ${sosActive ? 'animate-ping' : ''} ${sosDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+            >
+              <span className="text-white font-black text-2xl">{sosTimer ? 'HOLD...' : 'SOS'}</span>
+            </button>
+            {sosDisabled ? (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium">
+                ⚠️ SOS Disabled — Ask Manager to configure Duty Officer number in Settings
+              </div>
+            ) : (
+              <div className="pt-2">
+                <p className="text-[10px] text-rose-600 font-bold uppercase">Assigned Duty Officer</p>
+                <p className="text-sm font-black text-rose-900">{dutyOfficer?.name || "Duty Officer"}</p>
+                <p className="text-xs text-rose-700">{dutyOfficer?.phone || getOpsManagerPhone() || "Not configured"}</p>
+              </div>
+            )}
+            <p className="text-[10px] text-rose-500 italic">{sosDisabled ? "SOS is disabled until a Duty Officer phone is configured." : "Hold for 3 seconds to trigger emergency SOS with GPS."}</p>
+          </div>
+
           {/* Welfare Check Prompt */}
           {awakeCheck && (
             <div className="bg-amber-100 border-2 border-amber-500 p-6 rounded-3xl text-center space-y-4 animate-pulse">
@@ -258,29 +360,6 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               </p>
             </div>
           )}
-
-          {/* SOS Button */}
-          <div className="bg-rose-50 border border-rose-200 rounded-3xl p-6 text-center space-y-3">
-            <h3 className="text-sm font-bold text-rose-900 uppercase tracking-widest">SOS Panic Button</h3>
-            <button
-              onMouseDown={startSos}
-              onMouseUp={cancelSos}
-              onMouseLeave={cancelSos}
-              onTouchStart={startSos}
-              onTouchEnd={cancelSos}
-              className={`w-32 h-32 mx-auto rounded-full border-8 flex items-center justify-center transition-all ${
-                sosTimer ? 'bg-rose-600 border-rose-400 scale-110' : 'bg-rose-500 border-rose-200'
-              } ${sosActive ? 'animate-ping' : ''}`}
-            >
-              <span className="text-white font-black text-2xl">{sosTimer ? 'HOLD...' : 'SOS'}</span>
-            </button>
-            <div className="pt-2">
-              <p className="text-[10px] text-rose-600 font-bold uppercase">Assigned Duty Officer</p>
-              <p className="text-sm font-black text-rose-900">{dutyOfficer?.name || "Regional Ops Manager"}</p>
-              <p className="text-xs text-rose-700">{dutyOfficer?.phone || "+256 7xx xxxxxx"}</p>
-            </div>
-            <p className="text-[10px] text-rose-500 italic">Hold for 3 seconds to trigger emergency SOS with GPS.</p>
-          </div>
 
           {/* 1. My Assigned Post Today & Post Orders */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
@@ -325,47 +404,48 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               </div>
             </div>
           </div>
+        </>
+      )}
 
-          {/* 3. My Recent Attendance & Issued Kit */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-            <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
-              <span>🛡️</span> 3. My Recent Attendance & Issued Kit
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1">
-                <p className="font-semibold text-navy-950">Recent Attendance</p>
-                {statement ? (
-                  <>
-                    <p className="text-slate-600">This Month: {statement.shiftCount} shifts</p>
-                    <p className="text-slate-600">Total Hours: {statement.totalHours}h</p>
-                    <p className="text-amber-700 font-bold">Double Shifts: {statement.doubleShifts}</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-slate-600">Yesterday: On Time (06:00 AM)</p>
-                    <p className="text-slate-600">2 Days Ago: On Time (18:00 PM)</p>
-                  </>
-                )}
-                <p className="text-emerald-600 font-medium">Streak: 14 Shifts Clean</p>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1">
-                <p className="font-semibold text-navy-950">Issued Kit & Armoury</p>
-                <ul className="list-disc list-inside text-slate-600 space-y-0.5">
-                  {selectedGuard?.issuedKit && selectedGuard.issuedKit.length > 0 ? (
-                    selectedGuard.issuedKit.map((item, idx) => <li key={idx}>{item}</li>)
-                  ) : (
-                    <li>Standard Uniform Set, Baton & Whistle</li>
-                  )}
-                </ul>
-                <p className="text-slate-600 pt-1">Assigned Weapon: UG-AK47-7721 (Clean)</p>
-              </div>
+      {activeTab === "ATTENDANCE" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3 bg-slate-50 rounded-xl space-y-1">
+              <p className="font-semibold text-navy-950">Recent Attendance</p>
+              {statement ? (
+                <>
+                  <p className="text-slate-600">This Month: {statement.shiftCount} shifts</p>
+                  <p className="text-slate-600">Total Hours: {statement.totalHours}h</p>
+                  <p className="text-amber-700 font-bold">Double Shifts: {statement.doubleShifts}</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-slate-600">Yesterday: On Time (06:00 AM)</p>
+                  <p className="text-slate-600">2 Days Ago: On Time (18:00 PM)</p>
+                </>
+              )}
+              <p className="text-emerald-600 font-bold">Streak: {streakShifts} Shifts Clean</p>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl space-y-1">
+              <p className="font-semibold text-navy-950">Issued Weapon & Armoury</p>
+              {weaponSerial ? (
+                <div className="space-y-1 text-slate-600">
+                  <p className="font-semibold text-navy-950">{weaponSerial}</p>
+                  <p>{weaponRounds ?? 0} rounds issued</p>
+                  <p className="text-emerald-700 font-medium pt-1">Status: Active (ISSUED)</p>
+                </div>
+              ) : (
+                <div className="p-2 bg-amber-50 rounded-xl text-xs text-amber-800">
+                  <p className="font-semibold text-amber-900">Unarmed Post — No Weapon Issued</p>
+                </div>
+              )}
             </div>
           </div>
 
           {/* 4. My Monthly Shift Statement */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
-              <span>📅</span> 4. My Monthly Shift Statement
+              <span>📅</span> 3. My Monthly Shift Statement
             </h3>
             {statement && statement.shifts.length > 0 ? (
               <div className="overflow-x-auto">
@@ -393,7 +473,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               <p className="text-xs text-slate-500">No shift records found for this month.</p>
             )}
           </div>
-        </>
+        </div>
       )}
 
       {activeTab === "PAY" && (
@@ -418,6 +498,8 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                   <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Base:</span> {s.basePayUgx.toLocaleString()}</div>
                   <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Overtime:</span> {s.overtimeUgx.toLocaleString()}</div>
                   <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Allowances:</span> {s.allowancesUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">NSSF (5%):</span> {s.nssfEmployeeUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">PAYE:</span> {s.payeTaxUgx.toLocaleString()}</div>
                   <div className="bg-rose-50 p-2 rounded-lg border border-rose-100"><span className="text-rose-400">Advances:</span> {s.advancesUgx.toLocaleString()}</div>
                   <div className="bg-rose-50 p-2 rounded-lg border border-rose-100"><span className="text-rose-400">Kit Deductions:</span> {s.kitDeductionsUgx.toLocaleString()}</div>
                   <div className="bg-emerald-50 p-2 rounded-lg border border-emerald-100 font-bold"><span className="text-emerald-700">Net Pay:</span> {s.netPayUgx.toLocaleString()}</div>
@@ -448,7 +530,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           onClick={onExit}
           className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs"
         >
-          Exit Guard Portal & Return to Hub
+          Sign Out & Return to Hub
         </button>
       </div>
     </div>

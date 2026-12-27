@@ -192,7 +192,11 @@ export default function App() {
     initApp();
   }, []);
 
-  if (!isReady) {
+  // Never render the internal Command Hub / Dashboard while auth/membership is
+  // loading, and never for CLIENT or GUARD roles. Show a neutral loading
+  // spinner until membership resolves, then route directly to the correct
+  // role portal (ClientPortal / GuardPortal).
+  if (!isReady || !auth || !auth.membership) {
     return (
       <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
         <LoadingState label="Opening your local records" />

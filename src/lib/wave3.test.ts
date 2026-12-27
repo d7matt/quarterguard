@@ -19,15 +19,17 @@ test("netPay = base + overtime + allowances - advances - kitDeductions", async (
     basePayUgx: 500000,
     overtimeUgx: 50000,
     allowancesUgx: 20000,
+    nssfEmployeeUgx: 25000,
+    payeTaxUgx: 5000,
     advancesUgx: 30000,
     kitDeductionsUgx: 10000,
-    netPayUgx: 500000 + 50000 + 20000 - 30000 - 10000,
+    netPayUgx: 500000 + 50000 + 20000 - 25000 - 5000 - 30000 - 10000,
   };
 
   await savePayStatement(statement);
   const saved = await listPayStatements("g1");
   expect(saved.length).toBe(1);
-  expect(saved[0].netPayUgx).toBe(530000);
+  expect(saved[0].netPayUgx).toBe(500000 + 50000 + 20000 - 25000 - 5000 - 30000 - 10000);
 });
 
 test("negative net pay is clamped to 0 when deductions exceed earnings", async () => {
@@ -38,9 +40,11 @@ test("negative net pay is clamped to 0 when deductions exceed earnings", async (
     basePayUgx: 500000,
     overtimeUgx: 0,
     allowancesUgx: 0,
+    nssfEmployeeUgx: 25000,
+    payeTaxUgx: 5000,
     advancesUgx: 100000,
-    kitDeductionsUgx: 500000,
-    netPayUgx: Math.max(0, 500000 + 0 + 0 - 100000 - 500000),
+    kitDeductionsUgx: 370000,
+    netPayUgx: Math.max(0, 500000 + 0 + 0 - 25000 - 5000 - 100000 - 370000),
   };
 
   await savePayStatement(statement);
@@ -56,9 +60,11 @@ test("acknowledgePayStatement sets acknowledgedAtUtc", async () => {
     basePayUgx: 400000,
     overtimeUgx: 0,
     allowancesUgx: 0,
+    nssfEmployeeUgx: 20000,
+    payeTaxUgx: 5000,
     advancesUgx: 0,
     kitDeductionsUgx: 0,
-    netPayUgx: 400000,
+    netPayUgx: 400000 - 20000 - 5000,
     notes: "Test statement",
   };
 

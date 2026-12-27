@@ -471,6 +471,8 @@ export interface PayStatement {
   basePayUgx: number;
   overtimeUgx: number;
   allowancesUgx: number;
+  nssfEmployeeUgx: number; // 5% statutory employee NSSF contribution
+  payeTaxUgx: number; // PAYE tax deduction
   advancesUgx: number;
   kitDeductionsUgx: number;
   netPayUgx: number;
@@ -499,4 +501,6 @@ export interface ClientTicket {
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
   createdAtUtc: string;
   resolvedAtUtc?: string;
+  /** Set once Supabase confirms receipt; undefined means only in local IndexedDB. */
+  syncedAtUtc?: string | null;
 }

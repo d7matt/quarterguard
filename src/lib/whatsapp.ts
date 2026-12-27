@@ -3,7 +3,6 @@
  */
 
 const PHONE_KEY = "zamu_ops_manager_phone";
-const DEFAULT_COMMAND_CENTER = "256762900282";
 const QUARTERGUARD_SUPPORT = "256762900282";
 
 const CRITICAL_EXCEPTION_KINDS = new Set([
@@ -21,6 +20,12 @@ export function isCriticalException(category: string): boolean {
 export function getOpsManagerPhone(): string {
   if (typeof localStorage === "undefined") return "";
   return localStorage.getItem(PHONE_KEY) ?? "";
+}
+
+/** True when a real Duty Officer / Operations Manager phone number has been configured in Settings. */
+export function isOpsManagerPhoneConfigured(): boolean {
+  const phone = getOpsManagerPhone();
+  return Boolean(phone && phone.length > 0);
 }
 
 export function setOpsManagerPhone(phone: string): boolean {
@@ -46,7 +51,7 @@ export function getWhatsAppNumberForRole(role?: string): string {
   if (role === "DIRECTOR") {
     return QUARTERGUARD_SUPPORT;
   }
-  return custom || DEFAULT_COMMAND_CENTER;
+  return custom;
 }
 
 interface WhatsAppAlertContext {
