@@ -280,12 +280,25 @@ export function DeploymentRoster() {
                   <tr key={site.id} className="hover:bg-slate-50/50 transition">
                     <td className="p-4">
                       <p className="font-bold text-navy-950">{site.name}</p>
-                      <p className="text-xs text-slate-500">{site.clientName} ({site.areaZone})</p>
+                      <p className="text-xs text-slate-500">
+                        {site.clientName} ({site.areaZone})
+                        {site.requiredSpecialization && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            Requires: {site.requiredSpecialization}
+                          </span>
+                        )}
+                      </p>
                     </td>
                     <td className="p-4 font-medium text-slate-700">
                       {assignedGuard ? (
                         <>
                           {assignedGuard.name} ({assignedGuard.badgeForceId})
+                          <br />
+                          {assignedGuard.specialization && (
+                            <span className="text-[10px] uppercase font-bold text-sky-700">
+                              {assignedGuard.specialization}
+                            </span>
+                          )}
                           <br />
                           <span className={`text-[10px] uppercase font-semibold tracking-wider ${
                             assignedGuard.policeVettingStatus === 'VERIFIED'
@@ -296,6 +309,11 @@ export function DeploymentRoster() {
                           }`}>
                             {assignedGuard.policeVettingStatus ?? 'PENDING'}
                           </span>
+                          {site.requiredSpecialization && assignedGuard.specialization === 'UNARMED' && ['ARMED', 'K9_HANDLER', 'VIP_CPO'].includes(site.requiredSpecialization) && (
+                            <div className="text-[10px] text-rose-600 font-bold bg-rose-50 p-1 mt-1 rounded">
+                              ⚠️ Requires {site.requiredSpecialization}
+                            </div>
+                          )}
                         </>
                       ) : 'Unassigned'}
                     </td>

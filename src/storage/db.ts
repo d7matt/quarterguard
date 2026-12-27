@@ -3,11 +3,11 @@
  */
 
 import Dexie, { type Table } from "dexie";
-import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog, Region, Zone, ClientContract, ClientInvoice, PublishedClientEvent, ClientNotification, CompanySubscription, VisitorLog, PayStatement, LeaveRequest, ClientTicket } from "../types/domain";
+import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, StructuredIncident, ArmouryLog, Region, Zone, ClientContract, ClientInvoice, PublishedClientEvent, ClientNotification, CompanySubscription, VisitorLog, PayStatement, LeaveRequest, ClientTicket, ExtraGuardRequest, GuardCommendation } from "../types/domain";
 
 const DB_NAME = "askaripulse";
 
-const DB_VERSION = 10;
+const DB_VERSION = 11;
 
 class AskariPulseDb extends Dexie {
   sites!: Table<Site, string>;
@@ -28,6 +28,8 @@ class AskariPulseDb extends Dexie {
   payStatements!: Table<PayStatement, string>;
   leaveRequests!: Table<LeaveRequest, string>;
   clientTickets!: Table<ClientTicket, string>;
+  extraGuardRequests!: Table<ExtraGuardRequest, string>;
+  guardCommendations!: Table<GuardCommendation, string>;
 
   constructor() {
     super(DB_NAME);
@@ -120,6 +122,8 @@ class AskariPulseDb extends Dexie {
       payStatements: "id, guardId, monthLabel",
       leaveRequests: "id, guardId, status, startDate",
       clientTickets: "id, companyId, clientId, status",
+      extraGuardRequests: "id, clientId, siteId, status",
+      guardCommendations: "id, clientId, guardId",
       meta: "key",
     });
   }

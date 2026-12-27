@@ -1,12 +1,16 @@
 import { useState, useEffect } from "react";
-import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket } from "../../types/domain";
+import { evaluateSubscriptionState, EvaluationResult } from "../../lib/subscription";
+import { checkProactiveReminders } from "../../lib/clientReminders";
+import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
 import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
-import type { Site } from "../../types/domain";
 import { listClientTickets, saveClientTicket } from "../../storage/repositories/tickets";
+import { listExtraGuardRequests, createExtraGuardRequest } from "../../storage/repositories/extraGuards";
+import { listGuardCommendations, createGuardCommendation } from "../../storage/repositories/commendations";
+import { listGuards } from "../../storage/repositories/guards";
 import { ScreenHeader } from "../ScreenHeader";
 
-export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
+export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: string; subState?: string }) {
   const [events, setEvents] = useState<PublishedClientEvent[]>([]);
   const [contracts, setContracts] = useState<ClientContract[]>([]);
   const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
@@ -14,38 +18,63 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets">("activity");
+  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets" | "extra-guard" | "commendations">("activity");
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
+  const [extraRequests, setExtraRequests] = useState<ExtraGuardRequest[]>([]);
+  const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
+  
+  // Extra guard form state
+  const [egSiteId, setEgSiteId] = useState("");
+  const [egSpecialization, setEgSpecialization] = useState<GuardSpecialization>("UNARMED");
+  const [egNumGuards, setEgNumGuards] = useState(1);
+  const [egStartDate, setEgStartDate] = useState("");
+  const [egDuration, setEgDuration] = useState(12);
+
+  // Commendation form state
+  const [commGuardId, setCommGuardId] = useState("");
+  const [commRating, setCommRating] = useState(5);
+  const [commBadge, setCommBadge] = useState("Alert & Vigilant");
+  const [commComment, setCommComment] = useState("");
   const [ticketType, setTicketType] = useState<"ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST">("ROUTINE_FEEDBACK");
   const [ticketSiteId, setTicketSiteId] = useState("");
   const [ticketDescription, setTicketDescription] = useState("");
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
+  const [evalResult, setEvalResult] = useState<EvaluationResult | null>(null);
+  const [allGuards, setAllGuards] = useState<Guard[]>([]);
+  const [reminders, setReminders] = useState<string[]>([]);
 
   useEffect(() => {
     async function loadClientData() {
       try {
         setLoading(true);
-        const [evs, cons, invs, notifs, sites, allTickets] = await Promise.all([
+        const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds] = await Promise.all([
           listPublishedEvents(clientId),
           listClientContracts(),
           listClientInvoices(),
           listNotifications(clientId),
           listSites(),
           listClientTickets(),
+          listExtraGuardRequests(),
+          listGuardCommendations(),
+          listGuards(),
         ]);
+
+        setReminders(await checkProactiveReminders(clientId));
 
         const siteMap: Record<string, string> = {};
         sites.forEach((s) => {
           siteMap[s.id] = s.name;
         });
         setSiteNames(siteMap);
-
         setSites(sites);
         setEvents(evs);
         setContracts(cons.filter((c) => c.clientId === clientId));
         setInvoices(invs.filter((i) => i.clientId === clientId));
         setNotifications(notifs);
         setTickets(allTickets.filter((t) => t.clientId === clientId));
+        setExtraRequests(egrs.filter(r => r.clientId === clientId));
+        setCommendations(comms.filter(c => c.clientId === clientId));
+        setAllGuards(gds);
       } catch (err) {
         console.error("Failed to load client portal data:", err);
       } finally {
@@ -54,6 +83,9 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
     }
     loadClientData();
   }, [clientId]);
+
+  // Show subscription hold screen if restricted/suspended
+  const isServiceHeld = subState === 'RESTRICTED' || subState === 'SUSPENDED';
 
   /** Sites belonging strictly to this client (clientId), for the ticket picker. */
   const clientSites = sites.filter((s) => s.clientId === clientId);
@@ -69,9 +101,350 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
     .filter((inv) => inv.status !== "PAID")
     .reduce((sum, inv) => sum + inv.amountUgx, 0);
 
-  if (loading) {
-    return <div className="p-6 text-sm text-slate-500">Loading Client Portal...</div>;
+  if (isServiceHeld) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
+        <div className="w-20 h-20 bg-amber-600 rounded-full flex items-center justify-center mb-6 animate-pulse">
+          <span className="text-4xl font-bold">⚠️</span>
+        </div>
+        <h1 className="text-3xl font-bold mb-2">Client reporting portal is temporarily paused</h1>
+        <p className="text-slate-400 mb-6 text-lg">Please contact your security provider</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="w-full max-w-sm py-3 bg-navy-900 text-white rounded-xl font-bold text-lg transition-colors mb-4"
+        >
+          Refresh
+        </button>
+        <button
+          onClick={() => window.location.href = "tel:+256762900282"}
+          className="w-full max-w-sm py-3 bg-amber-600 hover:bg-amber-700 rounded-xl font-bold text-lg transition-colors"
+        >
+          Contact Support
+        </button>
+      </div>
+    );
   }
+
+  // Tickets section
+  const ticketsSection = (
+    <div className="space-y-6">
+      {!ticketSubmitted && (
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-950">Submit a Site Complaint or Request</h3>
+          <p className="text-xs text-slate-500">Report routine feedback or request an urgent guard removal/replacement.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
+              <select
+                value={ticketSiteId}
+                onChange={(e) => setTicketSiteId(e.target.value)}
+                className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                disabled={clientSites.length === 0}
+              >
+                <option value="">— Select a site —</option>
+                {clientSites.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              {clientSites.length === 0 && (
+                <p className="text-[10px] text-rose-600 mt-1 italic">No sites found for your account.</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Type</label>
+              <select
+                value={ticketType}
+                onChange={(e) => setTicketType(e.target.value as "ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST")}
+                className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+              >
+                <option value="ROUTINE_FEEDBACK">Routine Site Feedback</option>
+                <option value="GUARD_REMOVAL_REQUEST">Guard Removal Request</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Description</label>
+              <textarea
+                value={ticketDescription}
+                onChange={(e) => setTicketDescription(e.target.value)}
+                placeholder="Describe your concern or reason for requesting guard removal…"
+                className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                rows={4}
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={async () => {
+                if (!ticketSiteId) { alert("Please select a site."); return; }
+                const ticket: ClientTicket = {
+                  id: `ticket-${Date.now()}`,
+                  companyId: "company-1",
+                  clientId,
+                  siteName: clientSites.find((s) => s.id === ticketSiteId)?.name ?? ticketSiteId,
+                  ticketType,
+                  description: ticketDescription.trim(),
+                  status: ticketType === "GUARD_REMOVAL_REQUEST" ? "OPEN" : "OPEN",
+                  createdAtUtc: new Date().toISOString(),
+                };
+                await saveClientTicket(ticket);
+                setTickets([ticket, ...tickets]);
+                setTicketSiteId("");
+                setTicketDescription("");
+                setTicketSubmitted(true);
+              }}
+              className="flex-1 py-2.5 bg-navy-900 text-white rounded-xl font-bold text-xs shadow-sm hover:bg-navy-800 transition"
+            >
+              Submit Ticket
+            </button>
+            <button
+              onClick={() => {
+                setTicketSiteId("");
+                setTicketDescription("");
+                setTicketSubmitted(false);
+              }}
+              className="px-4 py-2.5 text-slate-600 rounded-xl font-semibold border border-slate-200 text-xs hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+        <h3 className="text-base font-bold text-navy-950">Your Tickets</h3>
+        {tickets.length === 0 ? (
+          <p className="text-sm text-slate-500 italic">No tickets submitted yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {tickets.map((t) => (
+              <div key={t.id} className="p-4 rounded-2xl border border-slate-100 space-y-2">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h4 className="font-bold text-sm text-navy-950">{t.siteName}</h4>
+                    <span
+                      className={`inline-block text-[10px] px-2 py-0.5 rounded-bold font-bold ${
+                        t.ticketType === "GUARD_REMOVAL_REQUEST"
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {t.ticketType.replace("_", " ").toLowerCase()}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-bold font-bold ${
+                        t.status === "RESOLVED"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : t.status === "IN_PROGRESS"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {t.status}
+                    </span>
+                    <br />
+                    <span
+                      className="text-[10px] px-2 py-0.5 rounded-bold font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 mt-1 inline-block"
+                    >
+                      {t.syncedAtUtc ? `Sent · ${new Date(t.syncedAtUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved on phone'}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-sm text-slate-700">{t.description}</p>
+                <div className="flex justify-between items-center pt-2">
+                  <span className="text-xs text-slate-400">{new Date(t.createdAtUtc).toLocaleString()}</span>
+                  {t.resolvedAtUtc && (
+                    <span className="text-xs text-emerald-600 font-semibold">
+                      Resolved at {new Date(t.resolvedAtUtc).toLocaleTimeString()}
+                    </span>
+                  )}
+                </div>
+                {t.ticketType === "GUARD_REMOVAL_REQUEST" && t.status === "OPEN" && (
+                  <p className="text-xs text-rose-600 font-bold mt-2">
+                    ⚠️ Urgent Guard Removal Request routed to Director / Regional Manager queue.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // Extra Guard section
+  const extraGuardSection = (
+    <div className="space-y-6">
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+        <h3 className="text-base font-bold text-navy-950">Order Extra Guard / Event Cover</h3>
+        <p className="text-xs text-slate-500">Request additional security for events or temporary cover.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+           <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
+            <select value={egSiteId} onChange={(e) => setEgSiteId(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
+              <option value="">— Select a site —</option>
+              {clientSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Specialization</label>
+            <select value={egSpecialization} onChange={(e) => setEgSpecialization(e.target.value as any)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
+              <option value="UNARMED">Unarmed</option>
+              <option value="ARMED">Armed</option>
+              <option value="K9_HANDLER">K9 Handler</option>
+              <option value="VIP_CPO">VIP CPO</option>
+              <option value="ESCORT_CIT">Escort CIT</option>
+              <option value="EVENT_STEWARD">Event Steward</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Number of Guards</label>
+            <input type="number" min={1} value={egNumGuards} onChange={(e) => setEgNumGuards(parseInt(e.target.value) || 1)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date/Time</label>
+            <input type="datetime-local" value={egStartDate} onChange={(e) => setEgStartDate(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Duration (Hours)</label>
+            <input type="number" min={1} value={egDuration} onChange={(e) => setEgDuration(parseInt(e.target.value) || 1)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
+          </div>
+          <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 flex flex-col justify-center">
+             <p className="text-[10px] font-bold text-slate-400 uppercase">Estimated Cost</p>
+             <p className="text-lg font-black text-navy-950">UGX {((egNumGuards * egDuration * 5000) * (egSpecialization === 'UNARMED' ? 1 : 1.5)).toLocaleString()}</p>
+          </div>
+        </div>
+        <button 
+          onClick={async () => {
+            if (!egSiteId || !egStartDate) { alert("Please fill all fields."); return; }
+            const est = (egNumGuards * egDuration * 5000) * (egSpecialization === 'UNARMED' ? 1 : 1.5);
+            const req = await createExtraGuardRequest({
+              clientId,
+              siteId: egSiteId,
+              specialization: egSpecialization,
+              numGuards: egNumGuards,
+              startDate: egStartDate,
+              durationHours: egDuration,
+              estimatedCostUgx: est
+            });
+            setExtraRequests([req, ...extraRequests]);
+            alert("Request submitted!");
+          }}
+          className="w-full py-3 bg-navy-900 text-white rounded-xl font-bold text-sm shadow-sm hover:bg-navy-800 transition"
+        >
+          Submit Extra Guard Order
+        </button>
+      </div>
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+        <h3 className="text-base font-bold text-navy-950">Order History</h3>
+        {extraRequests.length === 0 ? <p className="text-sm text-slate-500 italic">No orders yet.</p> : (
+          <div className="space-y-3">
+            {extraRequests.map(r => (
+              <div key={r.id} className="p-4 rounded-2xl border border-slate-100 space-y-1">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-sm text-navy-950">{siteNames[r.siteId] || 'Site'} • {r.specialization} x{r.numGuards}</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${r.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{r.status}</span>
+                </div>
+                <p className="text-xs text-slate-500">{new Date(r.startDate).toLocaleString()} ({r.durationHours}h)</p>
+                <div className="flex justify-between items-center mt-2">
+                   <span className="text-[10px] px-2 py-0.5 rounded-bold font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {r.syncedAtUtc ? `Sent · ${new Date(r.syncedAtUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved on phone'}
+                  </span>
+                  <span className="text-xs font-bold text-navy-950">UGX {r.estimatedCostUgx.toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // Commendations section
+  const commendationsSection = (
+    <div className="space-y-6">
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+        <h3 className="text-base font-bold text-navy-950">Give Guard Props & Service Rating</h3>
+        <p className="text-xs text-slate-500">Commend a guard for excellent service or professional conduct.</p>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Select Guard</label>
+            <select value={commGuardId} onChange={(e) => setCommGuardId(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
+              <option value="">— Select a guard —</option>
+              {allGuards.filter(g => g.active).map(g => (
+                <option key={g.id} value={g.id}>{g.name} ({g.badgeForceId})</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Rating</label>
+            <div className="flex gap-2">
+              {[1,2,3,4,5].map(star => (
+                <button key={star} onClick={() => setCommRating(star)} className={`text-2xl ${star <= commRating ? 'text-amber-400' : 'text-slate-200'}`}>★</button>
+              ))}
+            </div>
+          </div>
+          <div>
+             <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Badge Tag</label>
+             <select value={commBadge} onChange={(e) => setCommBadge(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
+                <option value="Alert & Vigilant">Alert & Vigilant</option>
+                <option value="Smart Turnout">Smart Turnout</option>
+                <option value="Stopped Unauthorized Entry">Stopped Unauthorized Entry</option>
+                <option value="Professional Conduct">Professional Conduct</option>
+                <option value="Helpful & Courteous">Helpful & Courteous</option>
+             </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Comment</label>
+            <textarea value={commComment} onChange={(e) => setCommComment(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" rows={3} placeholder="Write a brief comment…"/>
+          </div>
+          <button 
+            onClick={async () => {
+              if (!commGuardId || !commComment) { alert("Please select a guard and add a comment."); return; }
+              const comm = await createGuardCommendation({
+                clientId,
+                guardId: commGuardId,
+                rating: commRating,
+                badgeTag: commBadge,
+                comment: commComment
+              });
+              setCommendations([comm, ...commendations]);
+              alert("Commendation sent!");
+              setCommComment("");
+              setCommGuardId("");
+            }}
+            className="w-full py-3 bg-navy-900 text-white rounded-xl font-bold text-sm shadow-sm hover:bg-navy-800 transition"
+          >
+            Award Guard Props
+          </button>
+        </div>
+      </div>
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+        <h3 className="text-base font-bold text-navy-950">Your Commendations</h3>
+        {commendations.length === 0 ? <p className="text-sm text-slate-500 italic">No commendations yet.</p> : (
+           <div className="space-y-3">
+             {commendations.map(c => {
+               const guard = allGuards.find(g => g.id === c.guardId);
+               return (
+                 <div key={c.id} className="p-4 rounded-2xl border border-slate-100 space-y-1">
+                   <div className="flex justify-between items-center">
+                     <span className="font-bold text-sm text-navy-950">{guard?.name || 'Guard'}</span>
+                     <div className="flex text-amber-400 text-xs">
+                       {Array.from({length: c.rating}).map((_, i) => <span key={i}>★</span>)}
+                     </div>
+                   </div>
+                   <p className="text-[10px] font-bold text-indigo-600 uppercase">{c.badgeTag}</p>
+                   <p className="text-sm text-slate-700">{c.comment}</p>
+                   <p className="text-[10px] text-slate-400 pt-1">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
+                 </div>
+               );
+             })}
+           </div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -79,6 +452,15 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         title="Client Security Portal"
         description="Read-only view of published patrol events, active service contracts & invoice status."
       />
+
+      {reminders.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 p-4 rounded-3xl space-y-2">
+          <p className="text-xs font-bold text-amber-900 uppercase">⚠️ Proactive Client Reminders</p>
+          {reminders.map((r, i) => (
+            <p key={i} className="text-xs text-amber-800 font-medium">• {r}</p>
+          ))}
+        </div>
+      )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -123,7 +505,7 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         </button>
         <button
           onClick={() => setActiveTab("inbox")}
-          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition relative ${
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
             activeTab === "inbox" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
           }`}
         >
@@ -134,11 +516,27 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         </button>
         <button
           onClick={() => setActiveTab("tickets")}
-          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition relative ${
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
             activeTab === "tickets" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
           }`}
         >
-          🎫 Complaints & Tickets
+          🎫 Complaints
+        </button>
+        <button
+          onClick={() => setActiveTab("extra-guard")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
+            activeTab === "extra-guard" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          ➕ Extra Guard
+        </button>
+        <button
+          onClick={() => setActiveTab("commendations")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
+            activeTab === "commendations" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          ⭐ Props
         </button>
       </div>
 
@@ -160,8 +558,8 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
                         ev.status === "INCIDENT"
                           ? "bg-rose-100 text-rose-800"
                           : ev.status === "RELIEF_LATE"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-emerald-100 text-emerald-800"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-800"
                       }`}
                     >
                       {ev.status}
@@ -223,8 +621,8 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
                           inv.status === "PAID"
                             ? "bg-emerald-100 text-emerald-800"
                             : inv.status === "OVERDUE"
-                            ? "bg-rose-100 text-rose-800"
-                            : "bg-amber-100 text-amber-800"
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-amber-100 text-amber-800"
                         }`}
                       >
                         {inv.status}
@@ -280,159 +678,9 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         </div>
       )}
 
-      {activeTab === "tickets" && (
-        <div className="space-y-6">
-          {!ticketSubmitted && (
-            <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
-              <h3 className="text-base font-bold text-navy-950">Submit a Site Complaint or Request</h3>
-              <p className="text-xs text-slate-500">Report routine feedback or request an urgent guard removal/replacement.</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
-                  <select
-                    value={ticketSiteId}
-                    onChange={(e) => setTicketSiteId(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
-                    disabled={clientSites.length === 0}
-                  >
-                    <option value="">— Select a site —</option>
-                    {clientSites.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                  {clientSites.length === 0 && (
-                    <p className="text-[10px] text-rose-600 mt-1 italic">No sites found for your account.</p>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Type</label>
-                  <select
-                    value={ticketType}
-                    onChange={(e) => setTicketType(e.target.value as "ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST")}
-                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
-                  >
-                    <option value="ROUTINE_FEEDBACK">Routine Site Feedback</option>
-                    <option value="GUARD_REMOVAL_REQUEST">Guard Removal Request</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Description</label>
-                  <textarea
-                    value={ticketDescription}
-                    onChange={(e) => setTicketDescription(e.target.value)}
-                    placeholder="Describe your concern or reason for requesting guard removal…"
-                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
-                    rows={4}
-                  />
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={async () => {
-                    if (!ticketSiteId) { alert("Please select a site."); return; }
-                    const ticket: ClientTicket = {
-                      id: `ticket-${Date.now()}`,
-                      companyId: "company-1",
-                      clientId,
-                      siteName: clientSites.find((s) => s.id === ticketSiteId)?.name ?? ticketSiteId,
-                      ticketType,
-                      description: ticketDescription.trim(),
-                      status: ticketType === "GUARD_REMOVAL_REQUEST" ? "OPEN" : "OPEN",
-                      createdAtUtc: new Date().toISOString(),
-                    };
-                    await saveClientTicket(ticket);
-                    setTickets([ticket, ...tickets]);
-                    setTicketSiteId("");
-                    setTicketDescription("");
-                    setTicketSubmitted(true);
-                  }}
-                  className="flex-1 py-2.5 bg-navy-900 text-white rounded-xl font-bold text-xs shadow-sm hover:bg-navy-800 transition"
-                >
-                  Submit Ticket
-                </button>
-                <button
-                  onClick={() => {
-                    setTicketSiteId("");
-                    setTicketDescription("");
-                    setTicketSubmitted(false);
-                  }}
-                  className="px-4 py-2.5 text-slate-600 rounded-xl font-semibold border border-slate-200 text-xs hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-navy-950">Your Tickets</h3>
-            {tickets.length === 0 ? (
-              <p className="text-sm text-slate-500 italic">No tickets submitted yet.</p>
-            ) : (
-              <div className="space-y-3">
-                {tickets.map((t) => (
-                  <div key={t.id} className="p-4 rounded-2xl border border-slate-100 space-y-2">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <h4 className="font-bold text-sm text-navy-950">{t.siteName}</h4>
-                        <span
-                          className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                            t.ticketType === "GUARD_REMOVAL_REQUEST"
-                              ? "bg-rose-100 text-rose-800"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
-                        >
-                          {t.ticketType.replace("_", " ").toLowerCase()}
-                        </span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                          t.status === "RESOLVED"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : t.status === "IN_PROGRESS"
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {t.status}
-                      </span>
-                      {t.syncedAtUtc ? (
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
-                          title={`Sent to server at ${new Date(t.syncedAtUtc).toLocaleTimeString()}`}
-                        >
-                          Sent · {new Date(t.syncedAtUtc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </span>
-                      ) : (
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200"
-                          title="Saved locally — queued for sync to the cloud"
-                        >
-                          Saved on phone (Pending sync)
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-slate-700">{t.description}</p>
-                    <div className="flex justify-between items-center pt-2">
-                      <span className="text-xs text-slate-400">{new Date(t.createdAtUtc).toLocaleString()}</span>
-                      {t.resolvedAtUtc && (
-                        <span className="text-xs text-emerald-600 font-semibold">
-                          Resolved at {new Date(t.resolvedAtUtc).toLocaleTimeString()}
-                        </span>
-                      )}
-                    </div>
-                    {t.ticketType === "GUARD_REMOVAL_REQUEST" && t.status === "OPEN" && (
-                      <p className="text-xs text-rose-600 font-bold mt-2">
-                        ⚠️ Urgent Guard Removal Request routed to Director / Regional Manager queue.
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {activeTab === "tickets" && ticketsSection}
+      {activeTab === "extra-guard" && extraGuardSection}
+      {activeTab === "commendations" && commendationsSection}
     </div>
   );
 }

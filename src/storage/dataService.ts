@@ -590,6 +590,18 @@ export async function getSeedFlag(): Promise<AppMetaRecord | undefined> {
   return db.meta.get(SEED_FLAG);
 }
 
+export async function getLastVerifiedServerUtc(): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.meta.get("askaripulse:lastVerifiedServerUtc");
+  return row ? row.value : null;
+}
+
+export async function getCompanySubscription(): Promise<CompanySubscription | undefined> {
+  const db = await getDatabase();
+  // For now, assume there's only one subscription or return the first one.
+  return db.companySubscriptions.toCollection().first();
+}
+
 export {
   createCheckInLog as createCheckIn,
   createGuard,

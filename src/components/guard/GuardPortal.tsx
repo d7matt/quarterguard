@@ -3,11 +3,12 @@ import { listGuards, getDutyOfficer } from "../../storage/repositories/guards";
 import { listSites, listRosterAssignments } from "../../storage/dataService";
 import { listLogsByGuard } from "../../storage/repositories/logs";
 import { getActiveArmouryLog } from "../../storage/repositories/armoury";
-import type { Guard, PayStatement, Site } from "../../types/domain";
+import type { Guard, PayStatement, Site, GuardCommendation } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import { getGuardShiftStatement } from "../../lib/roster";
 import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
+import { listCommendationsForGuard } from "../../storage/repositories/commendations";
 import { syncNow } from "../../storage/cloudSync";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
@@ -32,6 +33,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [weaponSerial, setWeaponSerial] = useState<string | null>(null);
   const [weaponRounds, setWeaponRounds] = useState<number | null>(null);
   const [streakShifts, setStreakShifts] = useState<number>(0);
+  const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
 
   // Load guards on mount
   useEffect(() => {
@@ -123,6 +125,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
       const month = new Date().toISOString().slice(0, 7);
       getGuardShiftStatement(selectedGuard.id, month).then(setStatement);
       listPayStatements(selectedGuard.id).then(setPayStatements);
+      listCommendationsForGuard(selectedGuard.id).then(setCommendations);
 
       // Welfare check: 23:00 - 04:30
       const checkWelfare = () => {
@@ -256,6 +259,11 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         <div>
           <h2 className="text-lg font-bold">Welcome, {selectedGuard?.name}</h2>
           <p className="text-xs text-slate-300">Badge/ID: {selectedGuard?.badgeForceId} • Restricted Guard View</p>
+          {commendations.length > 0 && (
+            <p className="text-[10px] text-amber-400 font-bold mt-1">
+              ⭐ {commendations.length} Commendations • Avg: {(commendations.reduce((acc, c) => acc + c.rating, 0) / commendations.length).toFixed(1)}/5.0
+            </p>
+          )}
         </div>
         <button
           onClick={() => {

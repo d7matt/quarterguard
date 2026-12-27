@@ -3,16 +3,23 @@ import type { Site, CheckInLog } from "../../types/domain";
 import { listSites } from "../../storage/repositories/sites";
 import { listLogs } from "../../storage/repositories/logs";
 import { getAuthContext } from "../../lib/auth";
+import { evaluateSubscriptionState, EvaluationResult } from "../../lib/subscription";
+
+type SiteListProps = {
+  onSelectSite: (site: Site) => void;
+  onEditSite: (site: Site) => void;
+  onAddSite: () => void;
+  subState?: string;
+  unpaidBalance?: number;
+};
 
 export function SiteList({
   onSelectSite,
   onEditSite,
   onAddSite,
-}: {
-  onSelectSite: (site: Site) => void;
-  onEditSite: (site: Site) => void;
-  onAddSite: () => void;
-}) {
+  subState,
+  unpaidBalance,
+}: SiteListProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);
   const [search, setSearch] = useState("");
@@ -25,6 +32,14 @@ export function SiteList({
 
   const isDirector = role === "DIRECTOR" || !auth;
   const isRegionalManager = role === "REGIONAL_MANAGER";
+  const isGuardOrClient = role === "GUARD" || role === "CLIENT";
+
+  // Subscription enforcement: block + Add Site when restricted/suspended
+  const showAddSiteButton = () => {
+    if (isGuardOrClient) return false;
+    if (subState === 'RESTRICTED' || subState === 'SUSPENDED') return false;
+    return true;
+  };
 
   useEffect(() => {
     async function load() {
@@ -92,9 +107,10 @@ export function SiteList({
         />
         <button
           onClick={onAddSite}
-          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0 min-h-[44px]"
+          className={`rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0 min-h-[44px] ${showAddSiteButton() ? "" : "opacity-50 cursor-not-allowed"}`}
+          disabled={!showAddSiteButton()}
         >
-          + Add Site
+          {showAddSiteButton() ? "+ Add Site" : <span className="text-sm text-slate-400">+ Add Site</span>}
         </button>
       </div>
 
@@ -120,7 +136,7 @@ export function SiteList({
           </div>
 
           {/* Region Filter (Director only) */}
-          {isDirector && (
+          {isDirector && !showAddSiteButton() && (
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-500">Region:</span>
               <select
@@ -142,7 +158,7 @@ export function SiteList({
           )}
 
           {/* Zone Filter (Director & Regional Manager) */}
-          {(isDirector || isRegionalManager) && (
+          {(isDirector || isRegionalManager) && !showAddSiteButton() && (
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-500">Zone:</span>
               <select

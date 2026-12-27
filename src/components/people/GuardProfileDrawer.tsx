@@ -4,6 +4,8 @@ import { offboardGuard } from "../../storage/repositories/guards";
 import { logAuditEvent } from "../../lib/audit";
 import { listPayStatements, savePayStatement } from "../../storage/repositories/payStatements";
 import { listLeaveRequests, updateLeaveRequest } from "../../storage/repositories/leave";
+import { listCommendationsForGuard } from "../../storage/repositories/commendations";
+import type { GuardCommendation } from "../../types/domain";
 
 interface Props {
   guard: Guard | null;
@@ -36,6 +38,7 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
 
   // Leave state
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
 
   useEffect(() => {
     if (guard && tab === "Pay & Deductions") {
@@ -43,6 +46,9 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
     }
     if (guard && tab === "Leave & Medical") {
       listLeaveRequests().then(requests => setLeaveRequests(requests.filter(r => r.guardId === guard.id)));
+    }
+    if (guard) {
+      listCommendationsForGuard(guard.id).then(setCommendations);
     }
   }, [guard, tab]);
 
@@ -94,6 +100,14 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
 
         {tab === "Today" && (
           <div className="space-y-3 text-sm">
+            {commendations.length > 0 && (
+              <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 mb-2">
+                <p className="text-xs font-bold text-amber-900 uppercase">⭐ Guard Commendation Summary</p>
+                <p className="text-sm font-bold text-amber-950 mt-1">
+                  Average Rating: {(commendations.reduce((acc, c) => acc + c.rating, 0) / commendations.length).toFixed(1)} / 5.0 ({commendations.length} ratings)
+                </p>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <span className="text-slate-400">Post:</span>
               <span className="font-medium">Assigned post (see roster)</span>
@@ -363,30 +377,61 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
         )}
 
         {tab === "Directives & Conduct" && (
-          <div className="space-y-3 text-sm">
-            <p className="text-slate-500">No directives yet.</p>
-            <div className="border-t pt-3 space-y-2">
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-sm font-bold text-navy-950 mb-3 uppercase tracking-wider">Client Commendations & Props</h3>
+              {commendations.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">No commendations on file.</p>
+              ) : (
+                <div className="space-y-3">
+                  {commendations.map((c) => (
+                    <div key={c.id} className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-[10px] font-black text-indigo-700 uppercase">{c.badgeTag}</span>
+                        <div className="text-amber-400 text-[10px]">
+                          {Array.from({ length: c.rating }).map((_, i) => <span key={i}>★</span>)}
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-700 leading-relaxed">{c.comment}</p>
+                      <p className="text-[10px] text-slate-400 mt-2">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t pt-4">
+              <h3 className="text-sm font-bold text-navy-950 mb-3 uppercase tracking-wider">Management Directives</h3>
               <textarea
                 value={directive}
                 onChange={(e) => setDirective(e.target.value)}
-                placeholder="Send directive (Auto-CC Supervisor)…"
-                className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                placeholder="Issue a management directive (logged)..."
+                className="w-full border border-slate-200 rounded-xl p-3 text-sm focus:border-navy-900 outline-none mb-3"
                 rows={3}
               />
-              <div className="flex items-center gap-2">
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as "NORMAL" | "URGENT")}
-                  className="border border-slate-200 rounded-lg px-2 py-1 text-xs"
-                >
-                  <option value="NORMAL">NORMAL</option>
-                  <option value="URGENT">URGENT</option>
-                </select>
+              <div className="flex gap-2">
                 <button
-                  onClick={() => { setDirective(""); }}
-                  className="bg-navy-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                  onClick={() => {
+                    if (!directive.trim()) return;
+                    logAuditEvent("DIRECTIVE_ISSUED", {
+                      actor: guard.id,
+                      directive: directive.trim(),
+                      priority,
+                    });
+                    setDirective("");
+                    alert("Directive logged to audit trail.");
+                  }}
+                  className="flex-1 rounded-xl bg-navy-900 text-white py-2 text-xs font-semibold shadow-sm hover:bg-navy-800 transition"
                 >
-                  Send Directive
+                  Log Management Directive
+                </button>
+                <button
+                  onClick={() => setPriority(priority === "NORMAL" ? "URGENT" : "NORMAL")}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition border ${
+                    priority === "URGENT" ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-slate-50 text-slate-600 border-slate-200"
+                  }`}
+                >
+                  {priority}
                 </button>
               </div>
             </div>

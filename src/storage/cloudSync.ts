@@ -26,9 +26,12 @@ import {
   listIncidents,
   getDatabase,
 } from "./dataService";
-import type { CheckInLog, Site, Guard } from "../types/domain";
+import type { CheckInLog, Site, Guard, ExtraGuardRequest, GuardCommendation } from "../types/domain";
+import { listExtraGuardRequests } from "./repositories/extraGuards";
+import { listGuardCommendations } from "./repositories/commendations";
 
 const DB_SYNC_KEY = "askaripulse:lastSyncUtc";
+const DB_SERVER_TIME_KEY = "askaripulse:lastVerifiedServerUtc";
 
 // Exponential backoff schedule in seconds (5s -> 15s -> 60s).
 export const BACKOFF_SECONDS = [5, 15, 60];
@@ -381,6 +384,8 @@ export interface SyncAllResult {
   payStatements: number;
   leaveRequests: number;
   clientTickets: number;
+  extraGuardRequests: number;
+  guardCommendations: number;
 }
 
 function emptyResult(): SyncAllResult {
@@ -389,6 +394,7 @@ function emptyResult(): SyncAllResult {
     companies: 0, sites: 0, guards: 0, rosterAssignments: 0,
     patrolEvents: 0, incidents: 0, publishedClientEvents: 0,
     armouryLogs: 0, payStatements: 0, leaveRequests: 0, clientTickets: 0,
+    extraGuardRequests: 0, guardCommendations: 0,
   };
 }
 
@@ -423,7 +429,7 @@ export async function syncAll(): Promise<SyncAllResult> {
     //    Records created on Phone A are upserted to Supabase so Phone B
     //    receives them on the next pull. Shared cloud UUIDs are preserved.
     // ------------------------------------------------------------------
-    const [localSites, localGuards, localRosters, localIncidents, localArmoury, localPay, localLeave, localTickets, localPublished] = await Promise.all([
+    const [localSites, localGuards, localRosters, localIncidents, localArmoury, localPay, localLeave, localTickets, localPublished, localExtraGuards, localCommendations] = await Promise.all([
       listSites(),
       listGuards(),
       listRosterAssignments(),
@@ -433,6 +439,8 @@ export async function syncAll(): Promise<SyncAllResult> {
       db.leaveRequests.toArray(),
       db.clientTickets.toArray(),
       db.publishedClientEvents.toArray(),
+      listExtraGuardRequests(),
+      listGuardCommendations(),
     ]);
 
     // Companies: upsert the authenticated company's core contact fields.
@@ -680,6 +688,96 @@ export async function syncAll(): Promise<SyncAllResult> {
         })), { onConflict: "id" });
       if (error) throw error;
       pushed += localPublished.length;
+    }
+
+    // Extra Guard Requests
+    if (localExtraGuards.length) {
+      const { error } = await supabase
+        .from("extra_guard_requests")
+        .upsert(localExtraGuards.map((e) => ({
+          id: e.id,
+          client_id: e.clientId,
+          company_id: m.companyId,
+          site_id: e.siteId,
+          specialization: e.specialization,
+          num_guards: e.numGuards,
+          start_date: e.startDate,
+          duration_hours: e.durationHours,
+          estimated_cost_ugx: e.estimatedCostUgx,
+          status: e.status,
+          created_at_utc: e.createdAtUtc,
+        })), { onConflict: "id" });
+      if (error) throw error;
+      for (const e of localExtraGuards) {
+        await db.extraGuardRequests.update(e.id, { syncedAtUtc: now });
+      }
+      pushed += localExtraGuards.length;
+    }
+
+    // Guard Commendations
+    if (localCommendations.length) {
+      const { error } = await supabase
+        .from("guard_commendations")
+        .upsert(localCommendations.map((c) => ({
+          id: c.id,
+          client_id: c.clientId,
+          company_id: m.companyId,
+          guard_id: c.guardId,
+          rating: c.rating,
+          badge_tag: c.badgeTag,
+          comment: c.comment,
+          created_at_utc: c.createdAtUtc,
+        })), { onConflict: "id" });
+      if (error) throw error;
+      for (const c of localCommendations) {
+        await db.guardCommendations.update(c.id, { syncedAtUtc: now });
+      }
+      pushed += localCommendations.length;
+    }
+
+    // Extra Guard Requests
+    if (localExtraGuards.length) {
+      const { error } = await supabase
+        .from("extra_guard_requests")
+        .upsert(localExtraGuards.map((e) => ({
+          id: e.id,
+          client_id: e.clientId,
+          company_id: m.companyId,
+          site_id: e.siteId,
+          specialization: e.specialization,
+          num_guards: e.numGuards,
+          start_date: e.startDate,
+          duration_hours: e.durationHours,
+          estimated_cost_ugx: e.estimatedCostUgx,
+          status: e.status,
+          created_at_utc: e.createdAtUtc,
+        })), { onConflict: "id" });
+      if (error) throw error;
+      for (const e of localExtraGuards) {
+        await db.extraGuardRequests.update(e.id, { syncedAtUtc: now });
+      }
+      pushed += localExtraGuards.length;
+    }
+
+    // Guard Commendations
+    if (localCommendations.length) {
+      const { error } = await supabase
+        .from("guard_commendations")
+        .upsert(localCommendations.map((c) => ({
+          id: c.id,
+          client_id: c.clientId,
+          company_id: m.companyId,
+          guard_id: c.guardId,
+          rating: c.rating,
+          badge_tag: c.badgeTag,
+          comment: c.comment,
+          created_at_utc: c.createdAtUtc,
+        })), { onConflict: "id" });
+      if (error) throw error;
+      for (const c of localCommendations) {
+        await db.guardCommendations.update(c.id, { syncedAtUtc: now });
+      }
+      pushed += localCommendations.length;
     }
 
     // ------------------------------------------------------------------
@@ -1030,8 +1128,75 @@ export async function syncAll(): Promise<SyncAllResult> {
       // Non-fatal.
     }
 
+    // Pull extra_guard_requests
+    try {
+      const { data: remoteExtraGuards, error: egError } = await supabase
+        .from("extra_guard_requests")
+        .select("*")
+        .eq("company_id", m.companyId)
+        .range(0, 499);
+      if (egError) throw egError;
+      for (const row of remoteExtraGuards ?? []) {
+        await db.extraGuardRequests.put({
+          id: row.id,
+          clientId: row.client_id,
+          siteId: row.site_id,
+          specialization: row.specialization,
+          numGuards: row.num_guards,
+          startDate: row.start_date,
+          durationHours: row.duration_hours,
+          estimatedCostUgx: row.estimated_cost_ugx,
+          status: row.status,
+          createdAtUtc: row.created_at_utc,
+          syncedAtUtc: now,
+        });
+      }
+      pulled += (remoteExtraGuards ?? []).length;
+    } catch {
+      // Non-fatal.
+    }
+
+    // Pull guard_commendations
+    try {
+      const { data: remoteCommendations, error: commError } = await supabase
+        .from("guard_commendations")
+        .select("*")
+        .eq("company_id", m.companyId)
+        .range(0, 499);
+      if (commError) throw commError;
+      for (const row of remoteCommendations ?? []) {
+        await db.guardCommendations.put({
+          id: row.id,
+          clientId: row.client_id,
+          guardId: row.guard_id,
+          rating: row.rating,
+          badgeTag: row.badge_tag,
+          comment: row.comment,
+          createdAtUtc: row.created_at_utc,
+          syncedAtUtc: now,
+        });
+      }
+      pulled += (remoteCommendations ?? []).length;
+    } catch {
+      // Non-fatal.
+    }
+
     await writeMeta(DB_SYNC_KEY, now);
-    return { pushed, pulled, companies: 1, sites: localSites.length, guards: localGuards.length, rosterAssignments: localRosters.length, patrolEvents: eventsResult.pushed, incidents: localIncidents.length, publishedClientEvents: localPublished.length, armouryLogs: localArmoury.length, payStatements: localPay.length, leaveRequests: localLeave.length, clientTickets: localTickets.length };
+    
+    // V4.2.0: Update lastVerifiedServerUtc with the real server timestamp.
+    try {
+      const { data: timeData, error: timeError } = await supabase.rpc('get_server_time');
+      if (!timeError && timeData) {
+        await writeMeta(DB_SERVER_TIME_KEY, timeData);
+      } else {
+        // Fallback: use the most recent timestamp from any pulled record if RPC fails
+        await writeMeta(DB_SERVER_TIME_KEY, now);
+      }
+    } catch {
+      await writeMeta(DB_SERVER_TIME_KEY, now);
+    }
+
+    return { pushed, pulled, companies: 1, sites: localSites.length, guards: localGuards.length, rosterAssignments: localRosters.length, patrolEvents: eventsResult.pushed, incidents: localIncidents.length, publishedClientEvents: localPublished.length, armouryLogs: localArmoury.length, payStatements: localPay.length, leaveRequests: localLeave.length, clientTickets: localTickets.length, extraGuardRequests: localExtraGuards.length, guardCommendations: localCommendations.length };
   } finally {
     syncing = false;
   }

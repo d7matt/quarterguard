@@ -85,14 +85,21 @@ export function PeopleManager() {
             >
               <div>
                 <h3 className="font-bold text-navy-950">{guard.name}</h3>
-                <p className="text-xs text-slate-500">{guard.badgeForceId} • {guard.role}</p>
+                <p className="text-xs text-slate-500">
+                  {guard.badgeForceId} • {guard.role}
+                  {guard.specialization && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                      {guard.specialization}
+                    </span>
+                  )}
+                </p>
               </div>
               <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${getVettingColor(guard.policeVettingStatus)}`}>
                 {guard.policeVettingStatus}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 mb-4 text-xs">
+            <div className="grid grid-cols-3 gap-4 mb-4 text-xs">
               <div>
                 <label className="block text-slate-400 mb-1">NIN</label>
                 <input 
@@ -112,6 +119,21 @@ export function PeopleManager() {
                   className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px]"
                   placeholder="Not set"
                 />
+              </div>
+              <div>
+                <label className="block text-slate-400 mb-1">Specialization</label>
+                <select
+                  value={guard.specialization || 'UNARMED'}
+                  onChange={(e) => updateGuard(guard.id, { specialization: e.target.value as any }).then(loadGuards)}
+                  className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px] bg-transparent"
+                >
+                  <option value="UNARMED">Unarmed</option>
+                  <option value="ARMED">Armed</option>
+                  <option value="K9_HANDLER">K9 Handler</option>
+                  <option value="VIP_CPO">VIP CPO</option>
+                  <option value="ESCORT_CIT">Escort CIT</option>
+                  <option value="EVENT_STEWARD">Event Steward</option>
+                </select>
               </div>
             </div>
 

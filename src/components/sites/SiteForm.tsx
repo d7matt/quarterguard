@@ -30,6 +30,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
     assignedRounds: site?.assignedRounds || 10,
     dayShiftStart: site?.dayShiftStart || "06:00",
     nightShiftStart: site?.nightShiftStart || "18:00",
+    requiredSpecialization: site?.requiredSpecialization || "UNARMED",
     postOrders: site?.postOrders || "",
     checkpoints: site?.checkpoints ?? (site ? [] : [...DEFAULT_CHECKPOINT]),
     enforceOrder: site?.enforceOrder ?? false,
@@ -75,6 +76,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
           assignedRounds: formData.assignedRounds,
           dayShiftStart: formData.dayShiftStart,
           nightShiftStart: formData.nightShiftStart,
+          requiredSpecialization: formData.requiredSpecialization,
           postOrders: formData.postOrders,
           checkpoints: formData.checkpoints,
           enforceOrder: formData.enforceOrder,
@@ -314,6 +316,21 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
               </div>
             </div>
           )}
+        </div>
+        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+          <label className="block text-xs font-medium text-slate-700">Required Guard Specialization</label>
+          <select
+            value={formData.requiredSpecialization || 'UNARMED'}
+            onChange={(e) => setFormData({ ...formData, requiredSpecialization: e.target.value as any })}
+            className="w-full rounded-lg border p-2 text-sm bg-transparent"
+          >
+            <option value="UNARMED">Unarmed (Standard)</option>
+            <option value="ARMED">Armed</option>
+            <option value="K9_HANDLER">K9 Handler</option>
+            <option value="VIP_CPO">VIP CPO</option>
+            <option value="ESCORT_CIT">Escort CIT</option>
+            <option value="EVENT_STEWARD">Event Steward</option>
+          </select>
         </div>
       </div>
       <label className="flex items-center gap-2 pt-2">

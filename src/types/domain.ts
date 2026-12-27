@@ -6,6 +6,8 @@ export const DATA_SCHEMA_VERSION = 1;
 
 export type GuardRole = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
+export type GuardSpecialization = 'UNARMED' | 'ARMED' | 'K9_HANDLER' | 'VIP_CPO' | 'ESCORT_CIT' | 'EVENT_STEWARD';
+
 export interface Region {
   id: string;
   companyId: string;
@@ -104,6 +106,7 @@ export interface Site {
   shiftEnd: string;
   expectedIntervalMinutes: number;
   postType?: 'UNARMED' | 'ARMED';
+  requiredSpecialization?: GuardSpecialization;
   assignedWeaponSerial?: string;
   assignedRounds?: number;
   dayShiftStart?: string;
@@ -122,6 +125,7 @@ export interface Guard {
   name: string;
   badgeForceId: string;
   role: GuardRole;
+  specialization?: GuardSpecialization;
   canPatrol?: boolean;
   regionId?: string;
   zoneId?: string;
@@ -149,6 +153,7 @@ export interface ClientContract {
   siteId: string;
   dailyPostValueUgx: number;
   active: boolean;
+  renewalDate?: string;
 }
 
 export interface ClientInvoice {
@@ -184,9 +189,10 @@ export interface CompanySubscription {
   id: string;
   companyId: string;
   planName: string;
-  status: 'ACTIVE' | 'GRACE_PERIOD' | 'EXPIRED';
+  status: 'ACTIVE' | 'GRACE_PERIOD' | 'RESTRICTED' | 'SUSPENDED' | 'EXPIRED';
   expiryDate: string;
   featuresEnabled: string[]; // e.g., ['CHECK_IN', 'INCIDENTS', 'SOS', 'SYNC']
+  unpaidBalanceUgx?: number;
 }
 
 export interface DeviceMetadata {
@@ -322,6 +328,7 @@ export interface SiteInput {
   shiftEnd?: string;
   expectedIntervalMinutes?: number;
   postType?: 'UNARMED' | 'ARMED';
+  requiredSpecialization?: GuardSpecialization;
   assignedWeaponSerial?: string;
   assignedRounds?: number;
   dayShiftStart?: string;
@@ -336,6 +343,7 @@ export interface GuardInput {
   name: string;
   badgeForceId: string;
   role: GuardRole;
+  specialization?: GuardSpecialization;
   canPatrol?: boolean;
   regionId?: string;
   zoneId?: string;
@@ -502,5 +510,30 @@ export interface ClientTicket {
   createdAtUtc: string;
   resolvedAtUtc?: string;
   /** Set once Supabase confirms receipt; undefined means only in local IndexedDB. */
+  syncedAtUtc?: string | null;
+}
+
+export interface ExtraGuardRequest {
+  id: string;
+  clientId: string;
+  siteId: string;
+  specialization: GuardSpecialization;
+  numGuards: number;
+  startDate: string;
+  durationHours: number;
+  estimatedCostUgx: number;
+  status: 'PENDING' | 'APPROVED' | 'DISPATCHED' | 'REJECTED';
+  createdAtUtc: string;
+  syncedAtUtc?: string | null;
+}
+
+export interface GuardCommendation {
+  id: string;
+  clientId: string;
+  guardId: string;
+  rating: number;
+  badgeTag: string;
+  comment: string;
+  createdAtUtc: string;
   syncedAtUtc?: string | null;
 }

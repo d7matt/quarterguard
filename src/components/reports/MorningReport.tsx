@@ -5,11 +5,17 @@ import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
 import type { Site, CheckInLog, Guard } from "../../types/domain";
+import { evaluateSubscriptionState } from "../../lib/subscription";
 import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData } from "../../lib/reports";
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
 
-export function MorningReport() {
+type MorningReportProps = {
+  subState?: string;
+  unpaidBalance?: number;
+};
+
+export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);
@@ -22,6 +28,10 @@ export function MorningReport() {
   const [periodType, setPeriodType] = useState<ReportPeriodType>("last_night");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+
+  // Show restriction banner / block exports if subscription not active
+  const isSubscriptionRestricted = subState === 'RESTRICTED';
+  const isSubscriptionSuspended = subState === 'SUSPENDED';
 
   useEffect(() => {
     (async () => {
@@ -52,6 +62,63 @@ export function MorningReport() {
     });
   }, [sites, guards, logs, client, siteId, periodType, customStart, customEnd]);
 
+  // ---- Subscription enforcement overlay ----
+  if (isSubscriptionSuspended) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 text-white p-8 text-center">
+        <div className="w-20 h-20 bg-red-600 rounded-full flex items-center justify-center mb-6 animate-pulse">
+          <span className="text-4xl font-bold">🚫</span>
+        </div>
+        <h1 className="text-3xl font-bold mb-2">Account Suspended</h1>
+        <p className="text-slate-400 mb-6 text-lg">Overdue Subscription — Balance Due</p>
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
+          <p className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</p>
+          <p className="text-2xl font-mono font-bold text-red-400">{unpaidBalance.toLocaleString()} UGX</p>
+          <p className="mt-4 text-lg font-bold">QuarterGuard: +256 762 900 282</p>
+        </div>
+        <button
+          onClick={() => window.location.href = "tel:+256762900282"}
+          className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
+        >
+          Emergency SOS Only
+        </button>
+      </div>
+    );
+  }
+
+  if (isSubscriptionRestricted) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-amber-950 text-amber-100 p-8 text-center">
+        <div className="w-20 h-20 bg-amber-600 rounded-full flex items-center justify-center mb-6 animate-pulse">
+          <span className="text-4xl font-bold">⚠️</span>
+        </div>
+        <h1 className="text-3xl font-bold mb-2">Subscription Restricted</h1>
+        <p className="text-amber-800 mb-6 text-lg">
+          Your subscription is in Grace Period / Restricted state (Days 1–21 overdue). Please settle invoice to restore full access.
+        </p>
+        <div className="bg-slate-900 border border-amber-300 rounded-xl p-6 w-full max-w-sm mb-8">
+          <p className="text-sm text-amber-400 uppercase tracking-wider mb-1">Unpaid Balance</p>
+          <p className="text-2xl font-mono font-bold text-amber-300">{unpaidBalance.toLocaleString()} UGX</p>
+          <p className="mt-4 text-sm text-amber-200">
+            Pay via MTN MoMo or Bank transfer to restore PDF/CSV exports and +Add buttons.
+          </p>
+        </div>
+        <button
+          onClick={() => window.location.href = "tel:+256762900282"}
+          className="w-full max-w-sm py-3 bg-amber-600 hover:bg-amber-700 rounded-xl font-bold text-lg transition-colors mb-4"
+        >
+          Contact Support
+        </button>
+      </div>
+    );
+  }
+
+  // If restricted or suspended, block normal UI
+  if (isSubscriptionRestricted || isSubscriptionSuspended) {
+    // Blocked UI shown above — never reached
+    return <div className="p-4">Subscription enforcement overlay active</div>;
+  }
+
   if (loading) return <div className="p-4">Loading report…</div>;
 
   return (
@@ -69,8 +136,7 @@ export function MorningReport() {
             activeTab === "director"
               ? "bg-white text-navy-950 shadow-sm"
               : "text-slate-600 hover:text-navy-950"
-          }`}
-        >
+          }`}>
           🚨 Director Report (Internal)
         </button>
         <button
@@ -79,8 +145,7 @@ export function MorningReport() {
             activeTab === "client"
               ? "bg-white text-navy-950 shadow-sm"
               : "text-slate-600 hover:text-navy-950"
-          }`}
-        >
+          }`}>
           🏢 Client Report (External)
         </button>
         <button
@@ -89,8 +154,7 @@ export function MorningReport() {
             activeTab === "compliance"
               ? "bg-white text-navy-950 shadow-sm"
               : "text-slate-600 hover:text-navy-950"
-          }`}
-        >
+          }`}>
           📋 Police Licence Pack
         </button>
       </div>
@@ -125,22 +189,29 @@ export function MorningReport() {
               <h3 className="text-xl font-bold text-navy-950">Uganda Police Licence-Ready Compliance Pack</h3>
               <p className="text-sm text-slate-500">Annual inspection data for the Uganda Police Force (UPF).</p>
             </div>
-            <button 
+            <button
               onClick={async () => {
+                // Block export if restricted/suspended (already handled above, but guard here)
+                if (isSubscriptionRestricted || isSubscriptionSuspended) {
+                  alert("Subscription Restricted/Suspended — PDF/CSV exports are blocked until balance is settled.");
+                  return;
+                }
                 const csv = `Metric,Value\nTotal Active Guards,${licencePack.totalGuards}\nVerified NIN/Vetting,${licencePack.vettedCount}\nNSSF Compliant,${licencePack.nssfCount}\nActive Sites,${licencePack.activeSites}\nFirearm Movements (30d),${licencePack.firearmMovementCount}\nCompliance Status,${licencePack.complianceStatus}`;
                 const blob = new Blob([csv], { type: 'text/csv' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
                 const fileName = `Police_Licence_Pack_${new Date().toISOString().slice(0,10)}.csv`;
-                 if (Capacitor.isNativePlatform()) {
-                   try {
-                     const savedFile = await Filesystem.writeFile({ path: fileName, data: btoa(csv), directory: Directory.Cache });
-                     await Share.share({ title: "Police Licence Pack CSV", url: savedFile.uri, dialogTitle: "Share CSV" });
-                     return;
-                   } catch (err) { console.warn("Native CSV share failed, falling back", err); }
-                 }
-                 a.download = fileName;
+                if (Capacitor.isNativePlatform()) {
+                  try {
+                    const savedFile = await Filesystem.writeFile({ path: fileName, data: btoa(csv), directory: Directory.Cache });
+                    await Share.share({ title: "Police Licence Pack CSV", url: savedFile.uri, dialogTitle: "Share CSV" });
+                    return;
+                  } catch (err) {
+                    console.warn("Native CSV share failed, falling back", err);
+                  }
+                }
+                a.download = fileName;
                 a.click();
               }}
               className="bg-emerald-700 text-white text-xs font-bold py-2 px-4 rounded-xl hover:bg-emerald-800"

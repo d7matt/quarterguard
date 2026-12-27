@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
-import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription } from "../../types/domain";
+import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
+import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
+import { evaluateSubscriptionState } from "../../lib/subscription";
 
 type ModuleCard = {
   title: string;
@@ -15,9 +17,9 @@ type ModuleCard = {
   icon: string;
 };
 
-type DashboardProps = { onNavigate: (tab: TabId) => void };
+type DashboardProps = { onNavigate: (tab: TabId) => void; subState?: string; unpaidBalance?: number };
 
-export function Dashboard({ onNavigate }: DashboardProps) {
+export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
@@ -27,15 +29,35 @@ export function Dashboard({ onNavigate }: DashboardProps) {
   const [contracts, setContracts] = useState<ClientContract[]>([]);
   const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
   const [subscriptions, setSubscriptions] = useState<CompanySubscription[]>([]);
+  const [extraGuardRequests, setExtraGuardRequests] = useState<ExtraGuardRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
+  const isRegionalManager = auth?.membership?.role === 'REGIONAL_MANAGER';
+  const isManager = auth?.membership?.role === 'MANAGER';
+  const isGuardOrClient = auth?.membership?.role === 'GUARD' || auth?.membership?.role === 'CLIENT';
+
+  // --- Subscription state banner logic ---
+  const showGraceBanner = (): boolean => {
+    if (isGuardOrClient) return false;
+    if (subState === 'GRACE_PERIOD') return true;
+    if (subState === 'ACTIVE' || subState === 'RESTRICTED' || subState === 'SUSPENDED') return false;
+    return false;
+  };
+
+  const showRestrictedBanner = (): boolean => {
+    if (isGuardOrClient) return false;
+    if (subState === 'RESTRICTED') return true;
+    if (subState === 'SUSPENDED') return true;
+    return false;
+  };
+  // --------------------------------
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [s, l, g, i, a, r, c, inv, sub] = await Promise.all([
+      const [s, l, g, i, a, r, c, inv, sub, egr] = await Promise.all([
         listSites(),
         listLogs(),
         listGuards(),
@@ -45,6 +67,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
         listClientContracts(),
         listClientInvoices(),
         listCompanySubscriptions(),
+        listExtraGuardRequests(),
       ]);
       setSites(s);
       setLogs(l);
@@ -55,6 +78,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
       setContracts(c);
       setInvoices(inv);
       setSubscriptions(sub);
+      setExtraGuardRequests(egr);
       setLoading(false);
     })();
   }, []);
@@ -130,7 +154,28 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           <span className="text-xs font-bold bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/30">✓ SECURE</span>
         </div>
       )}
-
+      {showGraceBanner() && (
+        <div className="bg-amber-100 text-amber-900 p-4 rounded-xl border border-amber-300 mb-4 shadow-lg">
+          <p className="text-sm font-semibold text-amber-800 uppercase tracking-wide">Grace Period Active</p>
+          <p className="text-base text-amber-700 mb-2">
+            Your subscription has expired. You have {Math.max(0, 7 - (subState === 'GRACE_PERIOD' ? 0 : 0))} days remaining to renew.
+          </p>
+          <p className="text-xs text-amber-600">
+            Pay unpaid balance ({unpaidBalance.toLocaleString()} UGX) via MTN MoMo or Bank transfer to restore full access.
+          </p>
+        </div>
+      )}
+      {showRestrictedBanner() && (
+        <div className="bg-amber-100 text-amber-900 p-4 rounded-xl border border-amber-300 mb-4 shadow-lg">
+          <p className="text-sm font-semibold text-amber-800 uppercase tracking-wide">Subscription Restricted</p>
+          <p className="text-base text-amber-700 mb-2">
+            Your subscription is restricted ({subState}). Balance due: {unpaidBalance.toLocaleString()} UGX. Please settle invoice.
+          </p>
+          <p className="text-xs text-amber-600">
+            Payment instructions: MTN MoMo / Bank transfer. Contact support if issues persist.
+          </p>
+        </div>
+      )}
       <MoneyAtRiskCard 
         rosters={rosters} 
         contracts={contracts} 
@@ -191,6 +236,35 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             </span>
           </button>
         ))}
+      </div>
+
+      {/* Recent activity */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <p className="text-sm font-semibold text-navy-950">Extra Guard Requests</p>
+        {extraGuardRequests.filter(req => req.status === 'PENDING').length === 0 ? (
+          <p className="text-sm text-slate-500 mt-2">No pending requests.</p>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            {extraGuardRequests.filter(req => req.status === 'PENDING').map((req) => {
+              const site = sites.find((s) => s.id === req.siteId);
+              return (
+                <li key={req.id} className="text-sm flex items-center justify-between border-b border-slate-100 pb-1">
+                  <span>{site?.name || "Unknown"} • {req.specialization} x{req.numGuards}</span>
+                  <button 
+                    onClick={async () => {
+                      await updateExtraGuardRequestStatus(req.id, 'APPROVED');
+                      const egr = await listExtraGuardRequests();
+                      setExtraGuardRequests(egr);
+                    }}
+                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                  >
+                    Approve
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       {/* Recent activity */}
