@@ -1,0 +1,276 @@
+/**
+ * The only place that knows both the app's field names and the database's column names.
+ * Fields with no database column stay on the phone: a download is merged over the
+ * existing local record and never replaces it.
+ */
+import type {
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket,
+} from "../types/domain";
+
+type Row = Record<string, any>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const uuidOrNull = (v: unknown): string | null => (typeof v === "string" && UUID.test(v) ? v : null);
+
+const opt = <T,>(v: T | null | undefined): T | undefined => v ?? undefined;
+
+export const siteToRow = (s: Site, companyId: string): Row => ({
+  id: s.id,
+  company_id: companyId,
+  region_id: uuidOrNull(s.regionId),
+  zone_id: uuidOrNull(s.zoneId),
+  client_id: uuidOrNull(s.clientId),
+  name: s.name,
+  client_name: s.clientName,
+  area: s.areaZone ?? "",
+  gate_code: s.gateCode,
+  lat: s.lat ?? null,
+  lng: s.lng ?? null,
+  geofence_radius_meters: s.geofenceRadiusMeters ?? 75,
+  expected_interval_minutes: s.expectedIntervalMinutes ?? s.checkInIntervalMinutes ?? 240,
+  day_shift_start: s.dayShiftStart ?? "06:00",
+  night_shift_start: s.nightShiftStart ?? "18:00",
+  post_type: s.postType ?? "UNARMED",
+  post_orders: s.postOrders ?? null,
+  revision: s.revision ?? 1,
+  is_active: s.active,
+  updated_at: s.updatedAt,
+});
+
+export const siteFromRow = (r: Row, old?: Site): Site => ({
+  ...old,
+  id: r.id,
+  regionId: opt(r.region_id),
+  zoneId: opt(r.zone_id),
+  clientId: r.client_id ?? old?.clientId ?? "",
+  name: r.name,
+  clientName: r.client_name,
+  areaZone: r.area,
+  gateCode: r.gate_code,
+  gateQrPayload: `AP1|${r.gate_code}`,
+  lat: r.lat,
+  lng: r.lng,
+  geofenceRadiusMeters: r.geofence_radius_meters,
+  expectedIntervalMinutes: r.expected_interval_minutes,
+  checkInIntervalMinutes: r.expected_interval_minutes,
+  dayShiftStart: r.day_shift_start,
+  nightShiftStart: r.night_shift_start,
+  shiftStart: old?.shiftStart ?? r.night_shift_start,
+  shiftEnd: old?.shiftEnd ?? r.day_shift_start,
+  postType: r.post_type,
+  postOrders: opt(r.post_orders),
+  revision: r.revision,
+  active: r.is_active,
+  createdAt: old?.createdAt ?? r.updated_at,
+  updatedAt: r.updated_at,
+  schemaVersion: old?.schemaVersion ?? 1,
+});
+
+export const guardToRow = (g: Guard, companyId: string): Row => ({
+  id: g.id,
+  company_id: companyId,
+  region_id: uuidOrNull(g.regionId),
+  zone_id: uuidOrNull(g.zoneId),
+  full_name: g.name,
+  force_number: g.badgeForceId,
+  role: g.role,
+  pin_salt: g.pinSalt ?? "",
+  pin_hash: g.pinHash ?? "",
+  nin: g.nin ?? null,
+  nssf_number: g.nssfNumber ?? null,
+  police_vetting_status: g.policeVettingStatus ?? "PENDING",
+  vetting_expiry_date: g.vettingExpiryDate || null,
+  issued_kit: g.issuedKit ?? [],
+  standby_available: g.standbyAvailable ?? false,
+  is_active: g.active,
+  updated_at: g.updatedAt,
+});
+
+export const guardFromRow = (r: Row, old?: Guard): Guard => ({
+  ...old,
+  id: r.id,
+  regionId: opt(r.region_id),
+  zoneId: opt(r.zone_id),
+  name: r.full_name,
+  badgeForceId: r.force_number ?? "",
+  role: r.role,
+  pinSalt: r.pin_salt,
+  pinHash: r.pin_hash,
+  nin: opt(r.nin),
+  nssfNumber: opt(r.nssf_number),
+  policeVettingStatus: r.police_vetting_status,
+  vettingExpiryDate: opt(r.vetting_expiry_date),
+  issuedKit: r.issued_kit ?? [],
+  standbyAvailable: r.standby_available,
+  active: r.is_active,
+  createdAt: old?.createdAt ?? r.updated_at,
+  updatedAt: r.updated_at,
+  schemaVersion: old?.schemaVersion ?? 1,
+});
+
+export const rosterToRow = (a: RosterAssignment, companyId: string): Row => ({
+  id: a.id,
+  company_id: companyId,
+  site_id: a.siteId,
+  guard_id: a.assignedGuardId,
+  shift_date: a.shiftDate,
+  shift_type: a.shiftType,
+  status: a.status,
+  updated_at: a.updatedAt ?? a.createdAt ?? new Date(0).toISOString(),
+});
+
+export const rosterFromRow = (r: Row, old?: RosterAssignment): RosterAssignment => ({
+  ...old,
+  id: r.id,
+  siteId: r.site_id,
+  assignedGuardId: r.guard_id,
+  shiftDate: r.shift_date,
+  shiftType: r.shift_type,
+  status: r.status,
+  updatedAt: r.updated_at,
+});
+
+export const incidentToRow = (i: StructuredIncident, companyId: string, userId: string): Row => ({
+  id: i.incidentId,
+  company_id: companyId,
+  site_id: i.siteId,
+  occurred_at_utc: i.occurredAtUtc,
+  lat: i.lat ?? null,
+  lng: i.lng ?? null,
+  category: i.category,
+  internal_notes: [i.summary, i.actionTaken].filter(Boolean).join("\n\nAction taken: "),
+  reported_by_id: userId,
+  // Stays empty until someone approves a client-safe wording.
+  client_safe_summary: null,
+});
+
+export const incidentFromRow = (r: Row): StructuredIncident => {
+  const [summary, actionTaken = ""] = String(r.internal_notes ?? "").split("\n\nAction taken: ");
+  return {
+    incidentId: r.id,
+    siteId: r.site_id,
+    occurredAtUtc: r.occurred_at_utc,
+    lat: r.lat,
+    lng: r.lng,
+    category: r.category,
+    summary,
+    actionTaken,
+    clientNotified: false,
+    clientSafeSummary: r.client_safe_summary ?? "",
+    schemaVersion: 1,
+    createdAt: r.occurred_at_utc,
+  };
+};
+
+export const armouryToRow = (a: ArmouryLog, companyId: string): Row => ({
+  id: a.id,
+  company_id: companyId,
+  site_id: a.siteId,
+  guard_id: a.guardId,
+  weapon_serial: a.weaponSerial,
+  rounds_issued: a.roundsIssued,
+  rounds_returned: a.roundsReturned ?? null,
+  issued_at_utc: a.issuedAtUtc,
+  returned_at_utc: a.returnedAtUtc ?? null,
+  status: a.status,
+  notes: a.notes ?? null,
+  asset_locked: a.assetLocked ?? false,
+  police_case_ref: a.policeCaseRef ?? null,
+});
+
+export const armouryFromRow = (r: Row, old?: ArmouryLog): ArmouryLog => ({
+  ...old,
+  id: r.id,
+  siteId: r.site_id,
+  guardId: r.guard_id,
+  weaponSerial: r.weapon_serial,
+  roundsIssued: r.rounds_issued,
+  roundsReturned: opt(r.rounds_returned),
+  issuedAtUtc: r.issued_at_utc,
+  returnedAtUtc: opt(r.returned_at_utc),
+  status: r.status,
+  notes: opt(r.notes),
+  assetLocked: r.asset_locked,
+  policeCaseRef: opt(r.police_case_ref),
+});
+
+export const payToRow = (p: PayStatement, companyId: string): Row => ({
+  id: p.id,
+  company_id: companyId,
+  guard_id: p.guardId,
+  month_label: p.monthLabel,
+  base_pay_ugx: p.basePayUgx,
+  overtime_ugx: p.overtimeUgx,
+  allowances_ugx: p.allowancesUgx,
+  nssf_employee_ugx: p.nssfEmployeeUgx,
+  paye_tax_ugx: p.payeTaxUgx,
+  advances_ugx: p.advancesUgx,
+  kit_deductions_ugx: p.kitDeductionsUgx,
+  net_pay_ugx: p.netPayUgx,
+  notes: p.notes ?? null,
+  acknowledged_at_utc: p.acknowledgedAtUtc ?? null,
+});
+
+export const payFromRow = (r: Row, old?: PayStatement): PayStatement => ({
+  ...old,
+  id: r.id,
+  guardId: r.guard_id,
+  monthLabel: r.month_label,
+  basePayUgx: r.base_pay_ugx,
+  overtimeUgx: r.overtime_ugx,
+  allowancesUgx: r.allowances_ugx,
+  nssfEmployeeUgx: r.nssf_employee_ugx,
+  payeTaxUgx: r.paye_tax_ugx,
+  advancesUgx: r.advances_ugx,
+  kitDeductionsUgx: r.kit_deductions_ugx,
+  netPayUgx: r.net_pay_ugx,
+  notes: opt(r.notes),
+  acknowledgedAtUtc: opt(r.acknowledged_at_utc),
+});
+
+export const leaveToRow = (l: LeaveRequest, companyId: string): Row => ({
+  id: l.id,
+  company_id: companyId,
+  guard_id: l.guardId,
+  leave_type: l.leaveType,
+  start_date: l.startDate,
+  end_date: l.endDate,
+  status: l.status,
+  reviewed_by: l.reviewedBy ?? null,
+});
+
+export const leaveFromRow = (r: Row, old?: LeaveRequest): LeaveRequest => ({
+  ...old,
+  id: r.id,
+  guardId: r.guard_id,
+  leaveType: r.leave_type,
+  startDate: r.start_date,
+  endDate: r.end_date,
+  status: r.status,
+  reviewedBy: opt(r.reviewed_by),
+});
+
+export const ticketToRow = (t: ClientTicket, companyId: string): Row => ({
+  id: t.id,
+  company_id: companyId,
+  client_id: t.clientId,
+  site_name: t.siteName,
+  ticket_type: t.ticketType,
+  description: t.description,
+  status: t.status,
+  created_at_utc: t.createdAtUtc,
+  resolved_at_utc: t.resolvedAtUtc ?? null,
+});
+
+export const ticketFromRow = (r: Row, syncedAtUtc: string): ClientTicket => ({
+  id: r.id,
+  companyId: r.company_id,
+  clientId: r.client_id,
+  siteName: r.site_name,
+  ticketType: r.ticket_type,
+  description: r.description,
+  status: r.status,
+  createdAtUtc: r.created_at_utc,
+  resolvedAtUtc: opt(r.resolved_at_utc),
+  syncedAtUtc,
+});

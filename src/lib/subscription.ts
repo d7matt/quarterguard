@@ -1,4 +1,4 @@
-import { CompanySubscription } from "../types/domain";
+import type { CompanySubscription } from "../types/domain";
 
 export type SubscriptionState = 'ACTIVE' | 'GRACE_PERIOD' | 'RESTRICTED' | 'SUSPENDED';
 

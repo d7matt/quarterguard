@@ -24,6 +24,10 @@ export interface AuthContext {
 
 let current: AuthContext | null = null;
 
+// Screens that need to hear about sign-in and sign-out.
+const listeners = new Set<(auth: AuthContext | null) => void>();
+const LOCAL_CLOUD_AUTH_USER = "zamu_cloud_auth_user";
+
 const LOCAL_DEMO_ACTIVATED = "zamu_demo_activated";
 
 const LOCAL_ROLE_KEY = "zamu_local_role";
@@ -47,7 +51,7 @@ export function getAuthContext(): AuthContext | null {
   const cloudAuth = localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1";
   if (cloudAuth) {
     return {
-      userId: "cloud-user",
+      userId: localStorage.getItem(LOCAL_CLOUD_AUTH_USER) ?? "cloud-user",
       email: localStorage.getItem(LOCAL_CLOUD_AUTH_EMAIL) ?? "cloud-user@demo",
       membership: {
         companyId: localStorage.getItem(LOCAL_CLOUD_AUTH_COMPANY) ?? "",
@@ -121,6 +125,7 @@ export function clearCloudAuthContext() {
   localStorage.removeItem(LOCAL_CLOUD_AUTH_KEY);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_ROLE);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_EMAIL);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_USER);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_COMPANY);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_CLIENT);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
@@ -190,7 +195,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   };
   const { data: regs } = await supabase.from("regions").select("id, name");
   const { data: zns } = await supabase.from("zones").select("id, region_id, name");
-  current = {
+  const context: AuthContext = {
     userId: data.user.id,
     email: data.user.email ?? email,
     membership,
@@ -207,8 +212,14 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     membership.companyId,
     membership.clientId ?? null,
   );
-  if (typeof localStorage !== "undefined") localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
-  return current;
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
+    localStorage.setItem(LOCAL_CLOUD_AUTH_USER, data.user.id);
+  }
+  // setCloudAuthContext() clears the cache, so set it again and tell the app.
+  current = context;
+  listeners.forEach((notify) => notify(context));
+  return context;
 }
 
 export async function signOut(): Promise<void> {
@@ -220,6 +231,7 @@ export async function signOut(): Promise<void> {
   clearLocalRole();
   clearCloudAuthContext();
   current = null;
+  listeners.forEach((notify) => notify(null));
 }
 
 /** Verify a guard's 4-digit PIN against stored pinSalt/pinHash (sha256). Falls back to accepting any 4-digit PIN when no hash is set (sandbox/demo guards). */
@@ -235,14 +247,20 @@ export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean
 }
 
 export function subscribeToAuth(callback: (auth: AuthContext | null) => void) {
+  listeners.add(callback);
   if (supabase) {
     const { data } = supabase.auth.onAuthStateChange((_event, _session) => {
       current = null; // force re-fetch
       callback(getAuthContext());
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      listeners.delete(callback);
+      data.subscription.unsubscribe();
+    };
   }
-  return () => {};
+  return () => {
+    listeners.delete(callback);
+  };
 }
 
 export function regionName(id: string | null): string {

@@ -1,3 +1,4 @@
+import { WelfareAlertsCard } from "./WelfareAlertsCard";
 import { useEffect, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
@@ -6,7 +7,6 @@ import type { TabId } from "../../brand";
 import { getAuthContext } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
-import { evaluateSubscriptionState } from "../../lib/subscription";
 
 type ModuleCard = {
   title: string;
@@ -34,8 +34,6 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
-  const isRegionalManager = auth?.membership?.role === 'REGIONAL_MANAGER';
-  const isManager = auth?.membership?.role === 'MANAGER';
   const isGuardOrClient = auth?.membership?.role === 'GUARD' || auth?.membership?.role === 'CLIENT';
 
   // --- Subscription state banner logic ---
@@ -161,7 +159,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
             Your subscription has expired. You have {Math.max(0, 7 - (subState === 'GRACE_PERIOD' ? 0 : 0))} days remaining to renew.
           </p>
           <p className="text-xs text-amber-600">
-            Pay unpaid balance ({unpaidBalance.toLocaleString()} UGX) via MTN MoMo or Bank transfer to restore full access.
+            Pay unpaid balance ({(unpaidBalance ?? 0).toLocaleString()} UGX) via MTN MoMo or Bank transfer to restore full access.
           </p>
         </div>
       )}
@@ -169,13 +167,14 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         <div className="bg-amber-100 text-amber-900 p-4 rounded-xl border border-amber-300 mb-4 shadow-lg">
           <p className="text-sm font-semibold text-amber-800 uppercase tracking-wide">Subscription Restricted</p>
           <p className="text-base text-amber-700 mb-2">
-            Your subscription is restricted ({subState}). Balance due: {unpaidBalance.toLocaleString()} UGX. Please settle invoice.
+            Your subscription is restricted ({subState}). Balance due: {(unpaidBalance ?? 0).toLocaleString()} UGX. Please settle invoice.
           </p>
           <p className="text-xs text-amber-600">
             Payment instructions: MTN MoMo / Bank transfer. Contact support if issues persist.
           </p>
         </div>
       )}
+      <WelfareAlertsCard />
       <MoneyAtRiskCard 
         rosters={rosters} 
         contracts={contracts} 

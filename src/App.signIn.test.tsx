@@ -1,0 +1,49 @@
+import "fake-indexeddb/auto";
+// @vitest-environment jsdom
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import App from "./App";
+
+// A real sign-in through the screen. Nothing is pre-filled in localStorage.
+vi.mock("./lib/supabase", () => {
+  const listeners: Array<(e: string, s: null) => void> = [];
+  const query = (table: string) => {
+    const q: any = {
+      eq: () => q,
+      order: () => q,
+      range: async () => ({ data: [], error: null }),
+      single: async () => ({ data: { company_id: "11111111-1111-4111-8111-111111111111", role: "DIRECTOR" }, error: null }),
+      then: (done: any) => done({ data: table === "user_memberships" ? null : [], error: null }),
+    };
+    return q;
+  };
+  return {
+    isCloudConfigured: () => true,
+    supabase: {
+      auth: {
+        onAuthStateChange: (cb: any) => (listeners.push(cb), { data: { subscription: { unsubscribe() {} } } }),
+        signInWithPassword: async () => {
+          listeners.forEach((l) => l("SIGNED_IN", null)); // Supabase fires this before signIn() finishes
+          return { data: { user: { id: "22222222-2222-4222-8222-222222222222", email: "d@x.ug" } }, error: null };
+        },
+        signOut: async () => ({ error: null }),
+      },
+      from: (t: string) => ({ select: () => query(t), upsert: async () => ({ error: null }) }),
+    },
+  };
+});
+
+describe("signing in", () => {
+  it("shows the dashboard straight away, without restarting the app", async () => {
+    localStorage.clear();
+    render(<App />);
+    await waitFor(() => screen.getByText("Open Sign In / Guard PIN Login"), { timeout: 4000 });
+    fireEvent.click(screen.getByText("Open Sign In / Guard PIN Login"));
+    fireEvent.click(screen.getByText(/Cloud Sign In/));
+    fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "d@x.ug" } });
+    fireEvent.change(screen.getByPlaceholderText("Password"), { target: { value: "secret1" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign in$/i }));
+    await waitFor(() => expect(screen.getByText("Posts Covered")).toBeTruthy(), { timeout: 4000 });
+    expect(screen.queryByText(/Opening your local records/)).toBeNull();
+  });
+});

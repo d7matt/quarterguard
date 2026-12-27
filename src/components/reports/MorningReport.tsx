@@ -5,7 +5,6 @@ import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
 import type { Site, CheckInLog, Guard } from "../../types/domain";
-import { evaluateSubscriptionState } from "../../lib/subscription";
 import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData } from "../../lib/reports";
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
@@ -73,7 +72,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
         <p className="text-slate-400 mb-6 text-lg">Overdue Subscription — Balance Due</p>
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
           <p className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</p>
-          <p className="text-2xl font-mono font-bold text-red-400">{unpaidBalance.toLocaleString()} UGX</p>
+          <p className="text-2xl font-mono font-bold text-red-400">{(unpaidBalance ?? 0).toLocaleString()} UGX</p>
           <p className="mt-4 text-lg font-bold">QuarterGuard: +256 762 900 282</p>
         </div>
         <button
@@ -98,7 +97,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
         </p>
         <div className="bg-slate-900 border border-amber-300 rounded-xl p-6 w-full max-w-sm mb-8">
           <p className="text-sm text-amber-400 uppercase tracking-wider mb-1">Unpaid Balance</p>
-          <p className="text-2xl font-mono font-bold text-amber-300">{unpaidBalance.toLocaleString()} UGX</p>
+          <p className="text-2xl font-mono font-bold text-amber-300">{(unpaidBalance ?? 0).toLocaleString()} UGX</p>
           <p className="mt-4 text-sm text-amber-200">
             Pay via MTN MoMo or Bank transfer to restore PDF/CSV exports and +Add buttons.
           </p>

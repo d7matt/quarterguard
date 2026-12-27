@@ -6,7 +6,5 @@ dist-ssr
 APP/
 docs/
 
-android/keystore.properties
 .env
-
-.env
+src/storage/testing/

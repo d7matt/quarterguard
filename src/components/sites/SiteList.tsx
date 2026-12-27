@@ -3,7 +3,6 @@ import type { Site, CheckInLog } from "../../types/domain";
 import { listSites } from "../../storage/repositories/sites";
 import { listLogs } from "../../storage/repositories/logs";
 import { getAuthContext } from "../../lib/auth";
-import { evaluateSubscriptionState, EvaluationResult } from "../../lib/subscription";
 
 type SiteListProps = {
   onSelectSite: (site: Site) => void;
@@ -18,7 +17,6 @@ export function SiteList({
   onEditSite,
   onAddSite,
   subState,
-  unpaidBalance,
 }: SiteListProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);

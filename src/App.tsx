@@ -4,17 +4,25 @@ import { LoadingState } from "./components/LoadingState";
 import { type TabId } from "./brand";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
-import { getAuthContext, subscribeToAuth, type AuthContext } from "./lib/auth";
-import { syncAll } from "./storage/cloudSync";
+import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
+import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { getCompanySubscription, getLastVerifiedServerUtc } from "./storage/dataService";
 import { evaluateSubscriptionState, type EvaluationResult } from "./lib/subscription";
+import { PatrolCheckIn } from "./components/checkin/PatrolCheckIn";
+import { DeploymentRoster } from "./components/roster/DeploymentRoster";
+import { PeopleManager } from "./components/people/PeopleManager";
+import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
+import { VisitorGateLog } from "./components/gate/VisitorGateLog";
+import { SiteList } from "./components/sites/SiteList";
+import { MorningReport } from "./components/reports/MorningReport";
 
 export default function App() {
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
   const [isReady, setIsReady] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0); // changes when sync downloads records
   const [subResult, setSubResult] = useState<EvaluationResult | null>(null);
   const [unpaidBalance, setUnpaidBalance] = useState<number>(0);
   const role = auth?.membership?.role;
@@ -40,6 +48,9 @@ export default function App() {
     return subscribeToAuth(setAuth);
   }, []);
 
+  // Send queued records again when signal returns or the app comes back to the front.
+  useEffect(() => registerSyncTriggers(() => setDataVersion((v) => v + 1)), []);
+
   const handleNavigate = useCallback((tab: TabId) => {
     if (tab === "command") {
       setShowCommandDrawer(true);
@@ -52,7 +63,8 @@ export default function App() {
     if (auth?.membership) {
       ;(async () => {
         try {
-          await syncAll();
+          const result = await syncAll();
+          if (result.pulled > 0) setDataVersion((v) => v + 1);
         } catch {
           // Non-fatal; sync will retry on next online event.
         }
@@ -95,7 +107,7 @@ export default function App() {
         </div>
         <h1 className="text-3xl font-bold mb-2">Account Suspended</h1>
         <p className="text-slate-400 mb-6 text-lg">Overdue Subscription Balance</p>
-        
+
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
           <div className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</div>
           <div className="text-2xl font-mono font-bold text-red-400">
@@ -107,7 +119,7 @@ export default function App() {
           </div>
         </div>
 
-        <button 
+        <button
           onClick={() => window.location.href = "tel:+256762900282"}
           className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
         >
@@ -120,8 +132,8 @@ export default function App() {
   if (role === "CLIENT") {
     return (
       <AppShell activeTab="incidents" onNavigate={() => {}} hideNav>
-        <ClientPortal 
-          clientId={auth?.membership?.clientId || "c-ntinda"} 
+        <ClientPortal
+          clientId={auth?.membership?.clientId || "c-ntinda"}
           subState={subResult?.state}
         />
       </AppShell>
@@ -132,25 +144,55 @@ export default function App() {
     return (
       <AppShell activeTab="checkin" onNavigate={() => {}} hideNav>
         <div className="max-w-2xl mx-auto p-4">
-          <GuardPortal onExit={() => {}} />
+          <GuardPortal onExit={() => { void signOut(); }} />
         </div>
       </AppShell>
     );
+  }
+
+  // Full screen/tab routing (B2 restore): dashboard, checkin, sites, roster,
+  // incidents, people, armoury, reports and gate log. The Command Center
+  // drawer remains available from every screen.
+  let screen: React.ReactNode;
+  switch (activeTab) {
+    case "checkin":
+      screen = <PatrolCheckIn />;
+      break;
+    case "sites-qr":
+      screen = <SiteList onSelectSite={() => {}} onEditSite={() => {}} onAddSite={() => {}} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      break;
+    case "roster":
+      screen = <DeploymentRoster />;
+      break;
+    case "incidents":
+      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      break;
+    case "people":
+      screen = <PeopleManager />;
+      break;
+    case "armoury":
+      screen = <ArmouryLedger />;
+      break;
+    case "reports":
+      screen = <MorningReport subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      break;
+    case "gate-log":
+      screen = <VisitorGateLog onBack={() => setActiveTab("dashboard")} onNavigate={handleNavigate} />;
+      break;
+    case "command":
+      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      break;
+    default:
+      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      break;
   }
 
   // Main role-agnostic dashboard / command hub page — render with ErrorBoundary
   return (
     <ErrorBoundary onReload={() => window.location.reload()}>
       <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
-        <div className="space-y-4">
-          <Dashboard 
-            onNavigate={handleNavigate} 
-            subState={subResult?.state}
-            unpaidBalance={unpaidBalance}
-          />
-          {activeTab !== "dashboard" && (
-            <div className="text-center py-12 text-slate-500">Page not found — showing dashboard</div>
-          )}
+        <div key={dataVersion} className="space-y-4">
+          {screen}
           <CommandCenterDrawer
             open={showCommandDrawer}
             onClose={() => setShowCommandDrawer(false)}

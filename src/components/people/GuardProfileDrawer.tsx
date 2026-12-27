@@ -415,8 +415,7 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
                     if (!directive.trim()) return;
                     logAuditEvent("DIRECTIVE_ISSUED", {
                       actor: guard.id,
-                      directive: directive.trim(),
-                      priority,
+                      meta: { directive: directive.trim(), priority },
                     });
                     setDirective("");
                     alert("Directive logged to audit trail.");

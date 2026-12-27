@@ -10,7 +10,7 @@
  * - Logs are never overwritten by seed/sample-log actions.
  */
 
-import type { AppMetaRecord, CheckInInput, CheckInLog, CheckInStatus, Guard, Site, ClientContract, ClientInvoice, RosterAssignment } from "../types/domain";
+import type { AppMetaRecord, CheckInInput, CheckInLog, CheckInStatus, Guard, Site, ClientContract, ClientInvoice, RosterAssignment, CompanySubscription } from "../types/domain";
 import {
   createCheckInLog,
   countLogs,

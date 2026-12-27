@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { evaluateSubscriptionState, EvaluationResult } from "../../lib/subscription";
 import { checkProactiveReminders } from "../../lib/clientReminders";
 import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
@@ -8,6 +7,7 @@ import { listClientTickets, saveClientTicket } from "../../storage/repositories/
 import { listExtraGuardRequests, createExtraGuardRequest } from "../../storage/repositories/extraGuards";
 import { listGuardCommendations, createGuardCommendation } from "../../storage/repositories/commendations";
 import { listGuards } from "../../storage/repositories/guards";
+import { signOut } from "../../lib/auth";
 import { ScreenHeader } from "../ScreenHeader";
 
 export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: string; subState?: string }) {
@@ -17,7 +17,6 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   const [notifications, setNotifications] = useState<ClientNotification[]>([]);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [sites, setSites] = useState<Site[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets" | "extra-guard" | "commendations">("activity");
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [extraRequests, setExtraRequests] = useState<ExtraGuardRequest[]>([]);
@@ -39,14 +38,12 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   const [ticketSiteId, setTicketSiteId] = useState("");
   const [ticketDescription, setTicketDescription] = useState("");
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
-  const [evalResult, setEvalResult] = useState<EvaluationResult | null>(null);
   const [allGuards, setAllGuards] = useState<Guard[]>([]);
   const [reminders, setReminders] = useState<string[]>([]);
 
   useEffect(() => {
     async function loadClientData() {
       try {
-        setLoading(true);
         const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds] = await Promise.all([
           listPublishedEvents(clientId),
           listClientContracts(),
@@ -77,8 +74,6 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         setAllGuards(gds);
       } catch (err) {
         console.error("Failed to load client portal data:", err);
-      } finally {
-        setLoading(false);
       }
     }
     loadClientData();
@@ -448,10 +443,19 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
 
   return (
     <div className="space-y-6">
-      <ScreenHeader
-        title="Client Security Portal"
-        description="Read-only view of published patrol events, active service contracts & invoice status."
-      />
+      <div className="flex items-start justify-between gap-3">
+        <ScreenHeader
+          title="Client Security Portal"
+          description="Read-only view of published patrol events, active service contracts & invoice status."
+        />
+        <button
+          type="button"
+          onClick={() => { void signOut(); }}
+          className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Sign Out
+        </button>
+      </div>
 
       {reminders.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 p-4 rounded-3xl space-y-2">

@@ -9,7 +9,7 @@ import { getGuardShiftStatement } from "../../lib/roster";
 import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
-import { syncNow } from "../../storage/cloudSync";
+import { recordWelfareEvent, type WelfareDelivery } from "../../lib/welfare";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [_guards, setGuards] = useState<Guard[]>([]);
@@ -27,7 +27,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [sosTimer, setSosTimer] = useState<number | null>(null);
   const [awakeCheck, setAwakeCheck] = useState(false);
   const [awakeCheckMissed, setAwakeCheckMissed] = useState(false);
-  const [awakeCheckStatus, setAwakeCheckStatus] = useState<"syncing" | "synced" | "offline" | null>(null);
+  const [awakeCheckStatus, setAwakeCheckStatus] = useState<"sending" | WelfareDelivery | null>(null);
 
   // Weapon & attendance state (queried from real records, never hardcoded).
   const [weaponSerial, setWeaponSerial] = useState<string | null>(null);
@@ -134,36 +134,28 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         const min = now.getMinutes();
         if ((hour === 23 || hour < 4 || (hour === 4 && min <= 30)) && !awakeCheck && !awakeCheckMissed) {
           setAwakeCheck(true);
-          // Set 10m timeout for missed check
-          setTimeout(async () => {
-            setAwakeCheck(prev => {
-              if (prev) {
-                setAwakeCheckMissed(true);
-                setAwakeCheckStatus("syncing");
-                try {
-                  const ev = { id: `pe-${Date.now()}`, kind: 'DUTY_LOG', status: 'AWAKE_CHECK_MISSED', guardId: selectedGuard?.id, occurredAtUtc: new Date().toISOString() };
-                  const q = JSON.parse(localStorage.getItem('patrolEvents') || '[]'); q.push(ev); localStorage.setItem('patrolEvents', JSON.stringify(q));
-                } catch {}
-                // Trigger immediate cloud sync on AWAKE_CHECK_MISSED.
-                (async () => {
-                  try {
-                    await syncNow();
-                    setAwakeCheckStatus("synced");
-                  } catch {
-                    setAwakeCheckStatus("offline");
-                  }
-                })();
-                return false;
-              }
-              return prev;
-            });
-          }, 10 * 60 * 1000);
         }
       };
       const interval = setInterval(checkWelfare, 60000);
       return () => clearInterval(interval);
     }
   }, [selectedGuard, authenticated, awakeCheck, awakeCheckMissed]);
+
+  // The guard has 10 minutes to answer. Answering clears the timer.
+  useEffect(() => {
+    if (!awakeCheck || !selectedGuard) return;
+    const timer = setTimeout(async () => {
+      setAwakeCheck(false);
+      setAwakeCheckMissed(true);
+      setAwakeCheckStatus("sending");
+      try {
+        setAwakeCheckStatus(await recordWelfareEvent("AWAKE_CHECK_MISSED", selectedGuard.id, assignedSite?.id ?? null));
+      } catch {
+        setAwakeCheckStatus(null);
+      }
+    }, 10 * 60 * 1000);
+    return () => clearTimeout(timer);
+  }, [awakeCheck, selectedGuard, assignedSite]);
 
   const startSos = async () => {
     // SOS only works when a real Duty Officer phone number is configured.
@@ -344,10 +336,9 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               <button
                 onClick={() => {
                   setAwakeCheck(false);
-                  try {
-                    const ev = { id: `pe-${Date.now()}`, kind: 'DUTY_LOG', status: 'AWAKE_CONFIRMED', guardId: selectedGuard?.id, occurredAtUtc: new Date().toISOString() };
-                    const q = JSON.parse(localStorage.getItem('patrolEvents') || '[]'); q.push(ev); localStorage.setItem('patrolEvents', JSON.stringify(q));
-                  } catch {}
+                  if (selectedGuard) {
+                    void recordWelfareEvent("AWAKE_CONFIRMED", selectedGuard.id, assignedSite?.id ?? null).catch(() => {});
+                  }
                 }}
                 className="w-full py-4 bg-amber-600 text-white rounded-2xl font-black text-lg shadow-lg"
               >
@@ -360,11 +351,15 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             <div className="bg-red-100 border-2 border-red-500 p-4 rounded-3xl text-center space-y-2">
               <h3 className="text-lg font-bold text-red-900">⚠️ Welfare Check Missed</h3>
               <p className="text-xs text-red-800">
-                {awakeCheckStatus === "synced"
-                  ? "A missed check-in exception (AWAKE_CHECK_MISSED) has been sent to the Duty Officer."
-                  : awakeCheckStatus === "offline"
-                    ? "A missed check-in exception (AWAKE_CHECK_MISSED) has been saved offline — will send to the Duty Officer when signal returns."
-                    : "Sending missed check-in exception to the Duty Officer…"}
+                {awakeCheckStatus === "sent"
+                  ? "Missed check recorded and sent to the server. Call your Duty Officer now."
+                  : awakeCheckStatus === "saved"
+                    ? "NOT SENT YET. It is saved on this phone. Call your Duty Officer now."
+                    : awakeCheckStatus === "no-site"
+                      ? "NOT SENT. No site is on record for you. Call your Duty Officer now."
+                      : awakeCheckStatus === "sending"
+                        ? "Sending…"
+                        : "NOT RECORDED. Call your Duty Officer now."}
               </p>
             </div>
           )}
