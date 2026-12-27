@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/AppShell";
 import { LoadingState } from "./components/LoadingState";
-import { brand, type TabId } from "./brand";
+import { type TabId } from "./brand";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
-import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
+import { getAuthContext, subscribeToAuth, type AuthContext } from "./lib/auth";
 import { syncAll } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
+import { ErrorBoundary } from "./components/common/ErrorBoundary";
+import { Dashboard } from "./components/dashboard/Dashboard";
 
 export default function App() {
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
   const [isReady, setIsReady] = useState(false);
-  const [showRetry, setShowRetry] = useState(false);
   const role = auth?.membership?.role;
 
   const [activeTab, setActiveTab] = useState<TabId>(role === 'CLIENT' ? 'incidents' : "dashboard");
@@ -42,51 +43,31 @@ export default function App() {
   }, [auth]);
 
   useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout>;
-    let retryTimeoutId: ReturnType<typeof setTimeout>;
-
-    async function initApp() {
-        setIsReady(true);
-        clearTimeout(timeoutId);
-        clearTimeout(retryTimeoutId);
-    }
-
-    // Set timeout to force isReady = true after 5s
-    timeoutId = setTimeout(() => {
+    // Initialize isReady quickly so UI renders immediately;
+    // syncAll runs in the background and never blocks the Dashboard/Portal.
+    const readyTimeoutId = setTimeout(() => {
       setIsReady(true);
-    }, 5000);
+    }, 2000); // strict 2s timeout — never blocks on sync
 
-    // Set timeout to show retry after 3s
-    retryTimeoutId = setTimeout(() => {
-      setShowRetry(true);
-    }, 3000);
+    // Run syncAll in the background AFTER the UI is already visible
+    // We use void syncAll() so a slow sync never blocks isReady / rendering
+    void syncAll();
 
-    initApp();
-    return () => {
-      clearTimeout(timeoutId);
-      clearTimeout(retryTimeoutId);
-    };
+    return () => clearTimeout(readyTimeoutId);
   }, []);
 
   // Never render the internal Command Hub / Dashboard while auth/membership is
-  // loading, and never for CLIENT or GUARD roles. Show a neutral loading
-  // spinner until membership resolves, then route directly to the correct
-  // role portal (ClientPortal / GuardPortal).
-  if (!isReady || (!auth && !showRetry)) {
+  // loading. Show a neutral loading spinner until membership resolves, then
+  // route directly to the correct role portal (ClientPortal / GuardPortal).
+  if (!isReady || !auth) {
     return (
-      <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
+      <AppShell activeTab={activeTab} onNavigate={handleNavigate} hideNav>
         <LoadingState label="Opening your local records" />
-        {showRetry && (
-          <div className="flex gap-4 justify-center mt-4">
-            <button onClick={() => window.location.reload()} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold">Retry</button>
-            <button onClick={async () => { await signOut(); window.location.reload(); }} className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-semibold">Sign Out</button>
-          </div>
-        )}
       </AppShell>
     );
   }
 
-  if (role === 'CLIENT') {
+  if (role === "CLIENT") {
     return (
       <AppShell activeTab="incidents" onNavigate={() => {}} hideNav>
         <ClientPortal clientId={auth?.membership?.clientId || "c-ntinda"} />
@@ -94,7 +75,7 @@ export default function App() {
     );
   }
 
-  if (role === 'GUARD') {
+  if (role === "GUARD") {
     return (
       <AppShell activeTab="checkin" onNavigate={() => {}} hideNav>
         <div className="max-w-2xl mx-auto p-4">
@@ -104,12 +85,22 @@ export default function App() {
     );
   }
 
+  // Main role-agnostic dashboard / command hub page — render with ErrorBoundary
   return (
-    <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
-      <div className="space-y-4">
-        {brand.name} {brand.version}
-      </div>
-      <CommandCenterDrawer open={showCommandDrawer} onClose={() => setShowCommandDrawer(false)} onNavigate={handleNavigate} />
-    </AppShell>
+    <ErrorBoundary onReload={() => window.location.reload()}>
+      <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
+        <div className="space-y-4">
+          <Dashboard onNavigate={handleNavigate} />
+          {activeTab !== "dashboard" && (
+            <div className="text-center py-12 text-slate-500">Page not found — showing dashboard</div>
+          )}
+          <CommandCenterDrawer
+            open={showCommandDrawer}
+            onClose={() => setShowCommandDrawer(false)}
+            onNavigate={handleNavigate}
+          />
+        </div>
+      </AppShell>
+    </ErrorBoundary>
   );
 }
