@@ -234,6 +234,17 @@ export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean
   }
 }
 
+export function subscribeToAuth(callback: (auth: AuthContext | null) => void) {
+  if (supabase) {
+    const { data } = supabase.auth.onAuthStateChange((_event, _session) => {
+      current = null; // force re-fetch
+      callback(getAuthContext());
+    });
+    return () => data.subscription.unsubscribe();
+  }
+  return () => {};
+}
+
 export function regionName(id: string | null): string {
   if (!id) return "All Regions";
   const ctx = getAuthContext();
@@ -245,3 +256,5 @@ export function zoneName(id: string | null): string {
   const ctx = getAuthContext();
   return ctx?.zones.find((z) => z.id === id)?.name ?? id;
 }
+
+

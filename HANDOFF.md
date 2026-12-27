@@ -1,5 +1,28 @@
 ﻿# HANDOFF.md
 
+## V4.1.1 — TypeScript Fixes & Auth Subscription Alignment
+
+**Version bumped to 4.1.1** across:
+- `package.json`
+- `src/brand.ts`
+- `android/app/build.gradle` (versionCode 411, versionName "4.1.1")
+
+### Changes implemented:
+1. **TypeScript & App Compilation Fixes (`src/App.tsx`, `src/lib/auth.ts`)**:
+   - Added `subscribeToAuth` exported function in `src/lib/auth.ts` using Supabase's `onAuthStateChange`.
+   - Re-exported `regionName` and `zoneName` in `src/lib/auth.ts` to satisfy dependents like `RoleAuthModal.tsx`.
+   - Properly defined `isReady` and `showRetry` state variables in `src/App.tsx`.
+   - Corrected imports: removed unused `ScreenHeader`, imported `CommandCenterDrawer`.
+   - Cleaned up unused `seedDemoData` leftover call.
+
+2. **Verification**:
+   - `npx tsc --noEmit` — passed with zero errors.
+   - `npx vitest run` — passed (151 tests across 17 files).
+   - `npm run build` — passed (zero errors, dist bundle successfully generated).
+   - `npx cap sync` — passed (assets synced to Android).
+
+V4.1.1 complete.
+
 ## V4.1.0 — Multi-Device Hardening: Full Multi-Device Cloud Sync (Pass 2)
 
 **Version bumped to 4.1.0** across:

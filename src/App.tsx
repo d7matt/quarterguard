@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/AppShell";
 import { LoadingState } from "./components/LoadingState";
-import { ScreenHeader } from "./components/ScreenHeader";
 import { brand, type TabId } from "./brand";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
 import { syncAll } from "./storage/cloudSync";
+import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 
 export default function App() {
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
+  const [isReady, setIsReady] = useState(false);
+  const [showRetry, setShowRetry] = useState(false);
   const role = auth?.membership?.role;
 
   const [activeTab, setActiveTab] = useState<TabId>(role === 'CLIENT' ? 'incidents' : "dashboard");
   const [showCommandDrawer, setShowCommandDrawer] = useState(false);
+
+  useEffect(() => {
+    return subscribeToAuth(setAuth);
+  }, []);
 
   const handleNavigate = useCallback((tab: TabId) => {
     if (tab === "command") {
@@ -40,15 +46,9 @@ export default function App() {
     let retryTimeoutId: ReturnType<typeof setTimeout>;
 
     async function initApp() {
-      try {
-        await seedDemoData();
-      } catch (err) {
-        console.error("Failed to seed demo data:", err);
-      } finally {
         setIsReady(true);
         clearTimeout(timeoutId);
         clearTimeout(retryTimeoutId);
-      }
     }
 
     // Set timeout to force isReady = true after 5s
