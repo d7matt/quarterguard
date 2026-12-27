@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import type { Site } from "../../types/domain";
 import { renderQrDataUrl, generateGateCode, makePayload } from "../../lib/qr";
 import { updateSite } from "../../storage/repositories/sites";
@@ -30,37 +30,62 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
     }
   };
 
+  /** Render the QR data URL onto a canvas and return a crisp PNG data URL. */
+  const renderQrToPng = useCallback(async (): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || 512;
+        canvas.height = img.naturalHeight || 512;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("canvas context unavailable"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.onerror = reject;
+      img.src = qrUrl;
+    });
+  }, [qrUrl]);
+
+  const shareNativePng = useCallback(
+    async (pngDataUrl: string) => {
+      const fileName = `Zamu-${currentSite.gateCode}.png`;
+      const base64Data = pngDataUrl.split(",")[1];
+      await Filesystem.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: Directory.Cache,
+      });
+      const uri = await Filesystem.getUri({
+        path: fileName,
+        directory: Directory.Cache,
+      });
+      await Share.share({
+        title: `Gate QR - ${currentSite.name}`,
+        text: `Gate QR code for ${currentSite.name}`,
+        url: uri.uri,
+        dialogTitle: "Share Gate QR",
+      });
+    },
+    [currentSite],
+  );
+
   const handleShare = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
-        const fileName = `AskariPulse-${currentSite.gateCode}.png`;
-        // Convert data URL to base64
-        const base64Data = qrUrl.split(',')[1];
-        
-        await Filesystem.writeFile({
-          path: fileName,
-          data: base64Data,
-          directory: Directory.Cache,
-        });
-
-        const uri = await Filesystem.getUri({
-          path: fileName,
-          directory: Directory.Cache,
-        });
-
-        await Share.share({
-          title: `Gate QR - ${currentSite.name}`,
-          text: `Gate QR code for ${currentSite.name}`,
-          url: uri.uri,
-          dialogTitle: "Share Gate QR",
-        });
+        const png = await renderQrToPng();
+        await shareNativePng(png);
         return;
       } catch (err) {
         console.warn("Capacitor share failed, falling back to print:", err);
       }
     }
 
-    // Web fallback
+    // Web fallback: open a print-only sheet
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
     printWindow.document.write(`
@@ -85,7 +110,7 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
             <img class="qr" src="${qrUrl}" alt="Gate QR" />
             <div class="code">${currentSite.gateCode}</div>
             <div class="instructions">
-              <strong>AskariPulse Security Patrol</strong><br/>
+              <strong>Zamu · by QuarterGuard</strong><br/>
               Scan this QR code using the mobile app at each check-in interval.<br/>
               If camera scanning fails, enter code <code>${currentSite.gateCode}</code> manually.
             </div>
@@ -99,17 +124,61 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
     printWindow.document.close();
   };
 
+  const handleSave = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const png = await renderQrToPng();
+        const fileName = `Zamu-${currentSite.gateCode}.png`;
+        const base64Data = png.split(",")[1];
+        await Filesystem.writeFile({
+          path: fileName,
+          data: base64Data,
+          directory: Directory.Cache,
+        });
+        alert("QR saved to device cache.");
+        return;
+      } catch (err) {
+        console.warn("Save failed:", err);
+        alert("Could not save QR to device.");
+      }
+    }
+
+    // Web fallback: download PNG
+    const a = document.createElement("a");
+    a.href = qrUrl;
+    a.download = `Zamu-${currentSite.gateCode}.png`;
+    a.click();
+  };
+
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      {/* Always-visible top bar (Share / Save hidden only when printing) */}
       <div className="flex items-center justify-between">
-        <button onClick={onBack} className="text-sm font-medium text-slate-600 hover:text-navy-950">← Back to Sites</button>
-        <button
-          onClick={handleRegenerate}
-          className="rounded-lg bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-200"
-        >
-          Regenerate QR
+        <button onClick={onBack} className="text-sm font-medium text-slate-600 hover:text-navy-950">
+          ← Back to Sites & Gate QRs
         </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleShare}
+            className="print:hidden rounded-lg bg-navy-950 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-navy-900"
+          >
+            Share QR
+          </button>
+          <button
+            onClick={handleSave}
+            className="print:hidden rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            Save PNG
+          </button>
+        </div>
       </div>
+
+      <button
+        onClick={handleRegenerate}
+        className="w-full rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200"
+      >
+        Regenerate QR
+      </button>
 
       <div className="text-center">
         <h2 className="text-xl font-bold text-navy-950">{currentSite.name}</h2>
@@ -126,19 +195,6 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
       <div className="text-center">
         <p className="text-xs text-slate-500 uppercase tracking-wider font-semibold">Gate Code</p>
         <p className="font-mono text-2xl font-bold text-navy-950 tracking-widest mt-1">{currentSite.gateCode}</p>
-      </div>
-
-      <div className="flex gap-2 pt-2">
-        <button onClick={handleShare} className="flex-1 rounded-lg bg-navy-950 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-900">
-          Print / Share QR Sheet
-        </button>
-        <a
-          href={qrUrl}
-          download={`AskariPulse-${currentSite.gateCode}.png`}
-          className="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-center text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
-        >
-          Download PNG
-        </a>
       </div>
     </div>
   );

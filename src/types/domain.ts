@@ -72,6 +72,13 @@ export interface InspectionData {
   photoEvidenceDataUrl?: string;
 }
 
+export interface Checkpoint {
+  id: string;
+  code: string;
+  label: string;
+  sequenceOrder: number;
+}
+
 export interface Site {
   id: string;
   name: string;
@@ -102,6 +109,12 @@ export interface Site {
   dayShiftStart?: string;
   nightShiftStart?: string;
   postOrders?: string;
+  /** Optional ordered checkpoints for multi-checkpoint patrol routes (V4 Wave 1). */
+  checkpoints?: Checkpoint[];
+  /** When true, checkpoints must be scanned in sequenceOrder (V4 Wave 1). Defaults to false. */
+  enforceOrder?: boolean;
+  /** Auto-incremented post-orders version (V4 Wave 1). */
+  postOrdersVersion?: number;
 }
 
 export interface Guard {
@@ -125,6 +138,9 @@ export interface Guard {
   vettingExpiryDate?: string;
   nssfNumber?: string;
   issuedKit?: string[];
+  /** Offboarding / gear clearance (V4 Wave 1). */
+  offboardedAt?: string;
+  clearanceNotes?: string;
 }
 
 export interface ClientContract {
@@ -251,6 +267,35 @@ export interface CheckInLog {
   lastSyncError?: string | null;
 }
 
+export interface VisitorLog {
+  id: string;
+  siteId: string;
+  visitorName: string;
+  idNumberOrPlate: string;
+  visitType: "VISITOR" | "DELIVERY" | "CONTRACTOR";
+  hostUnitOrDept: string;
+  hostPhoneMasked: string; // Masked resident phone (first 3 + **** + last 3), never raw
+  timeInUtc: string;
+  timeOutUtc?: string;
+  approvedByHost: boolean;
+  overstayFlagged?: boolean;
+}
+
+/** Masks a resident phone for routine guard views: first 3 digits + **** + last 3 digits. */
+export function maskHostPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length <= 6) return digits;
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+}
+
+/** Returns true when a visitor has been on site longer than 4 hours (overstay threshold). */
+export function isVisitorOverstayed(visitor: VisitorLog, now: Date = new Date()): boolean {
+  if (visitor.timeOutUtc) return false; // already signed out
+  const timeIn = new Date(visitor.timeInUtc).getTime();
+  if (Number.isNaN(timeIn)) return false;
+  return (now.getTime() - timeIn) / (1000 * 60 * 60) > 4;
+}
+
 export interface AppMetaRecord {
   key: string;
   value: string;
@@ -282,6 +327,9 @@ export interface SiteInput {
   dayShiftStart?: string;
   nightShiftStart?: string;
   postOrders?: string;
+  checkpoints?: Checkpoint[];
+  enforceOrder?: boolean;
+  postOrdersVersion?: number;
 }
 
 export interface GuardInput {
@@ -340,7 +388,15 @@ export interface RosterAssignment {
   updatedAt?: string;
 }
 
-export type IncidentCategory = 'INTRUSION' | 'THEFT_ATTEMPT' | 'PROPERTY_DAMAGE' | 'GUARD_MISCONDUCT' | 'MEDICAL_EMERGENCY' | 'OTHER';
+export type IncidentCategory =
+  | 'INTRUSION'
+  | 'THEFT_ATTEMPT'
+  | 'PROPERTY_DAMAGE'
+  | 'GUARD_MISCONDUCT'
+  | 'MEDICAL_EMERGENCY'
+  | 'OTHER'
+  | 'SUSPICIOUS_ACTIVITY'
+  | 'BRIBE_OR_GIFT_REFUSAL';
 
 export interface StructuredIncident {
   incidentId: string;
@@ -358,6 +414,8 @@ export interface StructuredIncident {
   patrolEventId?: string;
   schemaVersion: number;
   createdAt: string;
+  /** Optional 30-second internal voice note (data URL). Strictly internal — excluded from ClientReportDTO. */
+  audioNoteDataUrl?: string;
 }
 
 export interface RosterInput {
@@ -382,6 +440,7 @@ export interface IncidentInput {
   photoDataUrl?: string;
   clientSafeSummary?: string;
   patrolEventId?: string;
+  audioNoteDataUrl?: string;
 }
 
 export type ArmouryLogStatus = 'ISSUED' | 'RETURNED' | 'OVERDUE' | 'DISCREPANCY';
@@ -397,4 +456,47 @@ export interface ArmouryLog {
   returnedAtUtc?: string;
   status: ArmouryLogStatus;
   notes?: string;
+  /** Photo of asset condition at issue/return time. */
+  conditionPhotoDataUrl?: string;
+  /** When true, the serial is locked — cannot be re-issued until cleared by a Director. */
+  assetLocked?: boolean;
+  /** Police/OB case reference when an asset is reported lost/stolen. */
+  policeCaseRef?: string;
+}
+
+export interface PayStatement {
+  id: string;
+  guardId: string;
+  monthLabel: string; // e.g. "January 2027"
+  basePayUgx: number;
+  overtimeUgx: number;
+  allowancesUgx: number;
+  advancesUgx: number;
+  kitDeductionsUgx: number;
+  netPayUgx: number;
+  notes?: string;
+  acknowledgedAtUtc?: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  guardId: string;
+  leaveType: 'SICK_MEDICAL' | 'ANNUAL' | 'COMPASSIONATE';
+  startDate: string;
+  endDate: string;
+  medicalPassPhotoDataUrl?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+}
+
+export interface ClientTicket {
+  id: string;
+  companyId: string;
+  clientId: string;
+  siteName: string;
+  ticketType: 'ROUTINE_FEEDBACK' | 'GUARD_REMOVAL_REQUEST';
+  description: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  createdAtUtc: string;
+  resolvedAtUtc?: string;
 }

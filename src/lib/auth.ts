@@ -32,6 +32,7 @@ const LOCAL_ZONE_KEY = "zamu_zone_key";
 const LOCAL_CLOUD_AUTH_KEY = "zamu_cloud_auth";
 const LOCAL_CLOUD_AUTH_ROLE = "zamu_cloud_auth_role";
 const LOCAL_CLOUD_AUTH_COMPANY = "zamu_cloud_auth_company";
+const LOCAL_CLOUD_AUTH_CLIENT = "zamu_cloud_auth_client";
 const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
 const LOCAL_CLOUD_AUTH_ZONE = "zamu_cloud_auth_zone";
 const LOCAL_CLOUD_AUTH_EMAIL = "zamu_cloud_auth_email";
@@ -56,7 +57,7 @@ export function getAuthContext(): AuthContext | null {
         })(),
         regionId: localStorage.getItem(LOCAL_CLOUD_AUTH_REGION) || null,
         zoneId: localStorage.getItem(LOCAL_CLOUD_AUTH_ZONE) || null,
-        clientId: null,
+        clientId: localStorage.getItem(LOCAL_CLOUD_AUTH_CLIENT) || null,
       },
       regions: [
         { id: "reg-kampala", name: "Kampala Central" },
@@ -98,12 +99,16 @@ export function getAuthContext(): AuthContext | null {
   return null;
 }
 
-export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null, companyId?: string | null) {
+export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null, companyId?: string | null, clientId?: string | null) {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(LOCAL_CLOUD_AUTH_KEY, "1");
   localStorage.setItem(LOCAL_CLOUD_AUTH_ROLE, role);
   if (companyId) localStorage.setItem(LOCAL_CLOUD_AUTH_COMPANY, companyId);
   else localStorage.removeItem(LOCAL_CLOUD_AUTH_COMPANY);
+  if (clientId !== undefined) {
+    if (clientId) localStorage.setItem(LOCAL_CLOUD_AUTH_CLIENT, clientId);
+    else localStorage.removeItem(LOCAL_CLOUD_AUTH_CLIENT);
+  }
   if (regionId) localStorage.setItem(LOCAL_CLOUD_AUTH_REGION, regionId);
   else localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   if (zoneId) localStorage.setItem(LOCAL_CLOUD_AUTH_ZONE, zoneId);
@@ -116,6 +121,8 @@ export function clearCloudAuthContext() {
   localStorage.removeItem(LOCAL_CLOUD_AUTH_KEY);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_ROLE);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_EMAIL);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_COMPANY);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_CLIENT);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
   current = null;
@@ -198,6 +205,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     membership.regionId ?? null,
     membership.zoneId ?? null,
     membership.companyId,
+    membership.clientId ?? null,
   );
   if (typeof localStorage !== "undefined") localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);
   return current;

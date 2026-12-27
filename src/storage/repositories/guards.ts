@@ -76,3 +76,24 @@ export async function removeGuard(id: string): Promise<void> {
   const db = await getDatabase();
   await db.guards.delete(id);
 }
+
+/**
+ * Offboards a guard and records gear clearance (V4 Wave 1).
+ * Sets active = false, records offboardedAt + clearance notes, and immediately
+ * clears pinHash so separated staff can no longer sign in.
+ */
+export async function offboardGuard(id: string, clearanceNotes: string): Promise<Guard | undefined> {
+  const db = await getDatabase();
+  const existing = await db.guards.get(id);
+  if (!existing) return undefined;
+  const updated: Guard = {
+    ...existing,
+    active: false,
+    offboardedAt: new Date().toISOString(),
+    clearanceNotes,
+    pinHash: "",
+    updatedAt: new Date().toISOString(),
+  };
+  await db.guards.put(updated);
+  return updated;
+}

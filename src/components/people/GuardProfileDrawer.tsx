@@ -1,5 +1,9 @@
-import { useState } from "react";
-import type { Guard } from "../../types/domain";
+import { useState, useEffect } from "react";
+import type { Guard, PayStatement, LeaveRequest } from "../../types/domain";
+import { offboardGuard } from "../../storage/repositories/guards";
+import { logAuditEvent } from "../../lib/audit";
+import { listPayStatements, savePayStatement } from "../../storage/repositories/payStatements";
+import { listLeaveRequests, updateLeaveRequest } from "../../storage/repositories/leave";
 
 interface Props {
   guard: Guard | null;
@@ -7,7 +11,7 @@ interface Props {
   onClose: () => void;
 }
 
-const TABS = ["Today", "Profile & Readiness", "Deployment History", "Directives & Conduct"] as const;
+const TABS = ["Today", "Profile & Readiness", "Deployment History", "Pay & Deductions", "Leave & Medical", "Directives & Conduct", "Offboard & Gear Clearance"] as const;
 type Tab = (typeof TABS)[number];
 
 function mask(value?: string) {
@@ -20,6 +24,27 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
   const [tab, setTab] = useState<Tab>("Today");
   const [directive, setDirective] = useState("");
   const [priority, setPriority] = useState<"NORMAL" | "URGENT">("NORMAL");
+  // Offboard & Gear Clearance state (V4 Wave 1)
+  const [offboardKit, setOffboardKit] = useState<Record<string, boolean>>({});
+  const [clearanceNotes, setClearanceNotes] = useState("");
+  const [offboarding, setOffboarding] = useState(false);
+  const [offboardSuccess, setOffboardSuccess] = useState(false);
+
+  // Pay Statements state
+  const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
+  const [editingStatement, setEditingStatement] = useState<Partial<PayStatement> | null>(null);
+
+  // Leave state
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+
+  useEffect(() => {
+    if (guard && tab === "Pay & Deductions") {
+      listPayStatements(guard.id).then(setPayStatements);
+    }
+    if (guard && tab === "Leave & Medical") {
+      listLeaveRequests().then(requests => setLeaveRequests(requests.filter(r => r.guardId === guard.id)));
+    }
+  }, [guard, tab]);
 
   if (!open || !guard) return null;
 
@@ -126,6 +151,204 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
           </div>
         )}
 
+        {tab === "Pay & Deductions" && (
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h4 className="text-sm font-bold text-navy-950 uppercase">Monthly Statements</h4>
+              <button
+                onClick={() => setEditingStatement({
+                  id: `pay-${Date.now()}`,
+                  guardId: guard.id,
+                  monthLabel: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+                  basePayUgx: 0,
+                  overtimeUgx: 0,
+                  allowancesUgx: 0,
+                  advancesUgx: 0,
+                  kitDeductionsUgx: 0,
+                  netPayUgx: 0,
+                })}
+                className="bg-emerald-600 text-white text-[10px] font-bold px-2 py-1 rounded shadow-sm"
+              >
+                + New Statement
+              </button>
+            </div>
+
+            {editingStatement && (
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Month</label>
+                    <input
+                      type="text"
+                      value={editingStatement.monthLabel}
+                      onChange={(e) => setEditingStatement({ ...editingStatement, monthLabel: e.target.value })}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Base Pay (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.basePayUgx}
+                      onChange={(e) => {
+                        const base = parseInt(e.target.value) || 0;
+                        const net = base + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - (editingStatement.advancesUgx || 0) - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, basePayUgx: base, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Overtime (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.overtimeUgx}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value) || 0;
+                        const net = (editingStatement.basePayUgx || 0) + val + (editingStatement.allowancesUgx || 0) - (editingStatement.advancesUgx || 0) - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, overtimeUgx: val, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Allowances (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.allowancesUgx}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value) || 0;
+                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + val - (editingStatement.advancesUgx || 0) - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, allowancesUgx: val, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase text-rose-500">Advances (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.advancesUgx}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value) || 0;
+                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - val - (editingStatement.kitDeductionsUgx || 0);
+                        setEditingStatement({ ...editingStatement, advancesUgx: val, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase text-rose-500">Kit Deductions (UGX)</label>
+                    <input
+                      type="number"
+                      value={editingStatement.kitDeductionsUgx}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value) || 0;
+                        const net = (editingStatement.basePayUgx || 0) + (editingStatement.overtimeUgx || 0) + (editingStatement.allowancesUgx || 0) - (editingStatement.advancesUgx || 0) - val;
+                        setEditingStatement({ ...editingStatement, kitDeductionsUgx: val, netPayUgx: net });
+                      }}
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="pt-2 border-t flex justify-between items-center">
+                   <div className="text-sm font-bold">
+                     Net Pay: <span className="text-emerald-700">{editingStatement.netPayUgx?.toLocaleString()} UGX</span>
+                   </div>
+                   <div className="flex gap-2">
+                     <button
+                       onClick={() => setEditingStatement(null)}
+                       className="text-[10px] text-slate-500 font-bold px-2 py-1"
+                     >
+                       Cancel
+                     </button>
+                     <button
+                       onClick={async () => {
+                         await savePayStatement(editingStatement as PayStatement);
+                         setEditingStatement(null);
+                         listPayStatements(guard.id).then(setPayStatements);
+                       }}
+                       className="bg-navy-900 text-white text-[10px] font-bold px-3 py-1 rounded shadow-sm"
+                     >
+                       Save Statement
+                     </button>
+                   </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {payStatements.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">No pay statements recorded.</p>
+              ) : (
+                payStatements.map((s) => (
+                  <div key={s.id} className="p-3 bg-white border border-slate-100 rounded-xl flex justify-between items-center text-xs shadow-sm">
+                    <div>
+                      <p className="font-bold text-navy-900">{s.monthLabel}</p>
+                      <p className="text-[10px] text-slate-500">Net: {s.netPayUgx.toLocaleString()} UGX</p>
+                    </div>
+                    <div className="text-right">
+                      {s.acknowledgedAtUtc ? (
+                        <span className="text-emerald-600 font-bold text-[10px]">✓ Acknowledged</span>
+                      ) : (
+                        <span className="text-amber-600 font-bold text-[10px]">Pending Acknowledgment</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "Leave & Medical" && (
+          <div className="space-y-4">
+            <h4 className="text-sm font-bold text-navy-950 uppercase">Leave & Medical History</h4>
+            {leaveRequests.length === 0 ? (
+              <p className="text-xs text-slate-500 italic">No leave requests recorded.</p>
+            ) : (
+              <div className="space-y-2">
+                {leaveRequests.map((r) => (
+                  <div key={r.id} className="p-3 bg-white border border-slate-100 rounded-xl flex justify-between items-center text-xs shadow-sm">
+                    <div>
+                      <p className="font-bold text-navy-900">{r.leaveType}</p>
+                      <p className="text-[10px] text-slate-500">{r.startDate} to {r.endDate}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      {r.status === 'PENDING' ? (
+                        <>
+                          <button
+                            onClick={async () => {
+                              await updateLeaveRequest(r.id, { status: 'APPROVED' });
+                              listLeaveRequests().then(requests => setLeaveRequests(requests.filter(req => req.guardId === guard.id)));
+                            }}
+                            className="bg-emerald-600 text-white font-bold px-2 py-1 rounded"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await updateLeaveRequest(r.id, { status: 'REJECTED' });
+                              listLeaveRequests().then(requests => setLeaveRequests(requests.filter(req => req.guardId === guard.id)));
+                            }}
+                            className="bg-rose-600 text-white font-bold px-2 py-1 rounded"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <span className={`font-bold ${r.status === 'APPROVED' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {r.status}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {tab === "Directives & Conduct" && (
           <div className="space-y-3 text-sm">
             <p className="text-slate-500">No directives yet.</p>
@@ -154,6 +377,86 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === "Offboard & Gear Clearance" && (
+          <div className="space-y-3 text-sm">
+            <h4 className="font-bold text-navy-950">Offboard Guard & Gear Clearance</h4>
+            {offboardSuccess ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-800 text-sm font-semibold">
+                ✓ Offboarded. Gear cleared and PIN revoked — this guard can no longer sign in.
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500">
+                  Check off each issued item as it is returned, record final clearance
+                  notes, then confirm offboarding. This immediately sets the guard inactive
+                  and clears their PIN hash.
+                </p>
+                <div className="space-y-2">
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Issued Gear</label>
+                  <div className="space-y-1">
+                    {(guard.issuedKit || []).length === 0 ? (
+                      <p className="text-xs text-slate-400">No kit issued.</p>
+                    ) : (
+                      (guard.issuedKit || []).map((item) => (
+                        <label
+                          key={item}
+                          className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 cursor-pointer min-h-[44px]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={!!offboardKit[item]}
+                            onChange={(e) => setOffboardKit({ ...offboardKit, [item]: e.target.checked })}
+                            className="rounded text-emerald-600 focus:ring-emerald-500 h-5 w-5"
+                          />
+                          <span className={`text-sm ${offboardKit[item] ? "text-emerald-600 line-through" : "text-slate-700"}`}>
+                            {item}
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Clearance Notes</label>
+                  <textarea
+                    value={clearanceNotes}
+                    onChange={(e) => setClearanceNotes(e.target.value)}
+                    placeholder="Final clearance notes (e.g. all kit returned, final shift completed)…"
+                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                    rows={3}
+                  />
+                </div>
+                <div className="pt-2">
+                  <button
+                    onClick={async () => {
+                      setOffboarding(true);
+                      try {
+                        await offboardGuard(guard.id, clearanceNotes.trim());
+                        logAuditEvent("GUARD_OFFBOARD", {
+                          actor: guard.id,
+                          reason: clearanceNotes.trim(),
+                          meta: { guardName: guard.name, badgeForceId: guard.badgeForceId, kit: guard.issuedKit },
+                        });
+                        setOffboarding(false);
+                        setOffboardSuccess(true);
+                      } catch {
+                        setOffboarding(false);
+                      }
+                    }}
+                    disabled={offboarding}
+                    className="w-full rounded-lg bg-rose-600 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50 hover:bg-rose-700 transition shadow-sm"
+                  >
+                    {offboarding ? "Offboarding…" : "Confirm Offboard & Revoke PIN"}
+                  </button>
+                  <p className="text-[10px] text-rose-600 mt-1">
+                    ⚠️ This sets the guard inactive and immediately clears their PIN hash so they can no longer sign in.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

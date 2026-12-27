@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification } from "../../types/domain";
+import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
 import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
+import { listClientTickets, saveClientTicket } from "../../storage/repositories/tickets";
 import { ScreenHeader } from "../ScreenHeader";
 
 export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
@@ -11,18 +12,24 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
   const [notifications, setNotifications] = useState<ClientNotification[]>([]);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox">("activity");
+  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets">("activity");
+  const [tickets, setTickets] = useState<ClientTicket[]>([]);
+  const [ticketType, setTicketType] = useState<"ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST">("ROUTINE_FEEDBACK");
+  const [ticketSiteName, setTicketSiteName] = useState("");
+  const [ticketDescription, setTicketDescription] = useState("");
+  const [ticketSubmitted, setTicketSubmitted] = useState(false);
 
   useEffect(() => {
     async function loadClientData() {
       try {
         setLoading(true);
-        const [evs, cons, invs, notifs, sites] = await Promise.all([
+        const [evs, cons, invs, notifs, sites, allTickets] = await Promise.all([
           listPublishedEvents(clientId),
           listClientContracts(),
           listClientInvoices(),
           listNotifications(clientId),
           listSites(),
+          listClientTickets(),
         ]);
 
         const siteMap: Record<string, string> = {};
@@ -35,6 +42,10 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
         setContracts(cons.filter((c) => c.clientId === clientId));
         setInvoices(invs.filter((i) => i.clientId === clientId));
         setNotifications(notifs);
+        setTickets(allTickets.filter((t) => t.clientId === clientId));
+        if (sites.length > 0) {
+          setTicketSiteName(sites[0].name);
+        }
       } catch (err) {
         console.error("Failed to load client portal data:", err);
       } finally {
@@ -117,6 +128,14 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
           {notifications.some((n) => n.status === "UNREAD") && (
             <span className="ml-2 inline-block w-2 h-2 rounded-full bg-rose-500"></span>
           )}
+        </button>
+        <button
+          onClick={() => setActiveTab("tickets")}
+          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition relative ${
+            activeTab === "tickets" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          🎫 Complaints & Tickets
         </button>
       </div>
 
@@ -255,6 +274,136 @@ export function ClientPortal({ clientId = "c-ntinda" }: { clientId?: string }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === "tickets" && (
+        <div className="space-y-6">
+          {!ticketSubmitted && (
+            <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+              <h3 className="text-base font-bold text-navy-950">Submit a Site Complaint or Request</h3>
+              <p className="text-xs text-slate-500">Report routine feedback or request an urgent guard removal/replacement.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
+                  <input
+                    type="text"
+                    value={ticketSiteName}
+                    onChange={(e) => setTicketSiteName(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Type</label>
+                  <select
+                    value={ticketType}
+                    onChange={(e) => setTicketType(e.target.value as "ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST")}
+                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                  >
+                    <option value="ROUTINE_FEEDBACK">Routine Site Feedback</option>
+                    <option value="GUARD_REMOVAL_REQUEST">Guard Removal Request</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Description</label>
+                  <textarea
+                    value={ticketDescription}
+                    onChange={(e) => setTicketDescription(e.target.value)}
+                    placeholder="Describe your concern or reason for requesting guard removal…"
+                    className="w-full border border-slate-200 rounded-lg p-2 text-sm"
+                    rows={4}
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    const ticket: ClientTicket = {
+                      id: `ticket-${Date.now()}`,
+                      companyId: "company-1",
+                      clientId,
+                      siteName: ticketSiteName.trim(),
+                      ticketType,
+                      description: ticketDescription.trim(),
+                      status: ticketType === "GUARD_REMOVAL_REQUEST" ? "OPEN" : "OPEN",
+                      createdAtUtc: new Date().toISOString(),
+                    };
+                    await saveClientTicket(ticket);
+                    setTickets([ticket, ...tickets]);
+                    setTicketSiteName("");
+                    setTicketDescription("");
+                    setTicketSubmitted(true);
+                  }}
+                  className="flex-1 py-2.5 bg-navy-900 text-white rounded-xl font-bold text-xs shadow-sm hover:bg-navy-800 transition"
+                >
+                  Submit Ticket
+                </button>
+                <button
+                  onClick={() => {
+                    setTicketSiteName("");
+                    setTicketDescription("");
+                    setTicketSubmitted(false);
+                  }}
+                  className="px-4 py-2.5 text-slate-600 rounded-xl font-semibold border border-slate-200 text-xs hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Your Tickets</h3>
+            {tickets.length === 0 ? (
+              <p className="text-sm text-slate-500 italic">No tickets submitted yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {tickets.map((t) => (
+                  <div key={t.id} className="p-4 rounded-2xl border border-slate-100 space-y-2">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h4 className="font-bold text-sm text-navy-950">{t.siteName}</h4>
+                        <span
+                          className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                            t.ticketType === "GUARD_REMOVAL_REQUEST"
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {t.ticketType.replace("_", " ").toLowerCase()}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                          t.status === "RESOLVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : t.status === "IN_PROGRESS"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700">{t.description}</p>
+                    <div className="flex justify-between items-center pt-2">
+                      <span className="text-xs text-slate-400">{new Date(t.createdAtUtc).toLocaleString()}</span>
+                      {t.resolvedAtUtc && (
+                        <span className="text-xs text-emerald-600 font-semibold">
+                          Resolved at {new Date(t.resolvedAtUtc).toLocaleTimeString()}
+                        </span>
+                      )}
+                    </div>
+                    {t.ticketType === "GUARD_REMOVAL_REQUEST" && t.status === "OPEN" && (
+                      <p className="text-xs text-rose-600 font-bold mt-2">
+                        ⚠️ Urgent Guard Removal Request routed to Director / Regional Manager queue.
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

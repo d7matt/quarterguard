@@ -57,6 +57,8 @@ export interface GuardLookupInputProps {
   siteId?: string | null;
   /** If true, require a valid 4-digit PIN verified against pinSalt/pinHash before confirming. */
   requirePin?: boolean;
+  /** When true (PIN already verified by parent), collapse the PIN form into a green "PIN Verified" badge. */
+  verified?: boolean;
   /** Fired when a guard is selected (and PIN verified when requirePin is true). */
   onAuthenticate?: (guardId: string, guard: Guard) => void;
   /** Currently selected guard id (controlled). */
@@ -74,6 +76,7 @@ export interface GuardLookupInputProps {
 export function GuardLookupInput({
   siteId,
   requirePin = false,
+  verified = false,
   value: valueProp,
   onAuthenticate,
   onChange,
@@ -117,6 +120,18 @@ export function GuardLookupInput({
       setPinLockoutUntil(selectedId, null);
     }
   }, [selectedId]);
+
+  // Auto-clear lockout UI state when the lockout expires.
+  useEffect(() => {
+    if (!pinLockedUntil) return;
+    const remaining = pinLockedUntil - Date.now();
+    if (remaining <= 0) {
+      setPinLockedUntil(null);
+      return;
+    }
+    const timer = setTimeout(() => setPinLockedUntil(null), remaining);
+    return () => clearTimeout(timer);
+  }, [pinLockedUntil]);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -321,28 +336,35 @@ export function GuardLookupInput({
           </div>
           {pinLockedUntil && pinLockedUntil > Date.now() ? (
             <p className="text-xs text-red-600 font-medium">
-              Locked out: too many wrong PIN attempts. Try again in {Math.ceil((pinLockedUntil - Date.now()) / 1000)}s.
+              Locked out — try again in {Math.ceil((pinLockedUntil - Date.now()) / 1000)}s
             </p>
           ) : null}
-          <form onSubmit={handleConfirmPin} className="space-y-2">
-            <input
-              type="password"
-              maxLength={4}
-              value={pin}
-              onChange={handlePinChange}
-              placeholder="••••"
-              disabled={disabled}
-              className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-center text-sm font-mono text-navy-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-            {pinError && <p className="text-xs text-red-600 font-medium">{pinError}</p>}
-            <button
-              type="submit"
-              disabled={pin.length !== 4}
-              className="w-full py-1.5 rounded-xl bg-navy-950 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-            >
-              Unlock {selectedGuard.name}
-            </button>
-          </form>
+          {/* When the parent already verified the PIN, collapse the form into a clean green badge. */}
+          {verified ? (
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <span>✓</span> PIN Verified
+            </div>
+          ) : (
+            <form onSubmit={handleConfirmPin} className="space-y-2">
+              <input
+                type="password"
+                maxLength={4}
+                value={pin}
+                onChange={handlePinChange}
+                placeholder="••••"
+                disabled={disabled}
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-center text-sm font-mono text-navy-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+              {pinError && <p className="text-xs text-red-600 font-medium">{pinError}</p>}
+              <button
+                type="submit"
+                disabled={pin.length !== 4}
+                className="w-full py-1.5 rounded-xl bg-navy-950 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              >
+                Unlock {selectedGuard.name}
+              </button>
+            </form>
+          )}
         </div>
       ) : null}
 

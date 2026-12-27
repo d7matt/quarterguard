@@ -7,6 +7,7 @@ import {
   checkParadeStatus,
   assignStandbyReplacement,
   computeVerifiedGuardDays,
+  checkDeploymentEligibility,
 } from "./roster";
 import { createSite } from "../storage/repositories/sites";
 import { createGuard } from "../storage/repositories/guards";
@@ -143,4 +144,58 @@ test("compute verified guard-days for invoice proof", async () => {
 
   const guardDays = await computeVerifiedGuardDays("2026-12-25", "2026-12-25");
   expect(guardDays[site.id]).toBe(1);
+});
+
+test("deployment eligibility: verified guard is eligible", () => {
+  const guard = {
+    id: "g1", name: "Guard One", badgeForceId: "G-001", role: "GUARD",
+    active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    schemaVersion: 1, pinSalt: "salt", pinHash: "hash",
+    policeVettingStatus: "VERIFIED", vettingExpiryDate: "2027-12-31",
+    issuedKit: [],
+  } as any;
+  const elig = checkDeploymentEligibility(guard);
+  expect(elig.eligible).toBe(true);
+  expect(elig.reason).toBe("ELIGIBLE");
+});
+
+test("deployment eligibility: pending vetting is blocked", () => {
+  const guard = {
+    id: "g2", name: "Guard Two", badgeForceId: "G-002", role: "GUARD",
+    active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    schemaVersion: 1, pinSalt: "salt", pinHash: "hash",
+    policeVettingStatus: "PENDING",
+    issuedKit: [],
+  } as any;
+  const elig = checkDeploymentEligibility(guard);
+  expect(elig.eligible).toBe(false);
+  expect(elig.reason).toBe("VETTING_PENDING");
+  expect(elig.banner).toContain("🚫");
+});
+
+test("deployment eligibility: expired vetting is blocked", () => {
+  const guard = {
+    id: "g3", name: "Guard Three", badgeForceId: "G-003", role: "GUARD",
+    active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    schemaVersion: 1, pinSalt: "salt", pinHash: "hash",
+    policeVettingStatus: "EXPIRED", vettingExpiryDate: "2026-01-01",
+    issuedKit: [],
+  } as any;
+  const elig = checkDeploymentEligibility(guard);
+  expect(elig.eligible).toBe(false);
+  expect(elig.reason).toBe("VETTING_EXPIRED");
+  expect(elig.banner).toContain("🚫");
+});
+
+test("deployment eligibility: past expiry date blocks even when status is VERIFIED", () => {
+  const guard = {
+    id: "g4", name: "Guard Four", badgeForceId: "G-004", role: "GUARD",
+    active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    schemaVersion: 1, pinSalt: "salt", pinHash: "hash",
+    policeVettingStatus: "VERIFIED", vettingExpiryDate: "2020-01-01",
+    issuedKit: [],
+  } as any;
+  const elig = checkDeploymentEligibility(guard);
+  expect(elig.eligible).toBe(false);
+  expect(elig.reason).toBe("VETTING_EXPIRED");
 });

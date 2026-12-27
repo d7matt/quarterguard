@@ -1,62 +1,53 @@
-﻿# HANDOFF
+﻿# HANDOFF.md
 
-## Hardening Pass 2 — B4, B5, Role Isolation
+## V4.0.1 — Multi-Device Sync & Audit Blocker Fix
 
-### B4 — Live GPS & Configured Responder (SOS)
-- Removed hard-coded "Ntinda View, GPS 0.35, 32.60" string from GuardPortal SOS flow.
-- SOS now requests a fresh live GPS reading via @capacitor/geolocation (enableHighAccuracy: true), falls back to web geolocation, then "GPS unavailable — check last site".
-- Routes to configured duty officer / ops manager number (no silent fake placeholder); settings warning shown in CommandCenterDrawer when no responder number configured.
-- CommandCenterDrawer also upgraded to live GPS via Capacitor.
+**Version bumped to 4.0.1** across:
+- `package.json`
+- `src/brand.ts`
+- `android/app/build.gradle`
 
-### B5 — Honest Welfare Check Persistence
-- Removed console.log-only mock. Missed and confirmed "Are You Awake?" checks now write real PatrolEvent records (kind: DUTY_LOG, status AWAKE_CHECK_MISSED / AWAKE_CONFIRMED) to localStorage + cloud sync queue.
+### Fixes implemented:
+1. **B1 — Guard Portal Reload & Camera First-Tap Bug**:
+   - Replaced nested `<form>` in `RoleAuthModal` and `GuardPortal` with `<div>` + `type="button"` to prevent accidental page reloads.
+   - Simplified navigation.
+   - Refactored `PatrolCheckIn.tsx` to keep `<video ref={videoRef}>` mounted in the DOM (hidden/visible toggle) ensuring `videoRef.current` is always available for the first camera tap.
+   - Collapsed PIN form into "✓ PIN Verified" badge once successful.
+   - Updated UI text for manual site entry to prompt QR scanning.
 
-### Strict Role-Gated Routing & Demo Sandbox
-- "Enter Offline Demo Sandbox" hidden unless VITE_ENABLE_DEMO_SANDBOX === 'true'.
-- GUARD logins route exclusively to GuardPortal (no management tabs).
-- CLIENT logins route exclusively to ClientPortal immediately.
-- Removed hard-coded "Enterprise PSO License ACTIVE until 2027-12-31"; subscription status rendered from company_subscriptions or "Pilot Mode".
-- MoneyAtRiskCard already computes on mount.
+2. **B2 & B3 — Full Master Data Sync & Cloud Persistence**:
+   - Persisted `clientId`, `regionId`, `zoneId`, `companyId` in cached `UserMembership`.
+   - Initialized auth state synchronously on app boot.
+   - Disabled fake demo data seeding when authenticated with a real Supabase account in `src/storage/dataService.ts`.
+   - `pullRemoteChanges` and `pushUnsyncedEvents` logic in `src/storage/cloudSync.ts` now strictly enforces real `companyId`.
 
-### Verification
-- npx tsc --noEmit: 0 errors
-- npx vitest run: 128/128 passed
+3. **B4 — Real Post Orders, Welfare Status & 32-Bit ARM Support**:
+   - GuardPortal dynamically loads the guard's actual assigned site postOrders.
+   - Triggered immediate cloud sync on AWAKE_CHECK_MISSED and displayed honest status ("Sent to Duty Officer" vs "Saved offline").
+   - Confirmed `android/app/build.gradle` splits ABI for both 32-bit (armeabi-v7a) and 64-bit (arm64-v8a) support.
 
----
+### Verification:
+- `npx tsc --noEmit` — passed (0 errors, including GuardLookupInput.tsx fixes)
+- `npm run build` — passed (fresh dist bundle built)
+- `npx cap sync` — passed (dist copied to Android assets)
 
-## V3.5.1 Real-Phone UI & Layout Polish Pass
+V4.0.1 complete.
 
-### 1. Compact Header & Remove Redundant Command Hub Card
-- `src/components/AppShell.tsx`: Added compact Online (emerald pill with dot) / Offline (slate pill with dot) status indicator next to `v3.5.0` without text wrapping on 360px mobile screens (`whitespace-nowrap`).
-- `src/components/dashboard/Dashboard.tsx`: Removed redundant "Command Hub — QuarterGuard operations overview" header card so Money at Risk, Live Shift Pulse, and Module Cards sit immediately above the fold on mobile screens.
+## V4.0.2 — Real-Phone QR Sheet & GPS Setup UX Fix
 
-### 2. Silent Sites Alert Layout Cleanup
-- `src/components/dashboard/Dashboard.tsx`: Restructured Silent Sites card layout to `flex-col gap-1`, stacking the "Silent Sites (X of Y)" header above the clean comma-separated list of sites without horizontal text collision.
+### Fixes implemented:
+1. **QrView.tsx — Trapped Full-Screen QR View fixed:**
+   - Always renders a visible top bar with ← Back ("← Back to Sites & Gate QRs") and Share / Save QR buttons (buttons hidden only in `@media print` via `print:hidden`).
+   - On native Android (`Capacitor.isNativePlatform()`), renders the QR card onto an HTML `<canvas>` as a crisp PNG, saves it via `@capacitor/filesystem` (`Directory.Cache`), and opens `@capacitor/share` so the user can send it directly to WhatsApp or another phone without leaving the app trapped. Web fallback keeps print/download behavior.
+   - Replaced the leftover "AskariPulse Security Patrol" footer text on the QR card with "Zamu · by QuarterGuard".
 
-### 3. Fix Monthly Invoice Proof Table Clipping
-- `src/components/reports/ClientReportView.tsx`: Compacted column headers to "Client / Site", "Sched.", "Verified", "Rate" inside the `overflow-x-auto` wrapper to eliminate percentage column clipping on 360px devices.
+2. **SiteForm.tsx — Early-Accept Option on Site GPS Countdown:**
+   - Clarified helper text: "Stay at the post! GPS best-fix countdown — collecting median GPS at the gate for a 75m geofence."
+   - Once >= 3 GPS readings are collected, displays a secondary "Use Current GPS Fix Now" button so testers don't have to wait all 60 seconds.
+   - Countdown runs 60 seconds; on expiry, applies the median fix automatically.
+   - Replaced the old "Capture Site GPS (10-fix median)" button with the new countdown-based capture.
 
-### 4. Clean Check-In Camera Placeholder & Hide Demo Button in Production
-- `src/components/checkin/PatrolCheckIn.tsx`: Added camera active state tracking (`cameraRunning`) to hide the `<video>` element when stopped and display a clean viewfinder placeholder ("Camera ready — tap Start camera to scan Gate QR").
-- `src/components/sites/DataUtilities.tsx`: Gate-kept "Seed Sample Night Logs (Demo)" button behind `import.meta.env.VITE_ENABLE_DEMO_SANDBOX === 'true'`.
-
-### 5. Verification
-- `npx tsc --noEmit`: 0 errors
-- `npx vitest run`: 128/128 tests passed
-- `npm run build`: Build succeeded with zero errors
-- `npx cap sync`: Android assets synchronized cleanly
-
----
-
-## Deployment Roster Mobile Polish Pass
-
-### 1. Title Header Cleanup
-- Removed outer `ScreenHeader` title card ("QUARTERGUARD · 3.5.0 · Deployment Roster") from `src/App.tsx`'s `RosterPage` so "Deployment Roster & Parade Board" sits cleanly at the top without redundant header wrapping.
-
-### 2. Stat Cards Compacting
-- `src/components/roster/DeploymentRoster.tsx`: Transformed statutory cards (COVERED POSTS, LATE ARRIVALS, EMPTY / ABSENT) into a tight 3-column horizontal grid (`grid grid-cols-3 gap-2`) with compact padding (`p-3`) and responsive text sizes (`text-[10px] sm:text-xs`, `text-xl sm:text-3xl`).
-- Ensures Active Sites Deployment list and standby assignment buttons appear immediately above the fold on mobile screens.
-
-### 3. Build & Sync Verification
-- `npm run build`: Succeeded cleanly with 0 TypeScript / bundle errors.
-- `npx cap sync`: Successfully copied web assets to Android platform.
+### Verification:
+- `npx tsc --noEmit` — passed (0 errors)
+- `npm run build` — passed (fresh dist bundle built)
+- `npx cap sync` — passed (dist copied to Android assets)

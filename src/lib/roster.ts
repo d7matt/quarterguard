@@ -7,7 +7,7 @@
  * - Compute per-site Verified Guard-Days for invoice proof
  */
 
-import type { RosterAssignment, ShiftType } from "../types/domain";
+import type { Guard, RosterAssignment, ShiftType } from "../types/domain";
 import { listSites } from "../storage/repositories/sites";
 import { listGuards } from "../storage/repositories/guards";
 import { listRosterAssignments, createRosterAssignment, updateRosterAssignment } from "../storage/repositories/roster";
@@ -265,5 +265,55 @@ export async function getGuardShiftStatement(guardId: string, month: string) {
     doubleShifts,
     shiftCount: guardRosters.length,
     shifts: guardRosters
+  };
+}
+
+/**
+ * Deployment eligibility rules (V4 Wave 1).
+ *
+ * A guard may be assigned to a site only when their police vetting is VERIFIED
+ * and the vetting has not expired. If vetting is EXPIRED or PENDING (or has an
+ * expiry date in the past), normal assignment is blocked.
+ */
+export type DeploymentEligibility = {
+  eligible: boolean;
+  reason: "ELIGIBLE" | "VETTING_PENDING" | "VETTING_EXPIRED";
+  banner: string;
+  guard: Guard;
+};
+
+/**
+ * Checks whether a guard is deployment-eligible based on police vetting status
+ * and vetting expiry date.
+ */
+export function checkDeploymentEligibility(guard: Guard): DeploymentEligibility {
+  const now = new Date();
+  const expiryDate = guard.vettingExpiryDate ? new Date(guard.vettingExpiryDate) : null;
+  const isExpired = guard.policeVettingStatus === 'EXPIRED' ||
+    (expiryDate != null && expiryDate.getTime() < now.getTime());
+
+  if (guard.policeVettingStatus === 'PENDING') {
+    return {
+      eligible: false,
+      reason: "VETTING_PENDING",
+      banner: "🚫 Ineligible — Vetting Pending",
+      guard,
+    };
+  }
+
+  if (isExpired) {
+    return {
+      eligible: false,
+      reason: "VETTING_EXPIRED",
+      banner: "🚫 Ineligible — Vetting Expired",
+      guard,
+    };
+  }
+
+  return {
+    eligible: true,
+    reason: "ELIGIBLE",
+    banner: "✓ Eligible — Vetting Verified",
+    guard,
   };
 }

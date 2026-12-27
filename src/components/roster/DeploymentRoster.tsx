@@ -9,7 +9,8 @@ import type { RosterAssignment, Site, Guard } from "../../types/domain";
 import { listSites } from "../../storage/repositories/sites";
 import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
-import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk } from "../../lib/roster";
+import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk, checkDeploymentEligibility } from "../../lib/roster";
+import { logAuditEvent } from "../../lib/audit";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 
 export function DeploymentRoster() {
@@ -21,6 +22,12 @@ export function DeploymentRoster() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [standbyReplacementGuardId, setStandbyReplacementGuardId] = useState<string | null>(null);
   const [fatigueWarning, setFatigueWarning] = useState<string | null>(null);
+  // Compliance override state (V4 Wave 1): a guard whose vetting is expired/pending
+  // can only be assigned via an explicit Manager Compliance Override with a reason.
+  const [pendingOverrideGuardId, setPendingOverrideGuardId] = useState<string | null>(null);
+  const [rosterIdToOverride, setRosterIdToOverride] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [overriddenGuardIds, setOverriddenGuardIds] = useState<Set<string>>(new Set());
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -61,6 +68,9 @@ export function DeploymentRoster() {
 
   async function handleGuardSelect(guardId: string | null) {
     setStandbyReplacementGuardId(guardId);
+    setPendingOverrideGuardId(null);
+    setRosterIdToOverride(null);
+    setOverrideReason("");
     setFatigueWarning(null);
     if (guardId) {
       const risk = await checkFatigueRisk(guardId, todayStr, 'NIGHT');
@@ -75,6 +85,34 @@ export function DeploymentRoster() {
       setError("Please select a replacement guard first.");
       return;
     }
+
+    const guard = guards.find((g) => g.id === standbyReplacementGuardId);
+    if (!guard) {
+      setError("Replacement guard not found.");
+      return;
+    }
+
+    const eligibility = checkDeploymentEligibility(guard);
+
+    // If already overridden this session, proceed without re-prompting.
+    if (overriddenGuardIds.has(guard.id)) {
+      setError(null);
+      await assignStandbyReplacement(rosterId, standbyReplacementGuardId);
+      await loadData();
+      setStandbyReplacementGuardId(null);
+      setFatigueWarning(null);
+      setSuccessMsg("Standby replacement assigned (compliance override on file).");
+      return;
+    }
+
+    if (!eligibility.eligible) {
+      // Block normal assignment: require explicit Manager Compliance Override.
+      setPendingOverrideGuardId(guard.id);
+      setRosterIdToOverride(rosterId);
+      setOverrideReason("");
+      return;
+    }
+
     try {
       setError(null);
       await assignStandbyReplacement(rosterId, standbyReplacementGuardId);
@@ -82,6 +120,36 @@ export function DeploymentRoster() {
       setStandbyReplacementGuardId(null);
       setFatigueWarning(null);
       setSuccessMsg("Standby replacement assigned successfully.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to assign standby replacement.");
+    }
+  }
+
+  async function handleConfirmOverride(rosterId: string) {
+    if (!pendingOverrideGuardId || !overrideReason.trim()) {
+      setError("A written reason is required for a Manager Compliance Override.");
+      return;
+    }
+    const guard = guards.find((g) => g.id === pendingOverrideGuardId);
+    if (!guard) {
+      setError("Replacement guard not found.");
+      return;
+    }
+    try {
+      setError(null);
+      logAuditEvent("COMPLIANCE_OVERRIDE", {
+        actor: guard.id,
+        reason: overrideReason.trim(),
+        meta: { rosterId, guardName: guard.name, badgeForceId: guard.badgeForceId },
+      });
+      setOverriddenGuardIds((prev) => new Set([...prev, guard.id]));
+      await assignStandbyReplacement(rosterId, pendingOverrideGuardId);
+      await loadData();
+      setStandbyReplacementGuardId(null);
+      setPendingOverrideGuardId(null);
+      setOverrideReason("");
+      setFatigueWarning(null);
+      setSuccessMsg("Standby replacement assigned via Manager Compliance Override (logged).");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to assign standby replacement.");
     }
@@ -118,6 +186,43 @@ export function DeploymentRoster() {
       {error && <div className="p-4 rounded-2xl bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
       {successMsg && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">{successMsg}</div>}
       {fatigueWarning && <div className="p-4 rounded-2xl bg-amber-50 text-amber-700 text-sm font-bold border border-amber-200">{fatigueWarning}</div>}
+
+      {pendingOverrideGuardId && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
+          <h4 className="text-sm font-bold text-rose-800 mb-2">🚫 Ineligible — Vetting Expired/Pending</h4>
+          <p className="text-xs text-rose-700 mb-3">
+            The selected replacement guard's police vetting is not current. Normal
+            assignment is blocked. To proceed, enter a written Manager Compliance
+            Override reason below.
+          </p>
+          <form onSubmit={(e) => { e.preventDefault(); handleConfirmOverride(rosterIdToOverride ?? ""); }} className="space-y-2">
+            <label className="block text-xs font-medium text-rose-700">Override reason (required)</label>
+            <textarea
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              placeholder="e.g. Approved by Ops Manager for emergency relief — vetting renewal scheduled"
+              className="w-full rounded-lg border border-rose-200 p-2 text-sm"
+              rows={2}
+            />
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={!overrideReason.trim()}
+                className="flex-1 rounded-lg bg-rose-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-rose-700 transition shadow-sm"
+              >
+                Confirm Manager Compliance Override
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPendingOverrideGuardId(null); setOverrideReason(""); }}
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <div className="grid grid-cols-3 gap-2">
         <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
@@ -178,7 +283,21 @@ export function DeploymentRoster() {
                       <p className="text-xs text-slate-500">{site.clientName} ({site.areaZone})</p>
                     </td>
                     <td className="p-4 font-medium text-slate-700">
-                      {assignedGuard ? `${assignedGuard.name} (${assignedGuard.badgeForceId})` : 'Unassigned'}
+                      {assignedGuard ? (
+                        <>
+                          {assignedGuard.name} ({assignedGuard.badgeForceId})
+                          <br />
+                          <span className={`text-[10px] uppercase font-semibold tracking-wider ${
+                            assignedGuard.policeVettingStatus === 'VERIFIED'
+                              ? 'text-emerald-600'
+                              : assignedGuard.policeVettingStatus === 'PENDING'
+                              ? 'text-amber-600'
+                              : 'text-rose-600'
+                          }`}>
+                            {assignedGuard.policeVettingStatus ?? 'PENDING'}
+                          </span>
+                        </>
+                      ) : 'Unassigned'}
                     </td>
                     <td className="p-4">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${

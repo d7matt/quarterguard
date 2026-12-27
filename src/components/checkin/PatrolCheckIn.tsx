@@ -2,15 +2,19 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { listSites, listGuards, createCheckIn, listLogs } from "../../storage/dataService";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardLookupInput } from "../common/GuardLookupInput";
-import type { Site, Guard, CheckInStatus, CheckInSource } from "../../types/domain";
+import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
 import { isOnline, syncNow } from "../../storage/cloudSync";
 import { BrowserMultiFormatReader } from "@zxing/browser";
+import { logAuditEvent } from "../../lib/audit";
 
 const LAST_GUARD_KEY = "askaripulse:lastGuardKey";
 
 type Step = "scan" | "confirm" | "success";
+
+const CHECKPOINT_SCANNED_KEY = (guardId: string, siteId: string) => `askaripulse:checkpointScanned:${guardId}:${siteId}`;
+const POST_ORDERS_ACK_KEY = (guardId: string, siteId: string) => `askaripulse:postOrdersAck:${guardId}:${siteId}`;
 
 export function PatrolCheckIn() {
   const [sites, setSites] = useState<Site[]>([]);
@@ -39,7 +43,16 @@ export function PatrolCheckIn() {
   const [manualCode, setManualCode] = useState("");
   const [postOrdersVerified, setPostOrdersVerified] = useState(false);
   const [verifyError, setVerifyError] = useState("");
+  const [nfcSupported, setNfcSupported] = useState(false);
+  const [nfcError, setNfcError] = useState("");
+  const [nfcReading, setNfcReading] = useState(false);
   const [pinConfirmationMsg, setPinConfirmationMsg] = useState("");
+  // Multi-checkpoint state (V4 Wave 1)
+  const [scannedCheckpointIds, setScannedCheckpointIds] = useState<Set<string>>(new Set());
+  const [outOfSequence, setOutOfSequence] = useState(false);
+  const [checkpointScanMsg, setCheckpointScanMsg] = useState("");
+  // Versioned post-orders acknowledgment per guard+site (V4 Wave 1)
+  const [requirePostOrdersAck, setRequirePostOrdersAck] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   // Ref so handleGuardChange always reads the latest verified-guard id (avoids
@@ -59,11 +72,51 @@ export function PatrolCheckIn() {
       // Restore last used guard
       const last = typeof localStorage !== "undefined" ? localStorage.getItem(LAST_GUARD_KEY) : null;
       if (last && g.some((x) => x.id === last)) setSelectedGuardId(last);
+
+      // Web NFC availability check (Chrome/Android WebView)
+      try {
+        const hasNdef = typeof (window as any).NDEFReader !== "undefined";
+        setNfcSupported(hasNdef);
+      } catch {
+        setNfcSupported(false);
+      }
     })();
   }, []);
 
   const selectedSite = useMemo(() => sites.find((s) => s.id === selectedSiteId), [sites, selectedSiteId]);
   const selectedGuard = useMemo(() => guards.find((g) => g.id === selectedGuardId), [guards, selectedGuardId]);
+
+  // Initialize multi-checkpoint + post-orders-ack state when site/guard selection changes (V4 Wave 1).
+  useEffect(() => {
+    if (!selectedSite || !selectedGuard) {
+      setScannedCheckpointIds(new Set());
+      setOutOfSequence(false);
+      setCheckpointScanMsg("");
+      setRequirePostOrdersAck(false);
+            return;
+    }
+    // Default to a single main-gate checkpoint when none defined (existing sites work unchanged).
+    const scannedKey = CHECKPOINT_SCANNED_KEY(selectedGuard.id, selectedSite.id);
+    const ackKey = POST_ORDERS_ACK_KEY(selectedGuard.id, selectedSite.id);
+    try {
+      const raw = typeof localStorage !== "undefined" ? localStorage.getItem(scannedKey) : null;
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      const scanned = new Set<string>(parsed);
+      setScannedCheckpointIds(scanned);
+    } catch {
+      setScannedCheckpointIds(new Set());
+    }
+    // Require fresh acknowledgment if the site has post orders and its
+    // postOrdersVersion > last acknowledged version.
+    const lastAcked = typeof localStorage !== "undefined"
+      ? Number.parseInt(localStorage.getItem(ackKey) ?? "0", 10)
+      : 0;
+    setRequirePostOrdersAck(
+      !!selectedSite.postOrders && (selectedSite.postOrdersVersion ?? 1) > lastAcked,
+    );
+    setOutOfSequence(false);
+    setCheckpointScanMsg("");
+  }, [selectedSite, selectedGuard]);
 
   // Distance from the live GPS fix to the selected site (for the geofence gate).
   const distanceFromSiteMeters = useMemo(() => {
@@ -138,6 +191,18 @@ export function PatrolCheckIn() {
 
   function handleScanned(payload: string) {
     const code = payload.startsWith("AP1|") ? payload.slice(4) : payload;
+
+    // If a site is already selected, a scanned code may be a checkpoint QR for
+    // that site's patrol route (V4 Wave 1).
+    if (selectedSiteId && selectedSite) {
+      const checkpoints = getOrderedCheckpoints(selectedSite);
+      const cp = checkpoints.find((c) => c.code === code);
+      if (cp) {
+        recordCheckpointScan(cp);
+        return;
+      }
+    }
+
     const site = sites.find((s) => s.gateCode === code);
     if (!site) {
       setCameraError("Unknown QR code. Try manual entry.");
@@ -147,6 +212,51 @@ export function PatrolCheckIn() {
     setSource("QR");
     setStep("confirm");
     stopCamera();
+  }
+
+  /** Returns the site's ordered checkpoints, defaulting to a single main gate. */
+  function getOrderedCheckpoints(site: Site): Checkpoint[] {
+    return site.checkpoints?.length
+      ? [...site.checkpoints].sort((a, b) => a.sequenceOrder - b.sequenceOrder)
+      : [{ id: "cp-main-gate", code: "MAIN-GATE", label: "Main Gate", sequenceOrder: 1 }];
+  }
+
+  /** Records a checkpoint scan, enforcing sequence when enabled (V4 Wave 1). */
+  function recordCheckpointScan(cp: Checkpoint) {
+    if (!selectedGuard || !selectedSite) return;
+    const checkpoints = getOrderedCheckpoints(selectedSite);
+    const expectedIndex = scannedCheckpointIds.size; // next checkpoint index in order
+    const expectedCp = checkpoints[expectedIndex];
+
+    // Already scanned: ignore duplicate.
+    if (scannedCheckpointIds.has(cp.id)) {
+      setCheckpointScanMsg(`Already scanned: ${cp.label}.`);
+      return;
+    }
+
+    // Sequence enforcement: must scan checkpoints in sequenceOrder.
+    if (selectedSite.enforceOrder === true && expectedCp && cp.id !== expectedCp.id) {
+      setOutOfSequence(true);
+      setCheckpointScanMsg(`Out of sequence: expected "${expectedCp.label}" before "${cp.label}".`);
+      logAuditEvent("CHECKPOINT_OUT_OF_SEQUENCE", {
+        actor: selectedGuard.id,
+        meta: { siteId: selectedSite.id, siteName: selectedSite.name, checkpointId: cp.id, checkpointLabel: cp.label, expectedCheckpoint: expectedCp.label },
+      });
+      return;
+    }
+
+    setScannedCheckpointIds((prev) => {
+      const next = new Set(prev);
+      next.add(cp.id);
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(CHECKPOINT_SCANNED_KEY(selectedGuard!.id, selectedSite!.id), JSON.stringify([...next]));
+        }
+      } catch {}
+      return next;
+    });
+    setOutOfSequence(false);
+    setCheckpointScanMsg(`✓ Scanned: ${cp.label} (${checkpoints.filter((c) => scannedCheckpointIds.has(c.id)).length} of ${checkpoints.length})`);
   }
 
   function handleManualSite(siteId: string) {
@@ -164,6 +274,37 @@ export function PatrolCheckIn() {
     setSelectedSiteId(site.id);
     setSource("MANUAL_CODE");
     setStep("confirm");
+  }
+
+  async function handleTapNfcTag() {
+    if (nfcReading) return;
+    if (!nfcSupported) {
+      setNfcError("NFC not supported on this device/browser. Use Camera QR or manual entry instead.");
+      return;
+    }
+    setNfcError("");
+    setNfcReading(true);
+    try {
+      const ndef = new (window as any).NDEFReader();
+      await ndef.scan();
+      ndef.onreading = (event: any) => {
+        const records = event.message.records;
+        for (const record of records) {
+          const decoder = new TextDecoder();
+          const payload = decoder.decode(record.data);
+          if (payload.startsWith("AP1|")) {
+            handleScanned(payload);
+            return;
+          }
+        }
+        setNfcError("NFC tag payload not recognized (expected AP1|<gateCode>).");
+        setNfcReading(false);
+      };
+      setNfcError("Tap your NFC tag on the back of your phone now…");
+    } catch (e: any) {
+      setNfcError(`NFC failed: ${e?.message || "Unsupported device"}`);
+      setNfcReading(false);
+    }
   }
 
   async function captureGpsWithCountdown() {
@@ -289,6 +430,29 @@ export function PatrolCheckIn() {
       return;
     }
 
+    // Versioned post-orders acknowledgment (V4 Wave 1): if the site has post
+    // orders that have been updated since this guard last acknowledged, require
+    // a fresh acknowledgment before saving. Sites without post orders need none.
+    if (
+      selectedSite.postOrders &&
+      requirePostOrdersAck &&
+      !postOrdersVerified
+    ) {
+      setVerifyError("Please acknowledge the updated Post Orders before saving this check-in.");
+      return;
+    }
+
+    // Persist acknowledged post-orders version when acknowledged (V4 Wave 1).
+    if (postOrdersVerified && selectedSite.postOrdersVersion) {
+      try {
+        const ackKey = POST_ORDERS_ACK_KEY(selectedGuard.id, selectedSite.id);
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(ackKey, String(selectedSite.postOrdersVersion));
+        }
+        setRequirePostOrdersAck(false);
+      } catch {}
+    }
+
     const logInput = {
       ...input,
       verificationStatus: strict.verificationStatus,
@@ -354,6 +518,7 @@ export function PatrolCheckIn() {
           siteId={selectedSiteId || undefined}
           value={selectedGuardId ?? null}
           requirePin={true}
+          verified={pinVerified}
           onAuthenticate={handleGuardAuthenticated}
           onChange={handleGuardChange}
         />
@@ -376,15 +541,26 @@ export function PatrolCheckIn() {
             {cameraRunning ? (
               <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video" />
             ) : (
-              <div className="w-full rounded-2xl bg-slate-100 aspect-video flex items-center justify-center text-sm text-slate-500">
-                Camera ready — tap Start camera to scan Gate QR
-              </div>
+              <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video hidden" />
             )}
             <div className="flex gap-2">
               <button onClick={startCamera} className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold min-h-[44px]">Start camera</button>
               <button onClick={stopCamera} className="flex-1 rounded-2xl border border-slate-300 py-2 font-semibold min-h-[44px]">Stop</button>
+              {nfcSupported && (
+                <button
+                  onClick={handleTapNfcTag}
+                  disabled={nfcReading}
+                  className={`flex-1 rounded-2xl bg-indigo-600 text-white py-2 font-semibold min-h-[44px] disabled:opacity-50 ${nfcReading ? "bg-indigo-400" : ""}`}
+                >
+                  {nfcReading ? "Reading NFC…" : "Tap NFC Tag"}
+                </button>
+              )}
             </div>
             {cameraError && <p className="text-sm text-red-600">{cameraError}</p>}
+            {nfcSupported && nfcError && <p className="text-sm text-red-600">{nfcError}</p>}
+            {!nfcSupported && (
+              <p className="text-xs text-slate-400 italic">NFC not supported on this device — use Camera QR or manual entry.</p>
+            )}
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
@@ -393,7 +569,7 @@ export function PatrolCheckIn() {
               <option value="">Choose site</option>
               {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <p className="text-xs text-red-600">Manual site pick saves as UNVERIFIED (requires supervisor approval).</p>
+            <p className="text-xs text-red-600">Manual site pick — Scan QR to verify. Saves as UNVERIFIED until scanned.</p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
@@ -421,13 +597,59 @@ export function PatrolCheckIn() {
               </span>
           </div>
 
+          {selectedSite && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold text-xs">Patrol Route Progress</p>
+                <span className="text-xs font-mono font-bold">
+                  {scannedCheckpointIds.size} of {getOrderedCheckpoints(selectedSite).length} checkpoints scanned
+                </span>
+              </div>
+              {outOfSequence && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs font-bold text-rose-800">
+                  ⚠️ OUT_OF_SEQUENCE — Checkpoints scanned out of sequence order.
+                </div>
+              )}
+              {checkpointScanMsg && !outOfSequence && (
+                <p className="text-xs text-emerald-800 font-semibold">{checkpointScanMsg}</p>
+              )}
+              <div className="space-y-1 pt-1">
+                {getOrderedCheckpoints(selectedSite).map((cp) => {
+                  const isScanned = scannedCheckpointIds.has(cp.id);
+                  return (
+                    <div key={cp.id} className="flex items-center justify-between text-xs bg-white/70 px-2 py-1.5 rounded-lg border border-indigo-100">
+                      <span>#{cp.sequenceOrder} {cp.label} ({cp.code})</span>
+                      <span className={`font-bold ${isScanned ? "text-emerald-700" : "text-slate-400"}`}>
+                        {isScanned ? "✓ Scanned" : "Pending"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {selectedSite?.postOrders && (
              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 space-y-2">
                <p className="font-semibold">Post Orders / Assignment Instructions</p>
                <p className="whitespace-pre-wrap">{selectedSite.postOrders}</p>
+               {requirePostOrdersAck ? (
+                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+                   ⚠️ Updated Post Orders (v{selectedSite.postOrdersVersion}) require fresh acknowledgment before check-in.
+                 </div>
+               ) : (
+                 <div className="text-[10px] text-slate-500">Post Orders v{selectedSite.postOrdersVersion ?? 1} acknowledged.</div>
+               )}
                <label className="flex items-center gap-2 text-xs font-semibold">
-                 <input type="checkbox" checked={postOrdersVerified} onChange={(e) => setPostOrdersVerified(e.target.checked)} />
-                 Post Orders Verified
+                 <input
+                   type="checkbox"
+                   checked={postOrdersVerified}
+                   onChange={(e) => setPostOrdersVerified(e.target.checked)}
+                   disabled={!requirePostOrdersAck}
+                 />
+                 {requirePostOrdersAck
+                   ? "Acknowledge Updated Post Orders (v" + (selectedSite.postOrdersVersion ?? 1) + ")"
+                   : "Post Orders Verified"}
                </label>
              </div>
            )}

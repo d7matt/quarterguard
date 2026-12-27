@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { getAuthContext } from "../../lib/auth";
 import { getWhatsAppNumberForRole, sendWhatsAppAlert, getOpsManagerPhone } from "../../lib/whatsapp";
 
-export function CommandCenterDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate?: (tab: any) => void }) {
   const [gps, setGps] = useState<string>("");
   const ctx = getAuthContext();
   const role = ctx?.membership?.role ?? "DIRECTOR";
@@ -53,6 +53,16 @@ export function CommandCenterDrawer({ open, onClose }: { open: boolean; onClose:
             ⚠️ Warning: No responder phone number is configured in settings!
           </div>
         )}
+
+        <button
+          onClick={() => {
+            if (onNavigate) onNavigate("gate-log");
+            onClose();
+          }}
+          className="w-full py-3 rounded-2xl bg-indigo-600 text-white font-semibold text-sm shadow-md hover:bg-indigo-700 flex items-center justify-center gap-2"
+        >
+          <span>📋</span> Visitor & Delivery Gate Log
+        </button>
 
         <button
           onClick={() => sendWhatsAppAlert(phone, msg)}

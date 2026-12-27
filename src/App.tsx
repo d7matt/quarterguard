@@ -16,6 +16,7 @@ import { IncidentReportForm } from "./components/checkin/IncidentReportForm";
 import { ClientReportView } from "./components/reports/ClientReportView";
 import { PeopleManager } from "./components/people/PeopleManager";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
+import { VisitorGateLog } from "./components/gate/VisitorGateLog";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import type { Site } from "./types/domain";
 import { seedDemoData, listSites } from "./storage/dataService";
@@ -156,6 +157,7 @@ const PAGES: Record<TabId, React.ComponentType<{ onNavigate: (tab: TabId) => voi
   incidents: IncidentsPage,
   checkin: CheckInPage,
   reports: ReportPage,
+  "gate-log": VisitorGateLog,
   command: Dashboard,
 };
 
@@ -224,7 +226,7 @@ export default function App() {
           {brand.name} {brand.version} · {brand.module.name}
         </p>
       </div>
-      <CommandCenterDrawer open={showCommandDrawer} onClose={() => setShowCommandDrawer(false)} />
+      <CommandCenterDrawer open={showCommandDrawer} onClose={() => setShowCommandDrawer(false)} onNavigate={handleNavigate} />
     </AppShell>
   );
 }

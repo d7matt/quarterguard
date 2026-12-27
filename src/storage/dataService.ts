@@ -34,10 +34,12 @@ import {
 } from "./repositories/sites";
 import { createArmouryLog, listArmouryLogs } from "./repositories/armoury";
 import { listIncidents } from "./repositories/incidents";
+import { listVisitorLogs, listActiveVisitorLogs, createVisitorLog, signOutVisitor } from "./repositories/visitor";
 import { listRosterAssignments } from "./repositories/roster";
 import { publishEvent, listPublishedEvents, createNotification, listNotifications, acknowledgeNotification } from "./repositories/publishedEvents";
 import { getDatabase, initDatabase, closeDatabase } from "./db";
 import { sha256Hex } from "../lib/hash";
+import { isSupabaseAuthenticated } from "../lib/auth";
 
 const SEED_FLAG = "seeded";
 const SEED_FLAG_VALUE = "true";
@@ -287,8 +289,12 @@ const SEED_GUARDS: Omit<Guard, "id" | "createdAt" | "updatedAt" | "schemaVersion
   },
 ];
 
-/** Creates six fictional sites and eight guards. Never overwrites existing data. */
+/** Creates six fictional sites and eight guards. Never overwrites existing data. 
+ * Never seeds data when authenticated with a real Supabase account. */
 export async function seedDemoData(): Promise<void> {
+  // B2: Never seed fake demo sites/guards when authenticated with a real Supabase account.
+  if (isSupabaseAuthenticated()) return;
+
   const db = await getDatabase();
   const existingSites = await db.sites.count();
   const existingGuards = await db.guards.count();
@@ -396,7 +402,7 @@ export async function seedSampleLogs(): Promise<number> {
 /** Clears every table and the seed flag so the next launch reseeds. */
 export async function resetAllData(): Promise<void> {
   const db = await getDatabase();
-  const tables = [db.sites, db.guards, db.logs, db.rosterAssignments, db.incidents, db.armouryLogs, db.regions, db.zones, db.meta];
+  const tables = [db.sites, db.guards, db.logs, db.rosterAssignments, db.incidents, db.armouryLogs, db.visitorLogs, db.regions, db.zones, db.meta];
   for (const table of tables) {
     await table.clear();
   }
@@ -601,6 +607,10 @@ export {
   listGuards,
   listArmouryLogs,
   listIncidents,
+  listVisitorLogs,
+  listActiveVisitorLogs,
+  createVisitorLog,
+  signOutVisitor,
   listRosterAssignments,
   publishEvent,
   listPublishedEvents,

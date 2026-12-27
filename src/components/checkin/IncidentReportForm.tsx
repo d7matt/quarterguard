@@ -4,8 +4,8 @@
  * Police/OB Reference, and a separate Client-Ready Summary field.
  */
 
-import { useState } from "react";
-import type { IncidentCategory, Site } from "../../types/domain";
+import { useEffect, useState } from "react";
+import type { IncidentCategory, Site, StructuredIncident } from "../../types/domain";
 import { listSites } from "../../storage/dataService";
 import { createIncident } from "../../storage/repositories/incidents";
 import { isCriticalException, getOpsManagerPhone, exceptionAlertText, sendWhatsAppAlert } from "../../lib/whatsapp";
@@ -18,6 +18,18 @@ interface IncidentReportFormProps {
   onSaved?: () => void;
   onCancel?: () => void;
 }
+
+/** Quick preset tags per incident category — guards & supervisors log integrity events in 2 taps. */
+const PRESET_TAGS: Record<IncidentCategory, string[]> = {
+  INTRUSION: ["Forced Entry", "Broken Gate", "Unidentified Person"],
+  THEFT_ATTEMPT: ["Stolen Goods", "Attempted Removal", "Caught in Act"],
+  PROPERTY_DAMAGE: ["Broken Window", "Damaged Fence", "Vehicle Damage"],
+  GUARD_MISCONDUCT: ["Sleeping on Post", "Unauthorized Absence", "Improper Uniform"],
+  MEDICAL_EMERGENCY: ["Injury", "Illness", "Ambulance Called"],
+  OTHER: ["Miscellaneous"],
+  SUSPICIOUS_ACTIVITY: ["Unverified Night Delivery", "Perimeter Photography", "Denied Entry", "Loitering"],
+  BRIBE_OR_GIFT_REFUSAL: ["Cash Offer Refused", "Gift Offer Refused", "Favour Request Denied"],
+};
 
 export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportFormProps) {
   const [siteId, setSiteId] = useState(sites[0]?.id || "");
@@ -39,6 +51,13 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
   const [sendingAlert, setSendingAlert] = useState(false);
   const [published, setPublished] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [tags, setTags] = useState<string[]>([]);
+  const [audioNoteDataUrl, setAudioNoteDataUrl] = useState<string | undefined>(undefined);
+  const [audioRecording, setAudioRecording] = useState(false);
+  const [audioSeconds, setAudioSeconds] = useState(0);
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+  const [exportPacket, setExportPacket] = useState(false);
+  const [lastCreatedIncident, setLastCreatedIncident] = useState<StructuredIncident | null>(null);
 
   async function handleCaptureGps() {
     if (navigator.geolocation) {
@@ -59,6 +78,16 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     } else {
       setGpsLabel("GPS unavailable");
     }
+  }
+
+  // Auto-select the category's quick preset tags when the category changes,
+  // so guards & supervisors can log integrity events in 2 taps.
+  useEffect(() => {
+    setTags(PRESET_TAGS[category]?.slice() ?? []);
+  }, [category]);
+
+  function toggleTag(tag: string) {
+    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   }
 
   function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -82,7 +111,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     try {
       setLoading(true);
       setError(null);
-      await createIncident({
+      const created = await createIncident({
         siteId,
         occurredAtUtc: new Date().toISOString(),
         lat: lat ?? 0,
@@ -94,8 +123,10 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         policeObRef: policeObRef.trim() || undefined,
         photoDataUrl,
         clientSafeSummary: clientSafeSummary.trim() || `Security incident resolved at site. Category: ${category}.`,
+        audioNoteDataUrl,
       });
       setSuccess(true);
+      setLastCreatedIncident(created);
       if (onSaved) onSaved();
 
       if (isCriticalException(category)) {
@@ -106,6 +137,108 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     } finally {
       setLoading(false);
     }
+  }
+
+  // ---- 30-second internal voice note recorder ----
+  async function startAudioNote() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setError("Audio recording not supported on this device.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      setMediaRecorder(recorder);
+      setAudioRecording(true);
+      setAudioSeconds(0);
+      const timer = setInterval(() => setAudioSeconds((s) => s + 1), 1000);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size && e.data.size > 0) {
+          const url = URL.createObjectURL(e.data);
+          setAudioNoteDataUrl(url);
+        }
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(timer);
+        setMediaRecorder(null);
+      };
+      recorder.onerror = () => {
+        recorder.stop();
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(timer);
+        setMediaRecorder(null);
+        setAudioRecording(false);
+        setError("Audio recording failed — continuing without voice note.");
+      };
+      recorder.start(1000);
+      // Hard stop at 30 seconds.
+      setTimeout(() => {
+        if (recorder.state !== "inactive") recorder.stop();
+        setAudioRecording(false);
+      }, 30 * 1000);
+    } catch {
+      setError("Microphone access denied — continuing without voice note.");
+    }
+  }
+
+  function stopAudioNote() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      mediaRecorder.stop();
+    }
+    setAudioRecording(false);
+    setMediaRecorder(null);
+  }
+
+  function clearAudioNote() {
+    if (audioNoteDataUrl) URL.revokeObjectURL(audioNoteDataUrl);
+    setAudioNoteDataUrl(undefined);
+    setAudioRecording(false);
+    if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+    setMediaRecorder(null);
+  }
+
+  // ---- Export Investigation Packet ----
+  async function exportInvestigationPacket(incident: StructuredIncident) {
+    const siteList = await listSites();
+    const site = siteList.find((s) => s.id === incident.siteId);
+    const lines: string[] = [];
+    lines.push("QUARTERGUARD (ZAMU) — INVESTIGATION PACKET");
+    lines.push("Chronological timeline for Police / insurer review");
+    lines.push("Generated locally on-device. Internal voice notes are NOT included (internal only).");
+    lines.push("");
+    lines.push(`Incident ID: ${incident.incidentId}`);
+    lines.push(`Site: ${site?.name ?? "Unknown Site"} (${site?.clientName ?? "—"})`);
+    lines.push(`Category: ${incident.category}`);
+    lines.push(`Occurred At (UTC): ${incident.occurredAtUtc}`);
+    lines.push(`GPS: ${incident.lat.toFixed(6)}, ${incident.lng.toFixed(6)}`);
+    lines.push(`Police / OB Ref: ${incident.policeObRef ?? "—"}`);
+    lines.push("");
+    lines.push("--- TIMELINE ---");
+    lines.push(`1. [INCIDENT] ${new Date(incident.occurredAtUtc).toLocaleString()} UTC — ${incident.category}: ${incident.summary}`);
+    if (incident.photoDataUrl) {
+      lines.push(`2. [PHOTO EVIDENCE] Photo attached at incident time (${incident.photoDataUrl.length} bytes base64).`);
+    }
+    if (incident.audioNoteDataUrl) {
+      lines.push(`3. [VOICE NOTE] 30-second internal voice note recorded (internal use only — excluded from client report).`);
+    }
+    lines.push(`4. [SUPERVISOR INSPECTION] Action taken: ${incident.actionTaken}`);
+    lines.push(`5. [FOLLOW-UP] Client notified: ${incident.clientNotified ? "Yes" : "No"}`);
+    lines.push("");
+    lines.push(`Report generated: ${new Date().toISOString()} UTC`);
+    lines.push("_Zamu (by QuarterGuard) — Internal investigation packet._");
+
+    const text = lines.join("\n");
+    const blob = new Blob([text], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Investigation_Packet_${incident.incidentId}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExportPacket(false);
   }
 
   async function sendCriticalWhatsAppAlert() {
@@ -208,6 +341,32 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         </div>
       </div>
 
+      {/* Quick preset tags — 2-tap logging for integrity events */}
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 mb-1">Quick Tags (tap to select)</label>
+        <div className="flex flex-wrap gap-2">
+          {(PRESET_TAGS[category] ?? []).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => toggleTag(tag)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold border min-h-[36px] ${
+                tags.includes(tag)
+                  ? "bg-indigo-100 text-indigo-800 border-indigo-200"
+                  : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+              }`}
+            >
+              {tag}
+            </button>
+          ))}
+          {tags.length > 0 && (
+            <span className="text-[10px] font-semibold text-slate-500 self-center mt-1 sm:mt-0">
+              {tags.join(", ")}
+            </span>
+          )}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-semibold text-slate-600 mb-1">GPS & Time Lock</label>
@@ -285,6 +444,43 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         </div>
 
         <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">30-Second Internal Voice Note (optional)</label>
+          <p className="text-[10px] text-slate-500 mb-2">Internal use only — never included in client reports.</p>
+          {audioRecording ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono text-red-600 animate-pulse">🔴 REC {audioSeconds}s / 30s</span>
+              <button
+                type="button"
+                onClick={stopAudioNote}
+                className="rounded-xl bg-slate-200 text-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-300 transition"
+              >
+                Stop
+              </button>
+            </div>
+          ) : audioNoteDataUrl ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-emerald-700">🎙️ Voice note recorded ({audioSeconds}s)</span>
+              <button
+                type="button"
+                onClick={clearAudioNote}
+                className="rounded-xl bg-rose-50 text-rose-700 px-3 py-1.5 text-xs font-semibold hover:bg-rose-100 transition"
+              >
+                Clear
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={startAudioNote}
+              disabled={loading}
+              className="rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 px-3 py-1.5 text-xs font-semibold hover:bg-indigo-100 transition disabled:opacity-50"
+            >
+              🎙️ Record Voice Note (30s)
+            </button>
+          )}
+        </div>
+
+        <div>
           <label className="block text-xs font-semibold text-slate-600 mb-1">Attach Photo Evidence</label>
           <input type="file" accept="image/*" onChange={handlePhotoUpload} className="text-xs text-slate-500" />
         </div>
@@ -332,6 +528,19 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         >
           {loading ? "Saving Report..." : "Submit Incident Report"}
         </button>
+        {lastCreatedIncident && (
+          <button
+            type="button"
+            disabled={exportPacket}
+            onClick={() => {
+              setExportPacket(true);
+              exportInvestigationPacket(lastCreatedIncident);
+            }}
+            className="rounded-2xl bg-navy-900 text-white px-5 py-3 text-sm font-semibold hover:bg-navy-800 transition shadow-sm disabled:opacity-50"
+          >
+            {exportPacket ? "Packet Exported ✓" : "Export Investigation Packet"}
+          </button>
+        )}
       </div>
     </form>
   );

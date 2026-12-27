@@ -6,6 +6,7 @@ import type { Guard, Site, ArmouryLog } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { nowIso } from "../../lib/id";
 import { GuardLookupInput } from "../common/GuardLookupInput";
+import { createNotification } from "../../storage/repositories/publishedEvents";
 
 const FIELD_CLASS =
   "w-full min-w-0 box-border rounded-xl border border-emerald-700 bg-emerald-800 p-3 text-white placeholder-emerald-300 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-1 focus:ring-offset-emerald-900";
@@ -22,6 +23,14 @@ export function ArmouryLedger() {
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [serial, setSerial] = useState("");
   const [rounds, setRounds] = useState(10);
+
+  // Report Lost / Stolen Asset state
+  const [reportingLost, setReportingLost] = useState(false);
+  const [lostSerial, setLostSerial] = useState("");
+  const [policeCaseRef, setPoliceCaseRef] = useState("");
+  const [lostConditionPhoto, setLostConditionPhoto] = useState<string | undefined>(undefined);
+  const [lostError, setLostError] = useState<string | null>(null);
+  const [lostSuccess, setLostSuccess] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -51,7 +60,8 @@ export function ArmouryLedger() {
       weaponSerial: serial,
       roundsIssued: rounds,
       issuedAtUtc: nowIso(),
-      status: 'ISSUED'
+      status: 'ISSUED',
+      conditionPhotoDataUrl: undefined,
     });
 
     setSerial("");
@@ -68,6 +78,53 @@ export function ArmouryLedger() {
       notes: status === 'DISCREPANCY' ? `Returned ${returnedRounds} instead of ${log.roundsIssued}` : undefined
     });
     loadData();
+  }
+
+  function handleConditionPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setLostConditionPhoto(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  async function handleReportLostStolen() {
+    if (!lostSerial.trim() || !policeCaseRef.trim()) {
+      setLostError("Serial number and Police/OB case reference are both required.");
+      return;
+    }
+    // Find the active issued log matching this serial.
+    const logs = await listArmouryLogs();
+    const target = logs.find(l => l.weaponSerial === lostSerial.trim() && (l.status === 'ISSUED' || l.status === 'OVERDUE'));
+    if (!target) {
+      setLostError("No issued asset found with that serial number.");
+      return;
+    }
+    try {
+      setReportingLost(true);
+      setLostError(null);
+      await updateArmouryLog(target.id, {
+        assetLocked: true,
+        policeCaseRef: policeCaseRef.trim(),
+        conditionPhotoDataUrl: lostConditionPhoto,
+        notes: `REPORTED LOST/STOLEN — Police/OB Case: ${policeCaseRef.trim()}. Serial locked.`,
+      });
+      setLostSuccess(true);
+      loadData();
+      // High-priority Director alert (notification).
+      await createNotification({
+        clientId: "director-alerts",
+        title: "🚨 ASSET LOCKED — Lost / Stolen Weapon",
+        message: `Serial ${lostSerial.trim()} reported lost/stolen at site ${target.siteId}. Police/OB: ${policeCaseRef.trim()}. Requires Director review.`,
+      });
+    } catch (err: unknown) {
+      setLostError(err instanceof Error ? err.message : "Failed to lock asset.");
+    } finally {
+      setReportingLost(false);
+    }
   }
 
   const activeLogs = logs.filter(l => l.status === 'ISSUED' || l.status === 'OVERDUE').map(log => {
@@ -169,6 +226,52 @@ export function ArmouryLedger() {
         </div>
       </div>
 
+      {/* Report Lost / Stolen Asset Card */}
+      <div className="bg-rose-900 text-white p-4 sm:p-6 rounded-3xl shadow-xl space-y-4">
+        <h3 className="text-base sm:text-lg font-bold">Report Lost / Stolen Asset</h3>
+        <p className="text-xs text-rose-200">
+          Locks the serial number with an ASSET LOCKED — POLICE CASE banner. Requires Police/OB reference and triggers a high-priority Director alert.
+        </p>
+
+        {lostError && <div className="p-3 rounded-xl bg-rose-800 text-white text-xs font-semibold">{lostError}</div>}
+        {lostSuccess && <div className="p-3 rounded-xl bg-emerald-800 text-white text-xs font-semibold">Asset locked and Director notified successfully!</div>}
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Firearm Serial Number</label>
+            <input
+              type="text"
+              placeholder="e.g. UG-AK47-7721"
+              value={lostSerial}
+              onChange={(e) => setLostSerial(e.target.value)}
+              className="w-full rounded-xl border border-rose-700 bg-rose-800 p-3 text-white placeholder-rose-300 focus:outline-none focus:ring-2 focus:ring-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Police / OB Case Reference</label>
+            <input
+              type="text"
+              placeholder="e.g. OB 88/25/12/2026"
+              value={policeCaseRef}
+              onChange={(e) => setPoliceCaseRef(e.target.value)}
+              className="w-full rounded-xl border border-rose-700 bg-rose-800 p-3 text-white placeholder-rose-300 focus:outline-none focus:ring-2 focus:ring-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Condition Photo (optional)</label>
+            <input type="file" accept="image/*" onChange={handleConditionPhotoUpload} className="text-xs text-rose-200" />
+          </div>
+          <button
+            type="button"
+            onClick={handleReportLostStolen}
+            disabled={reportingLost}
+            className="w-full rounded-xl bg-white px-4 py-3 text-sm sm:text-base font-bold text-rose-950 shadow-sm hover:bg-rose-50 transition disabled:opacity-50"
+          >
+            {reportingLost ? "Locking Asset..." : "Report Lost / Stolen Asset & Trigger Director Alert"}
+          </button>
+        </div>
+      </div>
+
       <div className="space-y-4">
         <h3 className="font-bold text-navy-950 flex justify-between items-center">
           Active Issues (In Field)
@@ -180,8 +283,13 @@ export function ArmouryLedger() {
             const guard = guards.find(g => g.id === log.guardId);
             const site = sites.find(s => s.id === log.siteId);
             return (
-              <div key={log.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex justify-between items-center shadow-sm">
+              <div key={log.id} className={`bg-white border rounded-2xl p-4 flex justify-between items-center shadow-sm ${log.assetLocked ? "border-2 border-red-500 bg-red-50" : "border-slate-200"}`}>
                 <div>
+                  {log.assetLocked && (
+                    <div className="mb-1 inline-flex items-center gap-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                      🚨 ASSET LOCKED — POLICE CASE: {log.policeCaseRef || "OB"}
+                    </div>
+                  )}
                   <div className="font-bold text-navy-950">{guard?.name || 'Unknown'}</div>
                   <div className="text-xs text-slate-500">{site?.name} • {log.weaponSerial} • {log.roundsIssued} Rounds</div>
                   <div className="text-[10px] text-slate-400 mt-1">Issued: {new Date(log.issuedAtUtc).toLocaleTimeString()}</div>
