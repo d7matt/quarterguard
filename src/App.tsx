@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
+import { brand, type TabId } from "./brand";
 import { AppShell } from "./components/AppShell";
 import { LoadingState } from "./components/LoadingState";
-import { type TabId } from "./brand";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
@@ -9,26 +11,82 @@ import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { Dashboard } from "./components/dashboard/Dashboard";
-import { getCompanySubscription, getLastVerifiedServerUtc } from "./storage/dataService";
+import { getCompanySubscription, getLastVerifiedServerUtc, listSites } from "./storage/dataService";
 import { evaluateSubscriptionState, type EvaluationResult } from "./lib/subscription";
 import { PatrolCheckIn } from "./components/checkin/PatrolCheckIn";
+import { IncidentReportForm } from "./components/checkin/IncidentReportForm";
 import { DeploymentRoster } from "./components/roster/DeploymentRoster";
 import { PeopleManager } from "./components/people/PeopleManager";
+import { AddGuardForm } from "./components/people/AddGuardForm";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
 import { VisitorGateLog } from "./components/gate/VisitorGateLog";
 import { SiteList } from "./components/sites/SiteList";
+import { SiteForm } from "./components/sites/SiteForm";
+import { QrView } from "./components/sites/QrView";
 import { MorningReport } from "./components/reports/MorningReport";
+import type { Site } from "./types/domain";
+
+type SitesView = { mode: "list" } | { mode: "form"; site?: Site } | { mode: "qr"; site: Site };
+
+function SitesScreen({
+  view,
+  setView,
+  subState,
+  unpaidBalance,
+}: {
+  view: SitesView;
+  setView: (view: SitesView) => void;
+  subState?: string;
+  unpaidBalance?: number;
+}) {
+  const toList = () => setView({ mode: "list" });
+
+  if (view.mode === "form") return <SiteForm site={view.site} onSave={toList} onCancel={toList} />;
+  if (view.mode === "qr") {
+    return <QrView site={view.site} onBack={toList} onUpdate={(site) => setView({ mode: "qr", site })} />;
+  }
+  return (
+    <SiteList
+      onSelectSite={(site) => setView({ mode: "qr", site })}
+      onEditSite={(site) => setView({ mode: "form", site })}
+      onAddSite={() => setView({ mode: "form" })}
+      subState={subState}
+      unpaidBalance={unpaidBalance}
+    />
+  );
+}
+
+function IncidentsScreen({ onDone }: { onDone: () => void }) {
+  const [sites, setSites] = useState<Site[] | null>(null);
+  useEffect(() => {
+    void listSites().then(setSites);
+  }, []);
+  if (!sites) return <LoadingState label="Loading sites" />;
+  return <IncidentReportForm sites={sites} onSaved={onDone} onCancel={onDone} />;
+}
+
+function PeopleScreen() {
+  const [added, setAdded] = useState(0); // reloads the list after adding someone
+  return (
+    <>
+      <AddGuardForm onAdded={() => setAdded((n) => n + 1)} />
+      <PeopleManager key={added} />
+    </>
+  );
+}
 
 export default function App() {
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
   const [isReady, setIsReady] = useState(false);
-  const [dataVersion, setDataVersion] = useState(0); // changes when sync downloads records
+  const [dataVersion, setDataVersion] = useState(0); // redraws the Dashboard after a download
   const [subResult, setSubResult] = useState<EvaluationResult | null>(null);
   const [unpaidBalance, setUnpaidBalance] = useState<number>(0);
   const role = auth?.membership?.role;
 
-  const [activeTab, setActiveTab] = useState<TabId>(role === 'CLIENT' ? 'incidents' : "dashboard");
+  const [activeTab, setActiveTab] = useState<TabId>(role === "CLIENT" ? "incidents" : "dashboard");
   const [showCommandDrawer, setShowCommandDrawer] = useState(false);
+  const [history, setHistory] = useState<TabId[]>([]);
+  const [sitesView, setSitesView] = useState<SitesView>({ mode: "list" });
 
   const refreshSubscription = useCallback(async () => {
     const sub = await getCompanySubscription();
@@ -41,54 +99,58 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshSubscription();
+    void refreshSubscription();
   }, [refreshSubscription, auth]);
 
-  useEffect(() => {
-    return subscribeToAuth(setAuth);
-  }, []);
+  useEffect(() => subscribeToAuth(setAuth), []);
 
   // Send queued records again when signal returns or the app comes back to the front.
   useEffect(() => registerSyncTriggers(() => setDataVersion((v) => v + 1)), []);
+
+  useEffect(() => {
+    if (!auth?.membership) return;
+    void syncAll()
+      .then((result) => {
+        if (result.pulled > 0) setDataVersion((v) => v + 1);
+      })
+      .catch(() => {}); // sync retries on the next trigger
+  }, [auth]);
+
+  useEffect(() => {
+    // Render quickly; sync never blocks the screen.
+    const timer = setTimeout(() => setIsReady(true), 500);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleNavigate = useCallback((tab: TabId) => {
     if (tab === "command") {
       setShowCommandDrawer(true);
       return;
     }
+    setSitesView({ mode: "list" });
+    setHistory((h) => (tab === "dashboard" ? [] : tab === activeTab ? h : [...h, activeTab]));
     setActiveTab(tab);
+  }, [activeTab]);
+
+  const canGoBack = showCommandDrawer || activeTab !== "dashboard";
+
+  // One step back: close the drawer, leave a site form or QR, then return to the previous screen.
+  const goBack = () => {
+    if (showCommandDrawer) return setShowCommandDrawer(false);
+    if (activeTab === "sites-qr" && sitesView.mode !== "list") return setSitesView({ mode: "list" });
+    setActiveTab(history[history.length - 1] ?? "dashboard");
+    setHistory((h) => h.slice(0, -1));
+  };
+
+  // The phone's own back button does the same, and leaves the app only from Home.
+  const backRef = useRef<() => void>(() => {});
+  backRef.current = () => (canGoBack ? goBack() : void CapacitorApp.exitApp());
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listener = CapacitorApp.addListener("backButton", () => backRef.current());
+    return () => void listener.then((l) => l.remove());
   }, []);
 
-  useEffect(() => {
-    if (auth?.membership) {
-      ;(async () => {
-        try {
-          const result = await syncAll();
-          if (result.pulled > 0) setDataVersion((v) => v + 1);
-        } catch {
-          // Non-fatal; sync will retry on next online event.
-        }
-      })();
-    }
-  }, [auth]);
-
-  useEffect(() => {
-    // Initialize isReady quickly so UI renders immediately;
-    // syncAll runs in the background and never blocks the Dashboard/Portal.
-    const readyTimeoutId = setTimeout(() => {
-      setIsReady(true);
-    }, 2000); // strict 2s timeout — never blocks on sync
-
-    // Run syncAll in the background AFTER the UI is already visible
-    // We use void syncAll() so a slow sync never blocks isReady / rendering
-    void syncAll();
-
-    return () => clearTimeout(readyTimeoutId);
-  }, []);
-
-  // Never render the internal Command Hub / Dashboard while auth/membership is
-  // loading. Show a neutral loading spinner until membership resolves, then
-  // route directly to the correct role portal (ClientPortal / GuardPortal).
   if (!isReady || !auth) {
     return (
       <AppShell activeTab={activeTab} onNavigate={handleNavigate} hideNav>
@@ -97,7 +159,7 @@ export default function App() {
     );
   }
 
-  const isSuspended = subResult?.state === 'SUSPENDED';
+  const isSuspended = subResult?.state === "SUSPENDED";
 
   if (isSuspended) {
     return (
@@ -120,7 +182,7 @@ export default function App() {
         </div>
 
         <button
-          onClick={() => window.location.href = "tel:+256762900282"}
+          onClick={() => (window.location.href = "tel:+256762900282")}
           className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
         >
           Emergency SOS Only
@@ -132,10 +194,8 @@ export default function App() {
   if (role === "CLIENT") {
     return (
       <AppShell activeTab="incidents" onNavigate={() => {}} hideNav>
-        <ClientPortal
-          clientId={auth?.membership?.clientId || "c-ntinda"}
-          subState={subResult?.state}
-        />
+        {/* Never fall back to another client's ID. */}
+        <ClientPortal clientId={auth.membership?.clientId ?? ""} subState={subResult?.state} />
       </AppShell>
     );
   }
@@ -144,31 +204,36 @@ export default function App() {
     return (
       <AppShell activeTab="checkin" onNavigate={() => {}} hideNav>
         <div className="max-w-2xl mx-auto p-4">
-          <GuardPortal onExit={() => { void signOut(); }} />
+          <GuardPortal onExit={() => void signOut()} />
         </div>
       </AppShell>
     );
   }
 
-  // Full screen/tab routing (B2 restore): dashboard, checkin, sites, roster,
-  // incidents, people, armoury, reports and gate log. The Command Center
-  // drawer remains available from every screen.
+  // Screens are NOT keyed on dataVersion: a background sync must not wipe a half-filled form.
   let screen: React.ReactNode;
   switch (activeTab) {
     case "checkin":
       screen = <PatrolCheckIn />;
       break;
     case "sites-qr":
-      screen = <SiteList onSelectSite={() => {}} onEditSite={() => {}} onAddSite={() => {}} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      screen = (
+        <SitesScreen
+          view={sitesView}
+          setView={setSitesView}
+          subState={subResult?.state}
+          unpaidBalance={unpaidBalance}
+        />
+      );
       break;
     case "roster":
       screen = <DeploymentRoster />;
       break;
     case "incidents":
-      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      screen = <IncidentsScreen onDone={() => handleNavigate("dashboard")} />;
       break;
     case "people":
-      screen = <PeopleManager />;
+      screen = <PeopleScreen />;
       break;
     case "armoury":
       screen = <ArmouryLedger />;
@@ -177,21 +242,26 @@ export default function App() {
       screen = <MorningReport subState={subResult?.state} unpaidBalance={unpaidBalance} />;
       break;
     case "gate-log":
-      screen = <VisitorGateLog onBack={() => setActiveTab("dashboard")} onNavigate={handleNavigate} />;
-      break;
-    case "command":
-      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
+      screen = <VisitorGateLog onBack={goBack} onNavigate={handleNavigate} />;
       break;
     default:
-      screen = <Dashboard onNavigate={handleNavigate} subState={subResult?.state} unpaidBalance={unpaidBalance} />;
-      break;
+      screen = (
+        <>
+          <Dashboard
+            key={dataVersion}
+            onNavigate={handleNavigate}
+            subState={subResult?.state}
+            unpaidBalance={unpaidBalance}
+          />
+          <p className="text-center text-[0.6875rem] text-slate-400">Version {brand.version}</p>
+        </>
+      );
   }
 
-  // Main role-agnostic dashboard / command hub page — render with ErrorBoundary
   return (
     <ErrorBoundary onReload={() => window.location.reload()}>
-      <AppShell activeTab={activeTab} onNavigate={handleNavigate}>
-        <div key={dataVersion} className="space-y-4">
+      <AppShell activeTab={activeTab} onNavigate={handleNavigate} onBack={activeTab !== "dashboard" ? goBack : undefined}>
+        <div className="space-y-4">
           {screen}
           <CommandCenterDrawer
             open={showCommandDrawer}

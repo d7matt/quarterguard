@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrandLockup } from "./BrandMark";
 import { BottomNav } from "./BottomNav";
-import { brand, type TabId } from "../brand";
+import { type TabId } from "../brand";
 import { isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../lib/auth";
 import { RoleAuthModal } from "./auth/RoleAuthModal";
 
@@ -10,10 +10,22 @@ type AppShellProps = {
   onNavigate: (tab: TabId) => void;
   children: React.ReactNode;
   hideNav?: boolean;
+  onBack?: () => void; // shows a Back button in the header
 };
 
-export function AppShell({ activeTab, onNavigate, children, hideNav = false }: AppShellProps) {
+export function AppShell({ activeTab, onNavigate, children, hideNav = false, onBack }: AppShellProps) {
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-slate-100">
@@ -27,27 +39,38 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false }: A
 
         <header className="border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
           <div className="flex items-center justify-between gap-2 px-4 py-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <BrandLockup />
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[0.6875rem] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full whitespace-nowrap">
-                  v{brand.version}
-                </span>
-                <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[0.6875rem] font-semibold text-emerald-900 ring-1 ring-emerald-200">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Online
-                </span>
-              </div>
+            <div className="flex min-w-0 items-center gap-2">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  aria-label="Back"
+                  className="h-11 w-11 shrink-0 rounded-full bg-slate-100 text-2xl font-bold text-navy-950"
+                >
+                  ←
+                </button>
+              )}
+              <BrandLockup hideMark={!!onBack} />
             </div>
-            {(isSupabaseAuthenticated() || isDemoSandboxActivated()) && (
-              <button
-                type="button"
-                onClick={() => { void signOut(); }}
-                className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold ring-1 ${
+                  online ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-amber-300"
+                }`}
               >
-                Sign Out
-              </button>
-            )}
+                <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`} />
+                {online ? "Online" : "Offline"}
+              </span>
+              {(isSupabaseAuthenticated() || isDemoSandboxActivated()) && (
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
           </div>
         </header>
 

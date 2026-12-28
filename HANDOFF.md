@@ -22,3 +22,18 @@
 3. **Version Bump & Verification:**
    - Bumped version to `4.2.1` (`versionCode 421`, `versionName "4.2.1"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Verified `npx tsc --noEmit`, `npx vitest run` (20 test files, 172 tests passing), `npm run build`, and `npx cap sync`.
+
+## V4.2.2 Claude UI & Navigation Merge Summary
+1. **Sites, Incidents & Staff Navigation Fixes (`src/App.tsx`):**
+   - Added `SitesScreen` (`SitesView` state: `list` / `form` / `qr`) wiring `SiteList` QR Code, Edit, and `+ Add Site` handlers to `QrView` and `SiteForm` (while forwarding `subState` and `unpaidBalance`).
+   - Added `IncidentsScreen` loading sites and rendering `IncidentReportForm` on the `incidents` tab.
+   - Added `PeopleScreen` rendering `AddGuardForm` above `PeopleManager`, refreshing the list on add via `key={added}`.
+   - Added tab navigation `history`, top-left on-screen Back button (`onBack`) on every staff screen except Home (stepping back from `CommandCenterDrawer`, `SiteForm`/`QrView` to `SiteList`, then prior tab/Home), and Android hardware back button handling via `@capacitor/app` (`CapacitorApp.addListener("backButton", ...)`), exiting only from Home.
+   - Preserved `dataVersion` scoping on `Dashboard` only (so background sync does not wipe forms), kept `subscription.ts` 3-stage enforcement (`SUSPENDED` lockout screen + `subState`/`unpaidBalance` props to `Dashboard`, `ClientPortal`, `SiteList`, `MorningReport`), `VisitorGateLog` route, and removed the unsafe `"c-ntinda"` fallback on `ClientPortal`.
+2. **Cleaner Header, BrandMark & AddGuardForm:**
+   - Updated `src/components/BrandMark.tsx` to display `Zamu by QuarterGuard` + tagline and support `hideMark` when the Back button is shown.
+   - Updated `src/components/AppShell.tsx` with the top-left Back button, live `Online`/`Offline` status listener, and preserved Sign Out button; moved `Version {brand.version}` to the bottom of Home in `src/App.tsx`.
+   - Added `src/components/people/AddGuardForm.tsx` with Claude's simple form layout plus our `GuardSpecialization` dropdown (`UNARMED`, `ARMED`, `K9_HANDLER`, `VIP_CPO`, `ESCORT_CIT`, `EVENT_STEWARD`).
+3. **Version Bump & Verification:**
+   - Bumped version to `4.2.2` (`versionCode 422`, `versionName "4.2.2"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (20 test files, 172 tests passing), `npm run build` (built in 1.66s), and `npx cap sync` (synced in 0.483s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
