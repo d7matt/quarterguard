@@ -202,6 +202,8 @@ describe("AskariSetup export / import", () => {
     expect(setup.sites).toHaveLength(1);
     expect(setup.guards).toHaveLength(1);
     expect(setup.schemaVersion).toBe(1);
+    expect(setup.guards[0].pinHash).toBeUndefined();
+    expect(setup.guards[0].pinSalt).toBeUndefined();
   });
 
   it("serializes and deserializes askari_setup.json", () => {

@@ -384,8 +384,8 @@ describe("DEVICE_REBOOTED (non-blocking)", () => {
   });
 });
 
-describe("OUTSIDE_SHIFT (non-blocking)", () => {
-  it("flags when check-in outside shift (10:00, shift 20:00-06:00)", () => {
+describe("OUTSIDE_SHIFT (non-blocking, Africa/Kampala UTC+3)", () => {
+  it("flags when check-in outside shift (10:00 UTC = 13:00 EAT, shift 20:00-06:00)", () => {
     const flags = flagsOf({
       event: event({ deviceTimestampUtc: new Date("2026-12-25T10:00:00.000Z").toISOString() }),
       site: site({ shiftStart: "20:00", shiftEnd: "06:00" }),
@@ -393,7 +393,23 @@ describe("OUTSIDE_SHIFT (non-blocking)", () => {
     expect(flags).toContain("OUTSIDE_SHIFT");
   });
 
-  it("does not flag when within shift (02:00, overnight shift)", () => {
+  it("does not flag when within shift (17:30 UTC = 20:30 EAT, overnight shift 20:00-06:00)", () => {
+    const flags = flagsOf({
+      event: event({ deviceTimestampUtc: new Date("2026-12-25T17:30:00.000Z").toISOString() }),
+      site: site({ shiftStart: "20:00", shiftEnd: "06:00" }),
+    });
+    expect(flags).not.toContain("OUTSIDE_SHIFT");
+  });
+
+  it("flags when past shift end in EAT (03:30 UTC = 06:30 EAT, overnight shift 20:00-06:00)", () => {
+    const flags = flagsOf({
+      event: event({ deviceTimestampUtc: new Date("2026-12-26T03:30:00.000Z").toISOString() }),
+      site: site({ shiftStart: "20:00", shiftEnd: "06:00" }),
+    });
+    expect(flags).toContain("OUTSIDE_SHIFT");
+  });
+
+  it("does not flag when within shift (02:00 UTC = 05:00 EAT, overnight shift 20:00-06:00)", () => {
     const flags = flagsOf({
       event: event({ deviceTimestampUtc: new Date("2026-12-26T02:00:00.000Z").toISOString() }),
       site: site({ shiftStart: "20:00", shiftEnd: "06:00" }),

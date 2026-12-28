@@ -12,7 +12,7 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
-import { verifyGuardPin } from "../../lib/auth";
+import { verifyGuardPin, isSupabaseAuthenticated } from "../../lib/auth";
 import {
   PIN_MAX_WRONG_ATTEMPTS,
   getPinLockoutRemainingSec,
@@ -132,10 +132,13 @@ export function PatrolCheckIn({
   );
   const selectedGuardHasPin = !!(
     selectedGuard &&
-    selectedGuard.pinHash &&
-    selectedGuard.pinHash.length > 0 &&
-    selectedGuard.pinSalt &&
-    selectedGuard.pinSalt.length > 0
+    (
+      (isSupabaseAuthenticated() && isOnline()) ||
+      (selectedGuard.pinHash &&
+        selectedGuard.pinHash.length > 0 &&
+        selectedGuard.pinSalt &&
+        selectedGuard.pinSalt.length > 0)
+    )
   );
 
   // Initialize multi-checkpoint + post-orders-ack state when site/guard selection changes (V4 Wave 1).

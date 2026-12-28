@@ -1,9 +1,7 @@
 /**
- * Guard PIN hashing (PBKDF2-SHA256, 100,000 iterations) with backward-compatible
- * verification for legacy SHA-256 hashes, plus shared 5-attempt lockout helpers.
+ * Guard PIN hashing (PBKDF2-SHA256, 100,000 iterations) only.
+ * Legacy SHA-256 hashes are rejected for security.
  */
-
-import { sha256Hex } from "./hash";
 
 export const PIN_PBKDF2_ITERATIONS = 100_000;
 export const PIN_PBKDF2_PREFIX = "pbkdf2$";
@@ -68,7 +66,7 @@ export async function hashGuardPin(
 
 /**
  * Verify a 4-digit guard PIN against stored pinSalt/pinHash.
- * Supports both new PBKDF2 hashes (`pbkdf2$<iter>$<hex>`) and legacy SHA-256 hashes.
+ * Only PBKDF2-SHA256 hashes (`pbkdf2$<iter>$<hex>`) are accepted.
  */
 export async function verifyPinHash(
   pin: string,
@@ -77,19 +75,15 @@ export async function verifyPinHash(
 ): Promise<boolean> {
   if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
   if (!pinHash || pinHash.length === 0 || !pinSalt || pinSalt.length === 0) return false;
+  if (!pinHash.startsWith(PIN_PBKDF2_PREFIX)) return false;
   try {
-    if (pinHash.startsWith(PIN_PBKDF2_PREFIX)) {
-      const parts = pinHash.split("$");
-      if (parts.length !== 3) return false;
-      const iterations = Number.parseInt(parts[1], 10);
-      const expectedHex = parts[2];
-      if (!Number.isFinite(iterations) || iterations <= 0 || !expectedHex) return false;
-      const actualHex = await derivePbkdf2Hex(pin, pinSalt, iterations);
-      return constantTimeEqual(actualHex, expectedHex);
-    }
-    // Backward-compatible legacy SHA-256 check
-    const expected = await sha256Hex(`${pin}|${pinSalt}`);
-    return constantTimeEqual(expected, pinHash);
+    const parts = pinHash.split("$");
+    if (parts.length !== 3) return false;
+    const iterations = Number.parseInt(parts[1], 10);
+    const expectedHex = parts[2];
+    if (!Number.isFinite(iterations) || iterations <= 0 || !expectedHex) return false;
+    const actualHex = await derivePbkdf2Hex(pin, pinSalt, iterations);
+    return constantTimeEqual(actualHex, expectedHex);
   } catch {
     return false;
   }

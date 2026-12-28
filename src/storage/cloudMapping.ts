@@ -108,17 +108,23 @@ export const guardFromRow = (r: Row, old?: Guard): Guard => ({
   zoneId: opt(r.zone_id),
   name: r.full_name,
   badgeForceId: r.force_number ?? "",
-  role: r.role,
+  role: r.role ?? old?.role ?? "GUARD",
   specialization: r.specialization ?? old?.specialization,
-  pinSalt: r.pin_salt,
-  pinHash: r.pin_hash,
-  nin: opt(r.nin),
-  nssfNumber: opt(r.nssf_number),
+  // Never pull or store guard secrets (pin_salt, pin_hash, nin, nssf_number) from the server.
+  pinSalt: old?.pinSalt ?? "",
+  pinHash: old?.pinHash ?? "",
+  nin: old?.nin,
+  nssfNumber: old?.nssfNumber,
   policeVettingStatus: r.police_vetting_status,
   vettingExpiryDate: opt(r.vetting_expiry_date),
   trainingCompleted: typeof r.training_completed === "boolean" ? r.training_completed : old?.trainingCompleted ?? false,
-  issuedKit: r.issued_kit ?? [],
-  standbyAvailable: r.standby_available,
+  issuedKit: r.issued_kit ?? old?.issuedKit ?? [],
+  standbyAvailable:
+    typeof r.is_standby === "boolean"
+      ? r.is_standby
+      : typeof r.standby_available === "boolean"
+        ? r.standby_available
+        : old?.standbyAvailable ?? false,
   careerRank: r.career_rank ?? old?.careerRank ?? "PROBATIONARY",
   completedDrillsCount:
     typeof r.completed_drills_count === "number"

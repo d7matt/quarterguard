@@ -1,7 +1,44 @@
 import "fake-indexeddb/auto"; // Makes Dexie/IndexedDB available in Node/jsdom.
 import { render, waitFor, screen } from "@testing-library/react";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+vi.mock("./lib/supabase", () => {
+  const membership = {
+    company_id: "comp-test",
+    role: "MANAGER",
+    region_id: null,
+    zone_id: null,
+    client_id: null,
+    can_patrol: false,
+    is_platform_admin: false,
+    is_active: true,
+  };
+  return {
+    isCloudConfigured: () => true,
+    supabase: {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: "u-mgr-1", email: "manager@test.local" } } },
+          error: null,
+        }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+      },
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              single: async () => ({ data: table === "user_memberships" ? membership : null, error: null }),
+            }),
+            single: async () => ({ data: table === "user_memberships" ? membership : null, error: null }),
+          }),
+          then: (resolve: any) => resolve({ data: [], error: null }),
+        }),
+      }),
+    },
+  };
+});
+
 import App from "./App";
-import { describe, it, expect, beforeEach } from "vitest";
 
 describe("Auth Flow — Empty Database", () => {
   beforeEach(() => {

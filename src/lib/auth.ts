@@ -54,20 +54,23 @@ export function getAuthContext(): AuthContext | null {
   if (typeof localStorage === "undefined") return null;
   const cloudAuth = localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1";
   if (cloudAuth) {
-    const cachedPlatformAdmin = localStorage.getItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN) === "1";
+    const storedRole = localStorage.getItem(LOCAL_CLOUD_AUTH_ROLE) ?? "";
+    if (!VALID_ROLES.includes(storedRole as Role)) {
+      clearCloudAuthContext();
+      return null;
+    }
+    // Never trust zamu_cloud_auth_platform_admin blindly from localStorage.
+    // Privilege flags stay false until verified against public.user_memberships on the server.
     return {
       userId: localStorage.getItem(LOCAL_CLOUD_AUTH_USER) ?? "cloud-user",
       email: localStorage.getItem(LOCAL_CLOUD_AUTH_EMAIL) ?? "cloud-user@demo",
       membership: {
         companyId: localStorage.getItem(LOCAL_CLOUD_AUTH_COMPANY) ?? "",
-        role: (() => {
-          const stored = localStorage.getItem(LOCAL_CLOUD_AUTH_ROLE) ?? "";
-          return VALID_ROLES.includes(stored as Role) ? (stored as Role) : "MANAGER";
-        })(),
+        role: storedRole as Role,
         regionId: localStorage.getItem(LOCAL_CLOUD_AUTH_REGION) || null,
         zoneId: localStorage.getItem(LOCAL_CLOUD_AUTH_ZONE) || null,
         clientId: localStorage.getItem(LOCAL_CLOUD_AUTH_CLIENT) || null,
-        isPlatformAdmin: cachedPlatformAdmin,
+        isPlatformAdmin: false,
       },
       regions: [
         { id: "reg-kampala", name: "Kampala Central" },
@@ -79,7 +82,7 @@ export function getAuthContext(): AuthContext | null {
         { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
       ],
       isSupabaseAuthenticated: true,
-      isPlatformAdmin: cachedPlatformAdmin,
+      isPlatformAdmin: false,
     };
   }
   const localRole = localStorage.getItem(LOCAL_ROLE_KEY) as Role | null;
@@ -278,17 +281,143 @@ export async function signOut(opts?: { skipFlush?: boolean }): Promise<void> {
   listeners.forEach((notify) => notify(null));
 }
 
-/** Verify a guard's 4-digit PIN using PBKDF2-SHA256 (with legacy SHA-256 backward compatibility). */
+/**
+ * Verify a guard's 4-digit PIN.
+ * When online and cloud-authenticated, verify via `supabase.rpc('verify_guard_pin')`
+ * so the server enforces PIN lockout and secrets never sit on shared field phones.
+ * Fall back to local PBKDF2 only if the guard was created locally offline and has
+ * not synced yet (or when running offline / in local demo mode).
+ */
 export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean> {
-  return verifyPinHash(pin, guard.pinSalt ?? "", guard.pinHash ?? "");
+  if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+  const hasLocalHash = Boolean(guard.pinSalt && guard.pinHash);
+
+  if (online && supabase && isSupabaseAuthenticated()) {
+    try {
+      const { data, error } = await supabase.rpc("verify_guard_pin", {
+        p_guard_id: guard.id,
+        p_pin: pin,
+      });
+      if (!error && data !== null && data !== undefined) {
+        if (typeof data === "boolean") return data;
+        if (typeof data === "object") {
+          const obj = data as { ok?: boolean; valid?: boolean; verified?: boolean };
+          return Boolean(obj.ok ?? obj.valid ?? obj.verified);
+        }
+        return false;
+      }
+      // Never fall back locally if the server explicitly rejects/locks out the attempt.
+      const msg = String(error?.message ?? "").toLowerCase();
+      if (msg.includes("lock") || msg.includes("too many") || msg.includes("attempt")) {
+        return false;
+      }
+    } catch {
+      // Network or RPC error: only allow local PBKDF2 if the guard was created offline locally.
+    }
+  }
+
+  // Offline / local demo / unsynced locally-created guard fallback (PBKDF2 only).
+  if (hasLocalHash) {
+    return verifyPinHash(pin, guard.pinSalt ?? "", guard.pinHash ?? "");
+  }
+  return false;
+}
+
+/**
+ * Server-authoritative session restore: verifies active membership in
+ * `public.user_memberships` (`is_active = true`) before trusting role or
+ * platform-admin flags. Immediately clears stale privilege flags if the
+ * session is missing, unverified, or inactive.
+ */
+export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
+  if (!supabase) return getAuthContext();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return getAuthContext();
+  }
+  try {
+    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+    const user = sessionData?.session?.user;
+    if (sessionErr || !user) {
+      if (typeof localStorage !== "undefined" && localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1") {
+        clearCloudAuthContext();
+        listeners.forEach((notify) => notify(null));
+      }
+      return null;
+    }
+
+    const { data: m, error: mError } = await supabase
+      .from("user_memberships")
+      .select("company_id, role, region_id, zone_id, client_id, can_patrol, is_platform_admin, is_active")
+      .eq("user_id", user.id)
+      .eq("is_active", true)
+      .single();
+
+    if (mError || !m || (m as { is_active?: boolean }).is_active !== true) {
+      clearCloudAuthContext();
+      listeners.forEach((notify) => notify(null));
+      return null;
+    }
+
+    const isAdmin = Boolean(m.is_platform_admin);
+    const membership: Membership = {
+      companyId: m.company_id,
+      role: m.role as Role,
+      regionId: m.region_id,
+      zoneId: m.zone_id,
+      clientId: m.client_id,
+      canPatrol: m.can_patrol,
+      isPlatformAdmin: isAdmin,
+    };
+
+    const { data: regs } = await supabase.from("regions").select("id, name");
+    const { data: zns } = await supabase.from("zones").select("id, region_id, name");
+
+    const context: AuthContext = {
+      userId: user.id,
+      email: user.email ?? "",
+      membership,
+      regions: (regs ?? []).map((r: any) => ({ id: r.id, name: r.name })),
+      zones: (zns ?? []).map((z: any) => ({ id: z.id, regionId: z.region_id, name: z.name })),
+      isSupabaseAuthenticated: true,
+      isPlatformAdmin: isAdmin,
+    };
+
+    setCloudAuthContext(
+      membership.role,
+      membership.regionId ?? null,
+      membership.zoneId ?? null,
+      membership.companyId,
+      membership.clientId ?? null,
+      isAdmin,
+    );
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, context.email);
+      localStorage.setItem(LOCAL_CLOUD_AUTH_USER, user.id);
+    }
+    current = context;
+    listeners.forEach((notify) => notify(context));
+    return context;
+  } catch {
+    // On transient network error, never elevate privileges from localStorage.
+    return getAuthContext();
+  }
 }
 
 export function subscribeToAuth(callback: (auth: AuthContext | null) => void) {
   listeners.add(callback);
   if (supabase) {
-    const { data } = supabase.auth.onAuthStateChange((_event, _session) => {
+    if (typeof localStorage !== "undefined" && localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1") {
+      void verifyAndRestoreSession();
+    }
+    const { data } = supabase.auth.onAuthStateChange((event, _session) => {
+      if (event === "SIGNED_OUT") {
+        clearCloudAuthContext();
+        callback(null);
+        return;
+      }
       current = null; // force re-fetch
-      callback(getAuthContext());
+      void verifyAndRestoreSession();
     });
     return () => {
       listeners.delete(callback);

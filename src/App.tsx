@@ -213,8 +213,7 @@ export default function App() {
   if (isSuspended) {
     const dutyOfficerPhone = getOpsManagerPhone().trim();
     const ccBackups = getCommandCenterContacts().filter((c) => !c.isPrimary);
-    const sosTargetPhone = dutyOfficerPhone || "+256762900282";
-    const usingDutyOfficer = dutyOfficerPhone.length > 0;
+    const hasDutyOfficer = dutyOfficerPhone.length > 0;
 
     const getLiveGpsText = async (): Promise<string> => {
       try {
@@ -237,15 +236,18 @@ export default function App() {
     };
 
     const sendEmergencySosSms = async () => {
+      if (!hasDutyOfficer) return;
       const gpsText = await getLiveGpsText();
       const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
-      window.location.href = `sms:${sosTargetPhone}?body=${encodeURIComponent(body)}`;
+      window.location.href = `sms:${dutyOfficerPhone}?body=${encodeURIComponent(body)}`;
     };
 
     const sendEmergencySosWhatsApp = async (phone?: string) => {
+      const target = (phone ?? dutyOfficerPhone).trim();
+      if (!target) return;
       const gpsText = await getLiveGpsText();
       const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
-      await sendWhatsAppAlert(phone || sosTargetPhone, body);
+      await sendWhatsAppAlert(target, body);
     };
 
     return (
@@ -263,26 +265,33 @@ export default function App() {
           </div>
           <div className="mt-4 pt-4 border-t border-slate-800">
             <div className="text-sm text-slate-500 mb-1">
-              {usingDutyOfficer ? "Command Center #1 (Primary SOS)" : "Support Contact (No Command Center set)"}
+              {hasDutyOfficer ? "Command Center #1 (Primary SOS)" : "SOS Unavailable"}
             </div>
-            <div className="text-lg font-bold">
-              {usingDutyOfficer ? dutyOfficerPhone : "QuarterGuard: +256 762 900 282"}
+            <div className={`text-lg font-bold ${hasDutyOfficer ? "text-white" : "text-amber-400"}`}>
+              {hasDutyOfficer ? dutyOfficerPhone : "Configure Control Room Duty Officer Phone"}
             </div>
           </div>
         </div>
 
         <div className="w-full max-w-sm space-y-3">
+          {!hasDutyOfficer && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-200">
+              Configure Control Room Duty Officer Phone before SOS can be sent.
+            </p>
+          )}
           <button
             type="button"
+            disabled={!hasDutyOfficer}
             onClick={() => void sendEmergencySosSms()}
-            className="w-full py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
+            className="w-full py-4 bg-red-600 hover:bg-red-700 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-xl font-bold text-lg transition-colors"
           >
             Emergency SOS Only (SMS + GPS)
           </button>
           <button
             type="button"
+            disabled={!hasDutyOfficer}
             onClick={() => void sendEmergencySosWhatsApp()}
-            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 rounded-xl font-semibold text-sm transition-colors"
+            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-xl font-semibold text-sm transition-colors"
           >
             Send SOS via WhatsApp (+ Live GPS)
           </button>

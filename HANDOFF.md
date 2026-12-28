@@ -1,5 +1,25 @@
 ﻿# HANDOFF.md
 
+## V4.8.0 Release Summary (Final Security & Sync Hardening)
+1. **Stop Downloading Guard Secrets to Field Phones (`src/storage/cloudSync.ts`, `src/storage/cloudMapping.ts`, `src/lib/pin.ts`, `src/lib/auth.ts`, `src/components/checkin/PatrolCheckIn.tsx`):**
+   - `cloudSync.ts` now selects only operational non-secret columns from `public.guards` (`GUARD_SYNC_COLUMNS`: `id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, is_active, updated_at`), dropping missing optional columns on older schemas without ever falling back to `select("*")`.
+   - `guardFromRow` in `src/storage/cloudMapping.ts` never overwrites local records with `pin_hash`, `pin_salt`, `nin`, or `nssf_number` from the server.
+   - Removed the legacy SHA-256 fallback from `verifyPinHash()` in `src/lib/pin.ts` (PBKDF2-SHA256 only).
+   - Updated `verifyGuardPin()` in `src/lib/auth.ts` to verify guard PINs via `supabase.rpc('verify_guard_pin', { p_guard_id, p_pin })` when online & authenticated (falling back to local PBKDF2 only when offline or for unsynced locally-created guards, and never bypassing server lockouts).
+   - Updated `selectedGuardHasPin` in `src/components/checkin/PatrolCheckIn.tsx` so online cloud-authenticated guards without local `pinHash`/`pinSalt` can enter and verify their PIN against the server.
+2. **Server-Authoritative Session Restore & Conflict Resolution (`src/lib/auth.ts`, `src/storage/cloudSync.ts`, `src/lib/enrolment.ts`, `src/lib/exportImport.ts`):**
+   - In `src/lib/auth.ts`, stopped blindly trusting `zamu_cloud_auth_platform_admin` (and invalid roles) from `localStorage`. Added `verifyAndRestoreSession()` to verify active membership in `public.user_memberships` (`is_active = true`) on startup/auth state change and immediately clear stale privilege flags if missing, unverified, or inactive.
+   - In `src/storage/cloudSync.ts`, updated `syncTable()` so existing server rows are only uploaded when modified locally since the last server pull (and allowed by `localWins`), and let Postgres `now()` / server `updated_at` win on conflict for existing server rows.
+   - Stripped `pinHash` and `pinSalt` from `exportAskariSetup()` (`src/lib/enrolment.ts`) and `createExportBlob()` (`src/lib/exportImport.ts`) so backups/setup files never export credentials.
+3. **Africa/Kampala Shift Timezone, SOS Fallback & Badge URL (`src/lib/fraud.ts`, `src/App.tsx`, `src/components/common/CommandCenterDrawer.tsx`, `src/lib/guardBadge.ts`):**
+   - Updated `isOutsideShift()` and `UNMANNED_POST_ALERT` in `src/lib/fraud.ts` to use `Africa/Kampala` (UTC+3) hours via `kampalaMinutesOfDay()`.
+   - Removed QuarterGuard support phone (`+256762900282`) fallback for SOS on the suspended lockout screen in `src/App.tsx` and disabled SOS / WhatsApp buttons when `dutyOfficerPhone` is blank with a clear `"Configure Control Room Duty Officer Phone"` prompt.
+   - Verified `DEFAULT_PUBLIC_VERIFY_BASE_URL` in `src/lib/guardBadge.ts` remains `https://vercel.app` on native/localhost builds and builds `https://vercel.app/?verifyGuard=<id>`.
+4. **Version Bump, Tests & Verification:**
+   - Bumped version to `4.8.0` (`versionCode 480`, `versionName "4.8.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Updated `src/lib/pin.test.ts` (asserts legacy SHA-256 hashes are rejected), `src/lib/fraud.test.ts` (Africa/Kampala UTC+3 night-shift hours), `src/lib/shiftExport.test.ts` (setup export strips `pinHash`/`pinSalt`), `src/storage/cloudSync.multiDevice.test.ts` (second phone never downloads `pinHash`/`pinSalt`), and `src/App.authFlow.test.tsx` (mocks server-verified active session).
+   - Verified `npx tsc --noEmit` (0 errors) and `npx vitest run` (28 test files, 233 tests passing).
+
 ## V4.7.0 Pass C Summary (Sync Conflict Safety, PIN/Data Wipe, Occurrence Book Hashing & Subscription Enforcement)
 1. **Subscription Evaluator & Live Sync (`src/lib/subscription.ts`, `src/lib/subscription.test.ts`, `src/storage/cloudSync.ts`, `src/App.tsx`):**
    - Fixed all 4 edge cases in `evaluateSubscriptionState` (H6):

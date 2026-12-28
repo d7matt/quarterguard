@@ -22,7 +22,7 @@ export interface AskariSetupExport {
   guards: Guard[];
 }
 
-/** Manager: export askari_setup.json with company, active sites and guards. */
+/** Manager: export askari_setup.json with company, active sites and guards (secrets stripped). */
 export function exportAskariSetup(
   companyName: string,
   companyId: string,
@@ -35,7 +35,9 @@ export function exportAskariSetup(
     companyName,
     companyId,
     sites: [...sites].filter((s) => s.active),
-    guards: [...guards].filter((g) => g.active),
+    guards: [...guards]
+      .filter((g) => g.active)
+      .map(({ pinHash: _pinHash, pinSalt: _pinSalt, ...rest }) => rest as Guard),
   };
 }
 

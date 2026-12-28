@@ -10,7 +10,7 @@ import {
   verifyPinHash,
 } from "./pin";
 
-describe("guard PIN hashing & lockout (V4.7.0)", () => {
+describe("guard PIN hashing & lockout (V4.8.0)", () => {
   beforeEach(() => {
     if (typeof localStorage !== "undefined") localStorage.clear();
   });
@@ -23,10 +23,10 @@ describe("guard PIN hashing & lockout (V4.7.0)", () => {
     expect(await verifyPinHash("48", pinSalt, pinHash)).toBe(false);
   });
 
-  it("stays backward-compatible with legacy SHA-256 hashes", async () => {
+  it("rejects legacy SHA-256 hashes (PBKDF2-SHA256 only)", async () => {
     const salt = "legacy-salt";
     const legacyHash = await sha256Hex(`2580|${salt}`);
-    expect(await verifyPinHash("2580", salt, legacyHash)).toBe(true);
+    expect(await verifyPinHash("2580", salt, legacyHash)).toBe(false);
     expect(await verifyPinHash("9999", salt, legacyHash)).toBe(false);
   });
 

@@ -122,6 +122,7 @@ function extractMissingColumn(err: any): string | null {
   const msg = String(err?.message ?? "");
   const match =
     msg.match(/has no column ([a-z0-9_]+)/i) ??
+    msg.match(/no column ([a-z0-9_]+)/i) ??
     msg.match(/Could not find the '([a-z0-9_]+)' column/i) ??
     msg.match(/column "([a-z0-9_]+)" of relation/i);
   return match ? match[1] : null;
@@ -243,20 +244,49 @@ const LEAVE_WRITERS = ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR"];
 const PAGE = 500;
 const OWNER_KEY = "askaripulse:ownerCompany";
 
-async function fetchAll(table: string, column: string, value: string, idColumn = "id"): Promise<any[]> {
+const OPTIONAL_GUARD_SELECT_COLUMNS = new Set([
+  "specialization",
+  "career_rank",
+  "completed_drills_count",
+  "training_completed",
+  "is_standby",
+]);
+
+async function fetchAll(table: string, column: string, value: string, idColumn = "id", columns = "*"): Promise<any[]> {
+  let activeColumns = columns;
   const all: any[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase!
-      .from(table)
-      .select("*")
-      .eq(column, value)
-      .order(idColumn)
-      .range(from, from + PAGE - 1);
+    let data: any[] | null = null;
+    let error: any = null;
+    for (let attempt = 0; attempt <= OPTIONAL_GUARD_SELECT_COLUMNS.size; attempt += 1) {
+      const res = await supabase!
+        .from(table)
+        .select(activeColumns)
+        .eq(column, value)
+        .order(idColumn)
+        .range(from, from + PAGE - 1);
+      data = res.data;
+      error = res.error;
+      if (!error) break;
+      const missingCol = extractMissingColumn(error);
+      if (activeColumns !== "*" && missingCol && OPTIONAL_GUARD_SELECT_COLUMNS.has(missingCol)) {
+        activeColumns = activeColumns
+          .split(",")
+          .map((c) => c.trim())
+          .filter((c) => c !== missingCol)
+          .join(", ");
+        continue;
+      }
+      break;
+    }
     if (error) throw error;
     all.push(...(data ?? []));
     if ((data?.length ?? 0) < PAGE) return all;
   }
 }
+
+const GUARD_SYNC_COLUMNS =
+  "id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, is_active, updated_at";
 
 const later = (a?: string | null, b?: string | null) => new Date(a ?? 0).getTime() > new Date(b ?? 0).getTime();
 
@@ -264,6 +294,7 @@ interface TableSync {
   table: string;
   local: any; // Dexie table
   key?: string; // local primary key
+  columns?: string; // explicit select column list (defaults to "*")
   write: string[];
   toRow: (item: any) => Record<string, any>;
   fromRow: (row: any, old: any) => any;
@@ -271,10 +302,10 @@ interface TableSync {
   localWins?: (item: any, row: any) => boolean;
 }
 
-/** Download first, send only what is new or newer, then merge the rest into this phone. */
-async function syncTable(t: TableSync, companyId: string, role: string, result: SyncAllResult) {
+/** Download first, send only what is newly created offline or modified since last pull, then let server updated_at win on conflict. */
+async function syncTable(t: TableSync, companyId: string, role: string, result: SyncAllResult, lastPullAt?: string | null) {
   const key = t.key ?? "id";
-  const rows = await fetchAll(t.table, "company_id", companyId);
+  const rows = await fetchAll(t.table, "company_id", companyId, "id", t.columns ?? "*");
   const remote = new Map(rows.map((r) => [r.id, r]));
   const items: any[] = await t.local.toArray();
   const sent = new Set<string>();
@@ -282,7 +313,13 @@ async function syncTable(t: TableSync, companyId: string, role: string, result: 
   if (t.write.includes(role)) {
     const outgoing = items.filter((i) => {
       const row = remote.get(i[key]);
-      return !row || (t.localWins?.(i, row) ?? false);
+      if (!row) return true; // Newly created offline
+      // Only upload existing server rows if modified locally since the last server pull
+      // AND allowed to win under the table's conflict rule.
+      const localTs = i.updatedAt ?? i.updatedAtUtc ?? i.createdAt;
+      const modifiedSincePull = !lastPullAt || (Boolean(localTs) && later(localTs, lastPullAt));
+      if (!modifiedSincePull) return false;
+      return t.localWins?.(i, row) ?? false;
     });
     const failed = await upsertRows(t.table, outgoing.map(t.toRow), { onConflict: "id" });
     for (const item of outgoing) if (!failed.has(item[key])) sent.add(item[key]);
@@ -294,8 +331,7 @@ async function syncTable(t: TableSync, companyId: string, role: string, result: 
   for (const row of rows) {
     if (sent.has(row.id)) continue;
     const old = mine.get(row.id);
-    // Keep a newer local edit that this role is not allowed to upload.
-    if (old?.updatedAt && row.updated_at && later(old.updatedAt, row.updated_at)) continue;
+    // Server Postgres now() / updated_at always wins on conflict for existing server rows.
     await t.local.put(t.fromRow(row, old));
     result.pulled += 1;
   }
@@ -633,17 +669,19 @@ async function runSync(): Promise<SyncAllResult> {
     }
   };
 
+  const lastPullAt = await readMeta(DB_SYNC_KEY);
+
   if (role === "CLIENT") {
     await step("client_tickets", () => syncTickets(companyId, role, m.clientId, result));
     if (m.clientId) await step("client data", () => pullForClient(companyId, m.clientId!, result));
   } else {
-    const table = (t: TableSync) => step(t.table, () => syncTable(t, companyId, role, result));
+    const table = (t: TableSync) => step(t.table, () => syncTable(t, companyId, role, result, lastPullAt));
     const newer = (item: any, row: any) => later(item.updatedAt, row.updated_at);
 
     // Sites and guards go first: events, rosters and the rest refer to them.
     await table({ table: "sites", local: db.sites, write: FIELD_STAFF, localWins: newer,
       toRow: (s) => map.siteToRow(s, companyId), fromRow: map.siteFromRow });
-    await table({ table: "guards", local: db.guards, write: FIELD_STAFF, localWins: newer,
+    await table({ table: "guards", local: db.guards, columns: GUARD_SYNC_COLUMNS, write: FIELD_STAFF, localWins: newer,
       toRow: (g) => map.guardToRow(g, companyId), fromRow: map.guardFromRow });
 
     await step("patrol_events upload", async () => {
@@ -685,7 +723,7 @@ async function runSync(): Promise<SyncAllResult> {
           later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.time_out_utc ?? row.time_in_utc),
         toRow: (v) => map.visitorLogToRow(v, companyId),
         fromRow: map.visitorLogFromRow,
-      }, companyId, role, result);
+      }, companyId, role, result, lastPullAt);
     } catch {
       // Non-fatal: visitor_logs table may not exist in older schemas.
     }
@@ -820,7 +858,7 @@ async function runSync(): Promise<SyncAllResult> {
         localWins: (item: any, row: any) => later(item.updatedAt, row.updated_at),
         toRow: (reg) => map.regionToRow(reg, companyId),
         fromRow: map.regionFromRow,
-      }, companyId, role, result);
+      }, companyId, role, result, lastPullAt);
     } catch {
       // Non-fatal: regions manager columns may not exist in older schemas.
     }
@@ -833,7 +871,7 @@ async function runSync(): Promise<SyncAllResult> {
         localWins: (item: any, row: any) => later(item.updatedAt, row.updated_at),
         toRow: (z) => map.zoneToRow(z, companyId),
         fromRow: map.zoneFromRow,
-      }, companyId, role, result);
+      }, companyId, role, result, lastPullAt);
     } catch {
       // Non-fatal: zones manager columns may not exist in older schemas.
     }

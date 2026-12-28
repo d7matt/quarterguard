@@ -81,17 +81,23 @@ function hhmmToMinutes(value: string): number | null {
   return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
 }
 
-/** True when the UTC time-of-day falls outside [shiftStart, shiftEnd]. */
+/** Return local minutes since midnight in Africa/Kampala (EAT, UTC+3, no DST). */
+function kampalaMinutesOfDay(deviceTimeMs: number): number {
+  const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
+  const d = new Date(deviceTimeMs + KAMPALA_OFFSET_MS);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** True when the Africa/Kampala (UTC+3) time-of-day falls outside [shiftStart, shiftEnd]. */
 function isOutsideShift(deviceTimeMs: number, shiftStart: string, shiftEnd: string): boolean | null {
   const start = hhmmToMinutes(shiftStart);
   const end = hhmmToMinutes(shiftEnd);
   if (start === null || end === null) return null;
-  const d = new Date(deviceTimeMs);
-  const now = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const now = kampalaMinutesOfDay(deviceTimeMs);
   if (start < end) {
     return now < start || now >= end;
   }
-  // Overnight shift (e.g. 20:00-06:00).
+  // Overnight shift (e.g. 18:00-06:00 or 20:00-06:00).
   return now < start && now >= end;
 }
 
@@ -306,8 +312,7 @@ export function evaluateFraud(inputs: FraudInputs): FraudResult {
   if (site && site.active) {
     const shiftStartMins = hhmmToMinutes(site.shiftStart);
     if (shiftStartMins !== null) {
-      const d = new Date(deviceTimeMs);
-      const nowMins = d.getUTCHours() * 60 + d.getUTCMinutes();
+      const nowMins = kampalaMinutesOfDay(deviceTimeMs);
       // Check if we are within the first 30-60 mins of the shift
       let diff = nowMins - shiftStartMins;
       if (diff < 0) diff += 24 * 60; // handle wrap around
@@ -318,8 +323,7 @@ export function evaluateFraud(inputs: FraudInputs): FraudResult {
          const hasShiftStartEvent = previousEvents.some(e => {
             if (e.siteId !== site.id) return false;
             const et = toMs(e.deviceTimestampUtc) ?? 0;
-            const ed = new Date(et);
-            const em = ed.getUTCHours() * 60 + ed.getUTCMinutes();
+            const em = kampalaMinutesOfDay(et);
             let ediff = em - shiftStartMins;
             if (ediff < 0) ediff += 24 * 60;
             return ediff >= 0 && ediff < 30;

@@ -87,7 +87,8 @@ describe("sync against the real database schema", () => {
     expect((await syncAll()).errors).toEqual([]);
 
     const db = await getDatabase();
-    expect(await db.guards.get(GUARD)).toMatchObject({ name: "Nakato", badgeForceId: "GP-1", pinHash: "hash", active: true });
+    // V4.8.0: guard secrets (pinHash, pinSalt, nin, nssf_number) are never downloaded to field phones.
+    expect(await db.guards.get(GUARD)).toMatchObject({ name: "Nakato", badgeForceId: "GP-1", pinHash: "", pinSalt: "", active: true });
     expect(await db.sites.get(SITE)).toMatchObject({ name: "Kololo", gateCode: "ABCD2345EF", gateQrPayload: "AP1|ABCD2345EF" });
     expect(await db.logs.count()).toBe(1);
   });

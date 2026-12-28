@@ -14,7 +14,7 @@ export function createExportBlob(sites: Site[], guards: Guard[], logs: CheckInLo
     schemaVersion: DATA_SCHEMA_VERSION,
     exportTimestamp: new Date().toISOString(),
     sites: [...sites],
-    guards: [...guards],
+    guards: guards.map(({ pinHash: _pinHash, pinSalt: _pinSalt, ...rest }) => rest as Guard),
     logs: [...logs],
   };
 }

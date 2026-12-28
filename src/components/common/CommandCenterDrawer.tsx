@@ -50,7 +50,7 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         </div>
         {!getOpsManagerPhone() && (
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium">
-            ⚠️ Warning: No responder phone number is configured in settings!
+            ⚠️ Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts.
           </div>
         )}
 
@@ -105,10 +105,11 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         </button>
 
         <button
-          onClick={() => sendWhatsAppAlert(phone, msg)}
-          className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 flex items-center justify-center gap-2"
+          disabled={!phone}
+          onClick={() => phone && sendWhatsAppAlert(phone, msg)}
+          className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
-          <span>💬</span> WhatsApp Control Room / Duty Officer
+          <span>💬</span> {phone ? "WhatsApp Control Room / Duty Officer" : "Configure Control Room Duty Officer Phone"}
         </button>
 
         <a
