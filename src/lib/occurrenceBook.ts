@@ -7,9 +7,15 @@ import type { OccurrenceBookEntry } from "../types/domain";
 
 export const OB_GENESIS_PREV_HASH = "GENESIS";
 
+/** Normalizes ISO/Postgres timestamps (+00:00, missing ms, etc.) to canonical UTC ISO string. */
+export function normalizeObTimestamp(ts: string): string {
+  const parsed = new Date(ts);
+  return Number.isNaN(parsed.getTime()) ? ts : parsed.toISOString();
+}
+
 /** Formats an OB number like OB-20261228-001. */
 export function formatObNumber(occurredAtUtc: string, sequenceForDay: number): string {
-  const datePart = occurredAtUtc.slice(0, 10).replace(/-/g, "");
+  const datePart = normalizeObTimestamp(occurredAtUtc).slice(0, 10).replace(/-/g, "");
   return `OB-${datePart}-${String(sequenceForDay).padStart(3, "0")}`;
 }
 
@@ -35,7 +41,7 @@ export function computeObEntryHash(fields: {
     fields.recordedByName,
     fields.summary,
     fields.prevEntryHash,
-    fields.occurredAtUtc,
+    normalizeObTimestamp(fields.occurredAtUtc),
   ].join("|");
   return sha256Hex(payload);
 }
@@ -48,8 +54,10 @@ export interface ObChainVerification {
 }
 
 /**
- * Verifies the SHA-256 hash chain for a single site's OB entries.
- * Entries are sorted chronologically by occurredAtUtc, then obNumber, then id.
+ * Verifies the SHA-256 hash chain for a site's OB entries.
+ * Supports normalized timestamps (+00:00 vs .000Z) and multi-device
+ * per-device/site chains that may independently start from GENESIS or branch
+ * from a previously synced entry hash.
  */
 export async function verifyObChain(entries: OccurrenceBookEntry[]): Promise<ObChainVerification> {
   if (entries.length === 0) {
@@ -57,17 +65,17 @@ export async function verifyObChain(entries: OccurrenceBookEntry[]): Promise<ObC
   }
 
   const ordered = [...entries].sort((a, b) => {
-    const t = a.occurredAtUtc.localeCompare(b.occurredAtUtc);
+    const t = normalizeObTimestamp(a.occurredAtUtc).localeCompare(normalizeObTimestamp(b.occurredAtUtc));
     if (t !== 0) return t;
     const n = a.obNumber.localeCompare(b.obNumber);
     if (n !== 0) return n;
     return a.id.localeCompare(b.id);
   });
 
-  let expectedPrevHash = OB_GENESIS_PREV_HASH;
+  const knownHashes = new Set<string>([OB_GENESIS_PREV_HASH]);
 
   for (const entry of ordered) {
-    if (entry.prevEntryHash !== expectedPrevHash) {
+    if (!knownHashes.has(entry.prevEntryHash)) {
       return {
         intact: false,
         checkedCount: ordered.length,
@@ -97,7 +105,7 @@ export async function verifyObChain(entries: OccurrenceBookEntry[]): Promise<ObC
       };
     }
 
-    expectedPrevHash = entry.entryHash;
+    knownHashes.add(entry.entryHash);
   }
 
   return { intact: true, checkedCount: ordered.length };

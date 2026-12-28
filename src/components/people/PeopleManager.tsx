@@ -190,7 +190,15 @@ export function PeopleManager() {
 
           <ManagementBriefings />
 
-          <GuardProfileDrawer guard={selectedGuard} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+          <GuardProfileDrawer
+            guard={selectedGuard}
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            onUpdated={(updated) => {
+              setSelectedGuard(updated);
+              void loadGuards();
+            }}
+          />
         </>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
-import { sha256Hex } from "./hash";
+import { verifyPinHash } from "./pin";
+import { wipeLocalCompanyData } from "../storage/db";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
@@ -227,6 +228,13 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     isSupabaseAuthenticated: true,
     isPlatformAdmin: isAdmin,
   };
+  const previousCompanyId =
+    typeof localStorage !== "undefined" ? localStorage.getItem(LOCAL_CLOUD_AUTH_COMPANY) : null;
+  if (previousCompanyId && previousCompanyId !== membership.companyId) {
+    try {
+      await wipeLocalCompanyData();
+    } catch {}
+  }
   // Persist minimal cloud auth state so the session survives page reloads and the demo switcher stays locked down.
   // Store the REAL companyId from the Supabase membership (never 'comp-demo' in an authenticated session).
   setCloudAuthContext(
@@ -247,28 +255,32 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   return context;
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(opts?: { skipFlush?: boolean }): Promise<void> {
+  if (!opts?.skipFlush && supabase && isSupabaseAuthenticated()) {
+    try {
+      const { syncAll } = await import("../storage/cloudSync");
+      await syncAll();
+    } catch {
+      // Best-effort flush before wiping local company records.
+    }
+  }
   if (supabase) {
     try {
       await supabase.auth.signOut();
     } catch {}
   }
+  try {
+    await wipeLocalCompanyData();
+  } catch {}
   clearLocalRole();
   clearCloudAuthContext();
   current = null;
   listeners.forEach((notify) => notify(null));
 }
 
-/** Verify a guard's 4-digit PIN against stored pinSalt/pinHash (sha256). Falls back to accepting any 4-digit PIN when no hash is set (sandbox/demo guards). */
+/** Verify a guard's 4-digit PIN using PBKDF2-SHA256 (with legacy SHA-256 backward compatibility). */
 export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean> {
-  if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
-  if (!guard.pinHash || guard.pinHash.length === 0 || !guard.pinSalt || guard.pinSalt.length === 0) return false;
-  try {
-    const expected = await sha256Hex(`${pin}|${guard.pinSalt}`);
-    return expected === guard.pinHash;
-  } catch {
-    return false;
-  }
+  return verifyPinHash(pin, guard.pinSalt ?? "", guard.pinHash ?? "");
 }
 
 export function subscribeToAuth(callback: (auth: AuthContext | null) => void) {

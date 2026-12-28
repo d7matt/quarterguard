@@ -308,6 +308,7 @@ export interface VisitorLog {
   timeOutUtc?: string;
   approvedByHost: boolean;
   overstayFlagged?: boolean;
+  updatedAt?: string;
 }
 
 /** Masks a resident phone for routine guard views: first 3 digits + **** + last 3 digits. */
@@ -449,6 +450,7 @@ export interface StructuredIncident {
   patrolEventId?: string;
   schemaVersion: number;
   createdAt: string;
+  updatedAt?: string;
   /** Optional 30-second internal voice note (data URL). Strictly internal — excluded from ClientReportDTO. */
   audioNoteDataUrl?: string;
 }

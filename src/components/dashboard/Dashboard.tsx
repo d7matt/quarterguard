@@ -3,9 +3,10 @@ import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
 import { useEffect, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
-import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest } from "../../types/domain";
+import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest, PlatformAnnouncement } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
+import { supabase, isCloudConfigured } from "../../lib/supabase";
 import { isUserCcOnAlert } from "../../lib/whatsapp";
 import { canAccessHqConsole } from "../../lib/hq";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
@@ -34,6 +35,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const [invoices, setInvoices] = useState<ClientInvoice[]>([]);
   const [subscriptions, setSubscriptions] = useState<CompanySubscription[]>([]);
   const [extraGuardRequests, setExtraGuardRequests] = useState<ExtraGuardRequest[]>([]);
+  const [announcements, setAnnouncements] = useState<PlatformAnnouncement[]>([]);
   const [loading, setLoading] = useState(true);
 
   const auth = getAuthContext();
@@ -85,6 +87,33 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     setSubscriptions(sub);
     setExtraGuardRequests(egr);
     setLoading(false);
+
+    if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
+      void (async () => {
+        try {
+          const { data: annData, error: annErr } = await supabase!
+            .from("platform_announcements")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(5);
+          if (!annErr && Array.isArray(annData)) {
+            setAnnouncements(
+              annData
+                .map((a: any) => ({
+                  id: String(a.id),
+                  title: String(a.title ?? ""),
+                  message: String(a.message ?? ""),
+                  active: Boolean(a.active ?? a.is_active ?? false),
+                  createdAtUtc: String(a.created_at ?? new Date().toISOString()),
+                }))
+                .filter((a) => a.active),
+            );
+          }
+        } catch {
+          // Non-fatal: announcements table may not exist or device may be offline.
+        }
+      })();
+    }
   };
 
   useEffect(() => {
@@ -170,6 +199,22 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
             Launch →
           </span>
         </button>
+      )}
+      {!isGuardOrClient && announcements.length > 0 && (
+        <div className="space-y-2">
+          {announcements.map((a) => (
+            <div
+              key={a.id}
+              className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3.5 text-indigo-950 shadow-sm"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                Platform Announcement
+              </p>
+              <p className="text-sm font-bold">{a.title}</p>
+              <p className="text-xs text-indigo-900 mt-0.5">{a.message}</p>
+            </div>
+          ))}
+        </div>
       )}
       {isDirector && (
         <div className="bg-navy-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-lg border-l-4 border-emerald-500">

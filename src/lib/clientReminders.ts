@@ -1,4 +1,5 @@
 import { getDatabase } from "../storage/db";
+import { formatKampalaDate } from "./time";
 
 export interface ClientContract {
     id: string;
@@ -28,8 +29,8 @@ export async function checkProactiveReminders(clientId: string): Promise<string[
         reminders.push(`You have ${overdue.length} overdue invoice(s). Please settle to maintain service.`);
     }
 
-    // Standby Relief Check (assigned today)
-    const roster = await db.rosterAssignments.where('shiftDate').equals(now.toISOString().slice(0, 10)).toArray();
+    // Standby Relief Check (assigned today in EAT)
+    const roster = await db.rosterAssignments.where('shiftDate').equals(formatKampalaDate(now)).toArray();
     const clientSites = await db.sites.where('clientId').equals(clientId).toArray();
     const clientSiteIds = clientSites.map(s => s.id);
     const standbyAssignments = roster.filter(r => clientSiteIds.includes(r.siteId) && r.standbyGuardId);

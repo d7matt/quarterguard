@@ -35,11 +35,12 @@ export interface IncidentPatternReport {
   recommendations: string[];
 }
 
-export type SecurityHealthGrade = "A+" | "A" | "B" | "C";
+export type SecurityHealthGrade = "A+" | "A" | "B" | "C" | "N/A";
 
 export interface ClientSecurityHealthScore {
-  score: number;
+  score: number | null;
   grade: SecurityHealthGrade;
+  label: string;
   patrolScore: number;
   ticketScore: number;
   facilityScore: number;
@@ -181,6 +182,25 @@ export function computeClientSecurityHealthScore(
   facilityChecks: FacilityCheck[],
   tickets: ClientTicket[]
 ): ClientSecurityHealthScore {
+  if (
+    publishedEvents.length === 0 &&
+    facilityChecks.length === 0 &&
+    tickets.length === 0
+  ) {
+    return {
+      score: null,
+      grade: "N/A",
+      label: "Not enough data",
+      patrolScore: 0,
+      ticketScore: 0,
+      facilityScore: 0,
+      patrolClearPercent: 0,
+      resolvedTicketsPercent: 0,
+      facilityPassPercent: 0,
+      summary: "Not enough data yet. Scores appear once patrols, checks, or tickets are logged.",
+    };
+  }
+
   // 1. Patrol coverage quality (50 pts)
   const patrolClearPercent =
     publishedEvents.length === 0
@@ -223,6 +243,15 @@ export function computeClientSecurityHealthScore(
   const grade: SecurityHealthGrade =
     score >= 95 ? "A+" : score >= 85 ? "A" : score >= 70 ? "B" : "C";
 
+  const label =
+    grade === "A+"
+      ? "Outstanding"
+      : grade === "A"
+        ? "Strong"
+        : grade === "B"
+          ? "Good"
+          : "Attention needed";
+
   const summary =
     grade === "A+"
       ? "Outstanding site security posture across patrols, tickets, and facility care."
@@ -235,6 +264,7 @@ export function computeClientSecurityHealthScore(
   return {
     score,
     grade,
+    label,
     patrolScore,
     ticketScore,
     facilityScore,

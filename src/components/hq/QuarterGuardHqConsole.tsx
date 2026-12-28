@@ -243,52 +243,27 @@ export function QuarterGuardHqConsole() {
     setError(null);
     setNotice(null);
     try {
-      // 1. Create company record
-      const { data: comp, error: compErr } = await supabase
-        .from("companies")
-        .insert({
-          name: companyName.trim(),
-          duty_officer_phone: dutyOfficerPhone.trim() || null,
-          client_desk_phone: clientDeskPhone.trim() || null,
-        })
-        .select("id")
-        .single();
-      if (compErr || !comp) throw compErr ?? new Error("Failed to create company.");
-      const newCompanyId = String(comp.id);
-
-      // 2. Create initial region & zone
-      const { data: reg, error: regErr } = await supabase
-        .from("regions")
-        .insert({
-          company_id: newCompanyId,
-          name: regionName.trim() || "Central Region",
-        })
-        .select("id")
-        .single();
-      if (regErr) throw regErr;
-
-      if (reg?.id) {
-        const { error: zoneErr } = await supabase.from("zones").insert({
-          company_id: newCompanyId,
-          region_id: reg.id,
-          name: zoneName.trim() || "Kampala Central",
-        });
-        if (zoneErr) throw zoneErr;
-      }
-
-      // 3. Initialize subscription
       const days = PLAN_DEFAULTS[planCode].days;
       const expiresAt = addDaysIso(null, days);
-      const { error: subErr } = await supabase.from("company_subscriptions").insert({
-        company_id: newCompanyId,
-        plan_name: planCode,
-        status: "ACTIVE",
-        post_limit: Number(postLimit) || PLAN_DEFAULTS[planCode].postLimit,
-        monthly_rate_per_post_ugx: Number(ratePerPostUgx) || 0,
-        expires_at: expiresAt,
-        balance_ugx: 0,
+      const { data: rpcResult, error: rpcErr } = await supabase.rpc("hq_onboard_company", {
+        p_name: companyName.trim(),
+        p_duty_officer_phone: dutyOfficerPhone.trim() || null,
+        p_client_desk_phone: clientDeskPhone.trim() || null,
+        p_region_name: regionName.trim() || "Central Region",
+        p_zone_name: zoneName.trim() || "Kampala Central",
+        p_plan_name: planCode,
+        p_post_limit: Number(postLimit) || PLAN_DEFAULTS[planCode].postLimit,
+        p_monthly_rate_per_post_ugx: Number(ratePerPostUgx) || 0,
+        p_expires_at: expiresAt,
       });
-      if (subErr) throw subErr;
+      if (rpcErr) throw rpcErr;
+      const newCompanyId =
+        typeof rpcResult === "string"
+          ? rpcResult
+          : String((rpcResult as any)?.company_id ?? (rpcResult as any)?.id ?? "");
+      if (!newCompanyId) {
+        throw new Error("Onboarding RPC did not return a company ID.");
+      }
 
       const sql = buildDirectorInviteSql(
         newCompanyId,
@@ -339,25 +314,14 @@ export function QuarterGuardHqConsole() {
     setError(null);
     setNotice(null);
     try {
-      const { error: payErr } = await supabase.from("saas_payments").insert({
-        company_id: paymentTarget.companyId,
-        amount_ugx: Number(payAmountUgx) || 0,
-        payment_method: payMethod,
-        reference_code: payReference.trim(),
-        days_extended: payDays,
+      const { error: rpcErr } = await supabase.rpc("hq_record_payment", {
+        p_company_id: paymentTarget.companyId,
+        p_amount_ugx: Number(payAmountUgx) || 0,
+        p_payment_method: payMethod,
+        p_reference_code: payReference.trim(),
+        p_days_extended: payDays,
       });
-      if (payErr) throw payErr;
-
-      const nextExpiry = addDaysIso(paymentTarget.expiresAt, payDays);
-      const { error: subErr } = await supabase
-        .from("company_subscriptions")
-        .update({
-          status: "ACTIVE",
-          balance_ugx: 0,
-          expires_at: nextExpiry,
-        })
-        .eq("company_id", paymentTarget.companyId);
-      if (subErr) throw subErr;
+      if (rpcErr) throw rpcErr;
 
       setNotice(
         `Recorded ${formatUgx(payAmountUgx)} for ${paymentTarget.companyName} (+${payDays} days, ACTIVE).`,

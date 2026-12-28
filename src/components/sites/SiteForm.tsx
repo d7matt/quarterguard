@@ -1,7 +1,14 @@
 import { useState, useEffect, useRef } from "react";
 import type { Site, SiteInput, Checkpoint } from "../../types/domain";
-import { createSite, updateSite } from "../../storage/repositories/sites";
+import { createSite, updateSite, listSites } from "../../storage/repositories/sites";
 import { generateGateCode, makePayload } from "../../lib/qr";
+import { supabase, isCloudConfigured } from "../../lib/supabase";
+import { getAuthContext, isSupabaseAuthenticated } from "../../lib/auth";
+
+interface ClientOption {
+  clientId: string;
+  label: string;
+}
 
 const DEFAULT_CHECKPOINT: Checkpoint[] = [
   { id: "cp-main-gate", code: "MAIN-GATE", label: "Main Gate", sequenceOrder: 1 },
@@ -11,7 +18,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
   const [formData, setFormData] = useState<SiteInput>({
     name: site?.name || "",
     clientName: site?.clientName || "",
-    clientId: site?.clientId || "comp-default",
+    clientId: site?.clientId || "",
     areaZone: site?.areaZone || "",
     checkInIntervalMinutes: site?.checkInIntervalMinutes || 30,
     gateCode: site?.gateCode || generateGateCode(),
@@ -45,6 +52,58 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
   const [originalPostOrders, setOriginalPostOrders] = useState<string>(site?.postOrders ?? "");
 
   const [error, setError] = useState<string | null>(null);
+  const [clientOptions, setClientOptions] = useState<ClientOption[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadClients() {
+      const merged = new Map<string, ClientOption>();
+      try {
+        const localSites = await listSites();
+        for (const s of localSites) {
+          if (s.clientId && s.clientId !== "comp-default") {
+            merged.set(s.clientId, {
+              clientId: s.clientId,
+              label: s.clientName ? `${s.clientName} (${s.clientId.slice(0, 8)}…)` : s.clientId,
+            });
+          }
+        }
+      } catch {
+        // Ignore local read error
+      }
+
+      if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
+        const companyId = getAuthContext()?.membership?.companyId;
+        if (companyId) {
+          try {
+            const { data } = await supabase
+              .from("user_memberships")
+              .select("client_id, full_name")
+              .eq("company_id", companyId)
+              .eq("role", "CLIENT");
+            for (const row of data ?? []) {
+              if (row.client_id) {
+                merged.set(String(row.client_id), {
+                  clientId: String(row.client_id),
+                  label: row.full_name
+                    ? `${row.full_name} (${String(row.client_id).slice(0, 8)}…)`
+                    : String(row.client_id),
+                });
+              }
+            }
+          } catch {
+            // Non-fatal: keep local client options if offline or RLS blocks listing
+          }
+        }
+      }
+
+      if (active) setClientOptions(Array.from(merged.values()));
+    }
+    void loadClients();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // GPS best-fix countdown state (60 seconds, early accept after >= 3 readings)
   const [gpsReadings, setGpsReadings] = useState<{ lat: number; lng: number }[]>([]);
@@ -69,6 +128,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
         await updateSite(site.id, {
           name: formData.name,
           clientName: formData.clientName,
+          clientId: formData.clientId.trim(),
           areaZone: formData.areaZone,
           checkInIntervalMinutes: formData.checkInIntervalMinutes,
           active: formData.active,
@@ -119,6 +179,31 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
       <div>
         <label className="block text-xs font-medium text-slate-700">Client Name *</label>
         <input type="text" value={formData.clientName} onChange={e => setFormData({...formData, clientName: e.target.value})} className="w-full rounded-lg border p-2 text-sm" required />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Client Account (clientId)</label>
+        <select
+          value={clientOptions.some((o) => o.clientId === formData.clientId) ? formData.clientId : ""}
+          onChange={e => {
+            const selected = clientOptions.find((o) => o.clientId === e.target.value);
+            setFormData({
+              ...formData,
+              clientId: e.target.value,
+              clientName: formData.clientName || (selected ? selected.label.split(" (")[0] : ""),
+            });
+          }}
+          className="w-full rounded-lg border p-2 text-sm bg-white"
+        >
+          <option value="">— No linked client portal account —</option>
+          {clientOptions.map((opt) => (
+            <option key={opt.clientId} value={opt.clientId}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1 text-[11px] text-slate-500">
+          Links this site to a CLIENT login account so published logs, checks, and tickets sync end-to-end.
+        </p>
       </div>
       <div>
         <label className="block text-xs font-medium text-slate-700">Area / Zone *</label>

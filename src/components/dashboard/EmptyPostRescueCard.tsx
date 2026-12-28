@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { CheckInLog, Guard, RosterAssignment, Site } from "../../types/domain";
 import { findEmptyPostsForRescue } from "../../lib/rescue";
-import { updateRosterAssignment } from "../../storage/repositories/roster";
+import { formatKampalaDate } from "../../lib/time";
+import { createRosterAssignment, updateRosterAssignment } from "../../storage/repositories/roster";
 import { logAuditEvent } from "../../lib/audit";
 import { syncAll } from "../../storage/cloudSync";
 import { getAuthContext } from "../../lib/auth";
@@ -43,11 +44,23 @@ export function EmptyPostRescueCard({
     setDispatchingId(assignmentId);
     setNotice(null);
     try {
-      await updateRosterAssignment(assignmentId, {
-        assignedGuardId: guard.id,
-        standbyGuardId: guard.id,
-        status: "REPLACED",
-      });
+      if (assignmentId.startsWith("unassigned-")) {
+        const item = emptyPosts.find((p) => p.assignment.id === assignmentId);
+        await createRosterAssignment({
+          siteId: site.id,
+          shiftDate: item?.shiftDate ?? formatKampalaDate(),
+          shiftType: item?.shiftType ?? "NIGHT",
+          assignedGuardId: guard.id,
+          standbyGuardId: guard.id,
+          status: "REPLACED",
+        });
+      } else {
+        await updateRosterAssignment(assignmentId, {
+          assignedGuardId: guard.id,
+          standbyGuardId: guard.id,
+          status: "REPLACED",
+        });
+      }
       logAuditEvent("STANDBY_RESCUE", {
         actor: auth?.email ?? role ?? "MANAGER",
         reason: `Dispatched standby guard ${guard.name} to uncovered post ${site.name}`,

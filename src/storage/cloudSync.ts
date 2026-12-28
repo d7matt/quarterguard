@@ -17,7 +17,8 @@
  */
 
 import { supabase, isCloudConfigured } from "../lib/supabase";
-import { getAuthContext, isSupabaseAuthenticated } from "../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated, signOut } from "../lib/auth";
+import { listAuditEvents } from "../lib/audit";
 import { listLogs, getDatabase } from "./dataService";
 import { listExtraGuardRequests } from "./repositories/extraGuards";
 import { listGuardCommendations } from "./repositories/commendations";
@@ -108,6 +109,24 @@ export async function countUnsynced(): Promise<number> {
   return all.filter((l) => l.syncedAtUtc == null).length;
 }
 
+const OPTIONAL_NEW_COLUMNS = new Set([
+  "specialization",
+  "career_rank",
+  "monthly_rate_ugx",
+  "monthly_guard_wage_cost_ugx",
+  "monthly_kit_overhead_ugx",
+  "updated_at",
+]);
+
+function extractMissingColumn(err: any): string | null {
+  const msg = String(err?.message ?? "");
+  const match =
+    msg.match(/has no column ([a-z0-9_]+)/i) ??
+    msg.match(/Could not find the '([a-z0-9_]+)' column/i) ??
+    msg.match(/column "([a-z0-9_]+)" of relation/i);
+  return match ? match[1] : null;
+}
+
 /**
  * Upsert rows. If the database rejects the batch, retry one row at a time so a single
  * bad record cannot block the rest. Returns the ids that did NOT upload.
@@ -120,11 +139,27 @@ export async function upsertRows(
   const failed = new Map<string, string>();
   if (!rows.length || !supabase) return failed;
   const send = async (batch: Record<string, any>[]): Promise<any> => {
-    try {
-      return (await supabase!.from(table).upsert(batch, options)).error;
-    } catch (e) {
-      return e;
+    let payload = batch;
+    for (let attempt = 0; attempt <= OPTIONAL_NEW_COLUMNS.size; attempt += 1) {
+      let error: any;
+      try {
+        error = (await supabase!.from(table).upsert(payload, options)).error;
+      } catch (e) {
+        return e;
+      }
+      if (!error) return null;
+      const missingCol = extractMissingColumn(error);
+      if (missingCol && OPTIONAL_NEW_COLUMNS.has(missingCol)) {
+        payload = payload.map((row) => {
+          const copy = { ...row };
+          delete copy[missingCol];
+          return copy;
+        });
+        continue;
+      }
+      return error;
     }
+    return null;
   };
   const error = await send(rows);
   if (!error) return failed;
@@ -304,8 +339,159 @@ async function syncTickets(companyId: string, role: string, clientId: string | n
   }
 }
 
-async function pullForClient(clientId: string, result: SyncAllResult) {
+async function pullForClient(companyId: string, clientId: string, result: SyncAllResult) {
   const db = await getDatabase();
+  const now = nowIso();
+
+  // Pull the client's assigned sites so site pickers & names work on CLIENT devices.
+  try {
+    for (const r of await fetchAll("sites", "client_id", clientId)) {
+      const existing = await db.sites.get(r.id);
+      await db.sites.put(map.siteFromRow(r, existing));
+      result.pulled += 1;
+    }
+  } catch {
+    // Non-fatal: older schemas/RLS may restrict sites reads.
+  }
+
+  // Pull safe active guard names only (no NIN, NSSF, PIN, or phone).
+  try {
+    const { data: safeGuards, error: gErr } = await supabase!
+      .from("guards")
+      .select("id, full_name, force_number")
+      .eq("company_id", companyId)
+      .eq("is_active", true)
+      .range(0, PAGE - 1);
+    if (!gErr && safeGuards) {
+      for (const g of safeGuards) {
+        await db.guards.put({
+          id: String(g.id),
+          name: String(g.full_name ?? "Guard"),
+          badgeForceId: String(g.force_number ?? ""),
+          role: "GUARD",
+          pinSalt: "",
+          pinHash: "",
+          active: true,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 1,
+        });
+        result.pulled += 1;
+      }
+    }
+  } catch {
+    // Non-fatal: keep existing local guard cache.
+  }
+
+  // Upload extra_guard_requests and guard_commendations submitted from CLIENT device (C5).
+  try {
+    const localExtraGuards = (await listExtraGuardRequests()).filter(
+      (e) => e.clientId === clientId && e.syncedAtUtc == null,
+    );
+    if (localExtraGuards.length > 0) {
+      const failed = await upsertRows(
+        "extra_guard_requests",
+        localExtraGuards.map((e) => ({
+          id: e.id,
+          client_id: e.clientId,
+          company_id: companyId,
+          site_id: e.siteId,
+          specialization: e.specialization,
+          num_guards: e.numGuards,
+          start_date: e.startDate,
+          duration_hours: e.durationHours,
+          estimated_cost_ugx: e.estimatedCostUgx,
+          status: e.status,
+          created_at_utc: e.createdAtUtc,
+        })),
+        { onConflict: "id" },
+      );
+      for (const e of localExtraGuards) {
+        if (!failed.has(e.id)) {
+          await db.extraGuardRequests.update(e.id, { syncedAtUtc: now });
+          result.pushed += 1;
+        }
+      }
+    }
+
+    const { data: remoteExtraGuards, error: egErr } = await supabase!
+      .from("extra_guard_requests")
+      .select("*")
+      .eq("client_id", clientId)
+      .range(0, PAGE - 1);
+    if (!egErr && remoteExtraGuards) {
+      for (const row of remoteExtraGuards) {
+        await db.extraGuardRequests.put({
+          id: row.id,
+          clientId: row.client_id,
+          siteId: row.site_id,
+          specialization: row.specialization,
+          numGuards: row.num_guards,
+          startDate: row.start_date,
+          durationHours: row.duration_hours,
+          estimatedCostUgx: row.estimated_cost_ugx,
+          status: row.status,
+          createdAtUtc: row.created_at_utc,
+          syncedAtUtc: now,
+        });
+        result.pulled += 1;
+      }
+    }
+  } catch {
+    // Non-fatal: extra_guard_requests table may not exist in older schemas.
+  }
+
+  try {
+    const localCommendations = (await listGuardCommendations()).filter(
+      (c) => c.clientId === clientId && c.syncedAtUtc == null,
+    );
+    if (localCommendations.length > 0) {
+      const failed = await upsertRows(
+        "guard_commendations",
+        localCommendations.map((c) => ({
+          id: c.id,
+          client_id: c.clientId,
+          company_id: companyId,
+          guard_id: c.guardId,
+          rating: c.rating,
+          badge_tag: c.badgeTag,
+          comment: c.comment,
+          created_at_utc: c.createdAtUtc,
+        })),
+        { onConflict: "id" },
+      );
+      for (const c of localCommendations) {
+        if (!failed.has(c.id)) {
+          await db.guardCommendations.update(c.id, { syncedAtUtc: now });
+          result.pushed += 1;
+        }
+      }
+    }
+
+    const { data: remoteCommendations, error: commErr } = await supabase!
+      .from("guard_commendations")
+      .select("*")
+      .eq("client_id", clientId)
+      .range(0, PAGE - 1);
+    if (!commErr && remoteCommendations) {
+      for (const row of remoteCommendations) {
+        await db.guardCommendations.put({
+          id: row.id,
+          clientId: row.client_id,
+          guardId: row.guard_id,
+          rating: row.rating,
+          badgeTag: row.badge_tag,
+          comment: row.comment,
+          createdAtUtc: row.created_at_utc,
+          syncedAtUtc: now,
+        });
+        result.pulled += 1;
+      }
+    }
+  } catch {
+    // Non-fatal: guard_commendations table may not exist in older schemas.
+  }
+
   for (const r of await fetchAll("published_client_events", "client_id", clientId)) {
     await db.publishedClientEvents.put({
       id: r.id,
@@ -334,7 +520,6 @@ async function pullForClient(clientId: string, result: SyncAllResult) {
   // client_contracts is not downloaded: its columns do not match what the screen expects.
   // V4.4.0: Pull published facility care checks for the client portal (non-fatal if table not yet created).
   try {
-    const now = nowIso();
     for (const r of await fetchAll("facility_checks", "client_id", clientId)) {
       if (!r.published_to_client) continue;
       await db.facilityChecks.put(map.facilityCheckFromRow(r, now));
@@ -346,7 +531,6 @@ async function pullForClient(clientId: string, result: SyncAllResult) {
 
   // V4.6.0: Pull published rapid response dispatches for the client portal (non-fatal if table not yet created).
   try {
-    const now = nowIso();
     for (const r of await fetchAll("rapid_response_dispatches", "client_id", clientId)) {
       if (!r.published_to_client) continue;
       await db.rapidResponseDispatches.put(map.fromRemoteRapidResponse(r, now));
@@ -416,6 +600,30 @@ async function runSync(): Promise<SyncAllResult> {
   }
   await writeMeta(OWNER_KEY, companyId);
 
+  // H3: Re-check user_memberships.is_active during syncAll(); revoke immediately if deactivated.
+  if (ctx?.userId && supabase) {
+    try {
+      const { data: membershipRow, error: memErr } = await supabase
+        .from("user_memberships")
+        .select("is_active")
+        .eq("user_id", ctx.userId)
+        .eq("company_id", companyId)
+        .maybeSingle?.() ?? await supabase
+        .from("user_memberships")
+        .select("is_active")
+        .eq("user_id", ctx.userId)
+        .range(0, 0);
+      const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
+      if (!memErr && row && (row as { is_active?: boolean }).is_active === false) {
+        await signOut({ skipFlush: true });
+        throw new Error("Access Revoked — Contact HQ Admin");
+      }
+    } catch (e: any) {
+      if (e?.message?.includes("Access Revoked")) throw e;
+      // Non-fatal if table or column is unavailable (e.g. offline/older schema/test mock).
+    }
+  }
+
   // One failing table must not stop the others.
   const step = async (name: string, run: () => Promise<unknown>) => {
     try {
@@ -427,7 +635,7 @@ async function runSync(): Promise<SyncAllResult> {
 
   if (role === "CLIENT") {
     await step("client_tickets", () => syncTickets(companyId, role, m.clientId, result));
-    if (m.clientId) await step("client data", () => pullForClient(m.clientId!, result));
+    if (m.clientId) await step("client data", () => pullForClient(companyId, m.clientId!, result));
   } else {
     const table = (t: TableSync) => step(t.table, () => syncTable(t, companyId, role, result));
     const newer = (item: any, row: any) => later(item.updatedAt, row.updated_at);
@@ -450,18 +658,127 @@ async function runSync(): Promise<SyncAllResult> {
     await table({ table: "roster_assignments", local: db.rosterAssignments, write: FIELD_STAFF, localWins: newer,
       toRow: (a) => map.rosterToRow(a, companyId), fromRow: map.rosterFromRow });
     await table({ table: "incidents", local: db.incidents, key: "incidentId", write: FIELD_STAFF,
+      localWins: (i: any, row: any) => later(i.updatedAt ?? i.createdAt, row.updated_at),
       toRow: (i) => map.incidentToRow(i, companyId, ctx!.userId),
-      fromRow: (row, old) => old ?? map.incidentFromRow(row) });
+      fromRow: (row, old) =>
+        old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row) });
     await table({ table: "armoury_logs", local: db.armouryLogs, write: FIELD_STAFF,
-      localWins: (a, row) => !!a.returnedAtUtc && !row.returned_at_utc,
+      localWins: (a, row) => !!a.returnedAtUtc && !row.returned_at_utc && (!row.updated_at || !later(row.updated_at, a.returnedAtUtc)),
       toRow: (a) => map.armouryToRow(a, companyId), fromRow: map.armouryFromRow });
     await table({ table: "pay_statements", local: db.payStatements, write: PAY_WRITERS,
-      localWins: (p, row) => !!p.acknowledgedAtUtc && !row.acknowledged_at_utc,
+      localWins: (p, row) => !!p.acknowledgedAtUtc && !row.acknowledged_at_utc && (!row.updated_at || !later(row.updated_at, p.acknowledgedAtUtc)),
       toRow: (p) => map.payToRow(p, companyId), fromRow: map.payFromRow });
     await table({ table: "leave_requests", local: db.leaveRequests, write: LEAVE_WRITERS,
       localWins: (l, row) => l.status !== "PENDING" && row.status === "PENDING",
-      toRow: (l) => map.leaveToRow(l, companyId), fromRow: map.leaveFromRow });
+      toRow: (l) => map.leaveToRow(l, companyId),
+      fromRow: (row, old) =>
+        row.status !== "PENDING" ? map.leaveFromRow(row, old) : old && old.status !== "PENDING" ? old : map.leaveFromRow(row, old) });
     await step("client_tickets", () => syncTickets(companyId, role, null, result));
+
+    // H2: Sync visitor_logs and audit_logs (non-fatal if tables do not exist in older schemas).
+    try {
+      await syncTable({
+        table: "visitor_logs",
+        local: db.visitorLogs,
+        write: FIELD_STAFF,
+        localWins: (v: any, row: any) =>
+          later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.time_out_utc ?? row.time_in_utc),
+        toRow: (v) => map.visitorLogToRow(v, companyId),
+        fromRow: map.visitorLogFromRow,
+      }, companyId, role, result);
+    } catch {
+      // Non-fatal: visitor_logs table may not exist in older schemas.
+    }
+
+    try {
+      const localAudits = listAuditEvents();
+      if (localAudits.length > 0 && FIELD_STAFF.includes(role)) {
+        const failed = await upsertRows(
+          "audit_logs",
+          localAudits.map((e) => map.auditLogToRow(e, companyId)),
+          { onConflict: "id", ignoreDuplicates: true },
+        );
+        result.pushed += localAudits.length - failed.size;
+      }
+    } catch {
+      // Non-fatal: audit_logs table may not exist in older schemas.
+    }
+
+    // V4.7.0 Pass B: Push supervisor-approved published_client_events & client_notifications from staff devices.
+    if (FIELD_STAFF.includes(role)) {
+      await step("published_client_events", async () => {
+        const localEvents = await db.publishedClientEvents.toArray();
+        const sitesById = new Map((await db.sites.toArray()).map((s) => [s.id, s]));
+        const outgoing: Record<string, any>[] = [];
+        for (const ev of localEvents) {
+          const validClientId = map.uuidOrNull(ev.clientId);
+          if (!validClientId) continue;
+          let eventId = ev.id;
+          if (!map.uuidOrNull(eventId)) {
+            const newId = createId();
+            await db.publishedClientEvents.delete(ev.id);
+            await db.publishedClientEvents.put({ ...ev, id: newId });
+            eventId = newId;
+          }
+          outgoing.push({
+            id: eventId,
+            company_id: companyId,
+            client_id: validClientId,
+            source_event_id: eventId,
+            site_name: sitesById.get(ev.siteId)?.name ?? ev.siteId,
+            occurred_at_utc: ev.timestampUtc,
+            event_kind: ev.status,
+            verification_status: "VERIFIED",
+            client_summary: ev.notes,
+            action_taken: ev.inspectionSummary ?? null,
+            approved_by: ctx!.userId,
+          });
+        }
+        if (outgoing.length > 0) {
+          const failed = await upsertRows("published_client_events", outgoing, {
+            onConflict: "id",
+            ignoreDuplicates: true,
+          });
+          result.pushed += outgoing.length - failed.size;
+          if (failed.size) result.errors.push(`published_client_events: ${[...failed.values()][0]}`);
+        }
+      });
+
+      await step("client_notifications", async () => {
+        const localNotifs = await db.clientNotifications.toArray();
+        const outgoing: Record<string, any>[] = [];
+        for (const n of localNotifs) {
+          const validClientId = map.uuidOrNull(n.clientId);
+          if (!validClientId) continue;
+          let notifId = n.id;
+          if (!map.uuidOrNull(notifId)) {
+            const newId = createId();
+            await db.clientNotifications.delete(n.id);
+            await db.clientNotifications.put({ ...n, id: newId });
+            notifId = newId;
+          }
+          outgoing.push({
+            id: notifId,
+            company_id: companyId,
+            client_id: validClientId,
+            category: "NOTICE",
+            title: n.title,
+            body: n.message,
+            requires_ack: true,
+            read_at: n.status === "READ" ? n.acknowledgedAtUtc ?? nowIso() : null,
+            acknowledged_at: n.acknowledgedAtUtc ?? null,
+            created_at: n.createdAtUtc,
+          });
+        }
+        if (outgoing.length > 0) {
+          const failed = await upsertRows("client_notifications", outgoing, {
+            onConflict: "id",
+          });
+          result.pushed += outgoing.length - failed.size;
+          if (failed.size) result.errors.push(`client_notifications: ${[...failed.values()][0]}`);
+        }
+      });
+    }
 
     // The company record is read-only here: routine sync must never write it.
     await step("companies", async () => {
@@ -742,6 +1059,23 @@ async function runSync(): Promise<SyncAllResult> {
     } catch {
       // Non-fatal: k9_units table may not exist in older schemas.
     }
+  }
+
+  // C2: Download company_subscriptions during syncAll() so subscription enforcement stays live.
+  try {
+    const { data: subRows, error: subErr } = await supabase!
+      .from("company_subscriptions")
+      .select("*")
+      .eq("company_id", companyId)
+      .range(0, 9);
+    if (!subErr && subRows && subRows.length > 0) {
+      for (const row of subRows) {
+        await db.companySubscriptions.put(map.subscriptionFromRow(row, companyId));
+        result.pulled += 1;
+      }
+    }
+  } catch {
+    // Non-fatal: company_subscriptions table may not exist in older schemas.
   }
 
   // V4.2.0: Update lastVerifiedServerUtc with the real server timestamp.

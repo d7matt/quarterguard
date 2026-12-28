@@ -197,12 +197,20 @@ export function findEmptyPostsForRescue(
   for (const site of sites) {
     if (!site.active) continue;
 
-    const assignment = rosterAssignments.find(
+    const existingAssignment = rosterAssignments.find(
       (r) => r.siteId === site.id && r.shiftDate === shiftDate && r.shiftType === shiftType,
     );
-    if (!assignment) continue;
     // Skip posts that have already been rescued/replaced.
-    if (assignment.status === "REPLACED") continue;
+    if (existingAssignment && existingAssignment.status === "REPLACED") continue;
+
+    const assignment: RosterAssignment = existingAssignment ?? {
+      id: `unassigned-${site.id}-${shiftDate}-${shiftType}`,
+      siteId: site.id,
+      shiftDate,
+      shiftType,
+      assignedGuardId: "unassigned",
+      status: "ABSENT",
+    };
 
     const shiftStartTime =
       shiftType === "NIGHT"

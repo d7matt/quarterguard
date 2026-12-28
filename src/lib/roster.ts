@@ -11,17 +11,15 @@ import type { Guard, RosterAssignment, ShiftType } from "../types/domain";
 import { listSites } from "../storage/repositories/sites";
 import { listGuards } from "../storage/repositories/guards";
 import { listRosterAssignments, createRosterAssignment, updateRosterAssignment } from "../storage/repositories/roster";
+import { addDaysToDateString, formatKampalaDate, getKampalaHour } from "./time";
 
 export function getShiftDateForTimestamp(date: Date, shiftStartHour = 18): string {
-  // If current hour is before shiftStartHour (e.g. 02:00 on Dec 26), it belongs to previous night shift (Dec 25)
-  const d = new Date(date.getTime());
-  if (d.getHours() < shiftStartHour) {
-    d.setDate(d.getDate() - 1);
+  // If current hour is before shiftStartHour (e.g. 02:00 EAT on Dec 26), it belongs to previous night shift (Dec 25)
+  const localDate = formatKampalaDate(date);
+  if (getKampalaHour(date) < shiftStartHour) {
+    return addDaysToDateString(localDate, -1);
   }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return localDate;
 }
 
 export function determineShiftType(date: Date, dayStartHour = 6, nightStartHour = 18): ShiftType {
@@ -40,7 +38,7 @@ export async function generateRosterForDate(shiftDate: string, shiftType: ShiftT
   const sites = await listSites();
   const guards = await listGuards();
   const activeSites = sites.filter((s) => s.active);
-  const activeGuards = guards.filter((g) => g.active);
+  const eligibleGuards = guards.filter((g) => g.active && checkDeploymentEligibility(g).eligible);
   const existingRoster = await listRosterAssignments();
 
   const created: RosterAssignment[] = [];
@@ -52,8 +50,8 @@ export async function generateRosterForDate(shiftDate: string, shiftType: ShiftT
     );
     if (existing) continue;
 
-    const assignedGuard = activeGuards[i % activeGuards.length];
-    const standbyGuard = activeGuards[(i + 1) % activeGuards.length];
+    const assignedGuard = eligibleGuards.length > 0 ? eligibleGuards[i % eligibleGuards.length] : undefined;
+    const standbyGuard = eligibleGuards.length > 1 ? eligibleGuards[(i + 1) % eligibleGuards.length] : undefined;
 
     const newRoster = await createRosterAssignment({
       siteId: site.id,
@@ -210,9 +208,7 @@ export async function checkFatigueRisk(guardId: string, shiftDate: string, shift
   let prevDate = shiftDate;
   let prevType: ShiftType = shiftType === 'NIGHT' ? 'DAY' : 'NIGHT';
   if (shiftType === 'DAY') {
-    const d = new Date(shiftDate);
-    d.setDate(d.getDate() - 1);
-    prevDate = d.toISOString().split('T')[0];
+    prevDate = addDaysToDateString(shiftDate, -1);
   }
 
   const prevShift = rosters.find(r => 
@@ -249,9 +245,7 @@ export async function getGuardShiftStatement(guardId: string, month: string) {
     let nextDate = r.shiftDate;
     let nextType: ShiftType = r.shiftType === 'NIGHT' ? 'DAY' : 'NIGHT';
     if (r.shiftType === 'NIGHT') {
-      const d = new Date(r.shiftDate);
-      d.setDate(d.getDate() + 1);
-      nextDate = d.toISOString().split('T')[0];
+      nextDate = addDaysToDateString(r.shiftDate, 1);
     }
 
     const hasNext = guardRosters.some(nr => nr.shiftDate === nextDate && nr.shiftType === nextType);

@@ -13,9 +13,16 @@ import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../.
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
 import { verifyGuardPin } from "../../lib/auth";
+import {
+  PIN_MAX_WRONG_ATTEMPTS,
+  getPinLockoutRemainingSec,
+  recordFailedPinAttempt,
+  clearPinAttempts,
+} from "../../lib/pin";
 import { isOnline, syncNow } from "../../storage/cloudSync";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { logAuditEvent } from "../../lib/audit";
+import { recordClockIn } from "../../lib/roster";
 
 const LAST_GUARD_KEY = "askaripulse:lastGuardKey";
 
@@ -90,7 +97,7 @@ export function PatrolCheckIn({
     gateLocksOk: true,
   });
   const [maintenanceNote, setMaintenanceNote] = useState("");
-  const [publishFacilityToClient, setPublishFacilityToClient] = useState(true);
+  const [publishFacilityToClient, setPublishFacilityToClient] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -449,12 +456,24 @@ export function PatrolCheckIn({
         setPinError("Enter guard's 4-digit PIN to save");
         return;
       }
-      pinOk = await verifyGuardPin(selectedGuard, guardPin);
-      if (!pinOk) {
-        setPinError("Wrong 4-digit PIN for this guard.");
-        setVerifyError("Wrong 4-digit PIN for this guard.");
+      const lockedSec = getPinLockoutRemainingSec(selectedGuard.id);
+      if (lockedSec > 0) {
+        const msg = `Too many wrong attempts. Try again in ${lockedSec}s.`;
+        setPinError(msg);
+        setVerifyError(msg);
         return;
       }
+      pinOk = await verifyGuardPin(selectedGuard, guardPin);
+      if (!pinOk) {
+        const { wrongCount, lockedUntil } = recordFailedPinAttempt(selectedGuard.id);
+        const msg = lockedUntil
+          ? `Too many wrong attempts (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS}). Locked out for 60s.`
+          : `Wrong 4-digit PIN for this guard. (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS})`;
+        setPinError(msg);
+        setVerifyError(msg);
+        return;
+      }
+      clearPinAttempts(selectedGuard.id);
       setPinVerified(true);
       setPinConfirmationMsg(`✓ PIN Verified for ${selectedGuard.name}`);
     }
@@ -507,7 +526,17 @@ export function PatrolCheckIn({
 
     setSaving(true);
     try {
-      await createCheckIn(logInput);
+      const savedLog = await createCheckIn(logInput);
+      try {
+        await recordClockIn(
+          selectedSite.id,
+          selectedGuard.id,
+          new Date(input.timestampUtc),
+          savedLog.id,
+        );
+      } catch {
+        // Non-fatal: check-in is already persisted even if roster clock-in fails.
+      }
       const facilityAlert = hasMaintenanceAlert(facilityFlags);
       if (includeFacilityCheck || facilityAlert || maintenanceNote.trim().length > 0) {
         await createFacilityCheck({
@@ -566,7 +595,7 @@ export function PatrolCheckIn({
       gateLocksOk: true,
     });
     setMaintenanceNote("");
-    setPublishFacilityToClient(true);
+    setPublishFacilityToClient(false);
     setStep("scan");
   }
 

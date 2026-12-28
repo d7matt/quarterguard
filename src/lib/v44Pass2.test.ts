@@ -223,4 +223,11 @@ describe("V4.4.0 Pass 2 — Client Security Health Score", () => {
     expect(result.score).toBe(84);
     expect(result.grade).toBe("B");
   });
+
+  it("returns N/A and null score when client has zero patrols, checks, and tickets", () => {
+    const result = computeClientSecurityHealthScore([], [], []);
+    expect(result.score).toBeNull();
+    expect(result.grade).toBe("N/A");
+    expect(result.label).toBe("Not enough data");
+  });
 });

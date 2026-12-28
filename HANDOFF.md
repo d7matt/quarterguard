@@ -1,5 +1,32 @@
 ﻿# HANDOFF.md
 
+## V4.7.0 Pass C Summary (Sync Conflict Safety, PIN/Data Wipe, Occurrence Book Hashing & Subscription Enforcement)
+1. **Subscription Evaluator & Live Sync (`src/lib/subscription.ts`, `src/lib/subscription.test.ts`, `src/storage/cloudSync.ts`, `src/App.tsx`):**
+   - Fixed all 4 edge cases in `evaluateSubscriptionState` (H6):
+     - 1–23 hours past `expiryDate` evaluates to `GRACE_PERIOD` (never `SUSPENDED`).
+     - Explicit server `RESTRICTED` or `GRACE_PERIOD` overrides an unexpired date.
+     - Explicit server `SUSPENDED` always stays `SUSPENDED` even if the device clock is rolled backward.
+     - Added 60-second clock skew tolerance (`deviceNowUtc + 60_000 >= lastVerifiedServerUtc`).
+   - Added `company_subscriptions` download during `syncAll()` and called `refreshSubscription()` after every sync and lifecycle sync trigger (C2).
+2. **Sync Conflict Safety & Missing Fields (`src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/types/domain.ts`):**
+   - Mapped `specialization`, `career_rank`, `monthly_rate_ugx`, `monthly_guard_wage_cost_ugx`, `monthly_kit_overhead_ugx`, `incidents.updated_at`, `visitor_logs`, and `audit_logs` (H2).
+   - Added conflict guards comparing `updated_at` before overwriting newer server records on `incidents`, `armoury_logs`, `pay_statements`, and `leave_requests`.
+   - Added backward-compatible column-fallback retry in `upsertRows` so rolling deploys against older schemas missing optional new columns continue syncing cleanly.
+3. **Immediate Revocation, PBKDF2 PIN Hashing & Wipe on Sign-Out (`src/lib/pin.ts`, `src/lib/auth.ts`, `src/storage/db.ts`, `src/components/common/GuardLookupInput.tsx`, `src/components/checkin/PatrolCheckIn.tsx`):**
+   - Re-checks `user_memberships.is_active` during `syncAll()` and immediately signs out (`skipFlush: true`) and wipes local IndexedDB if revoked (H3).
+   - Added `src/lib/pin.ts` with PBKDF2-SHA256 (100,000 iterations) PIN hashing and backward-compatible verification for legacy SHA-256 hashes (H4).
+   - Shared the 5-attempt, 60-second lockout helpers across both `GuardLookupInput` and the `PatrolCheckIn` PIN box.
+   - Added `wipeLocalCompanyData()` in `src/storage/db.ts`; wipes local company records on sign-out (after best-effort upload flush) and on company switch in `signIn()`.
+4. **Occurrence Book Timestamp Normalization (`src/lib/occurrenceBook.ts`):**
+   - Normalized timestamps with `new Date(ts).toISOString()` before sorting, numbering, and SHA-256 hashing so Postgres `+00:00` formatting never triggers false tamper alerts (H5).
+   - Updated `verifyObChain` to track known hashes per site so multi-device offline `GENESIS`/branch chains verify without false tamper alerts while still flagging broken/tampered links.
+5. **Native ABI Filter & Production Seed Stripping (`android/app/build.gradle`, `src/storage/dataService.ts`):**
+   - Added `ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }` in `android/app/build.gradle` to exclude unused x86/x86_64 ABIs (L1).
+   - Guarded `SEED_SITES`, `SEED_GUARDS`, `seedDemoData()`, and `seedExecutiveDemo()` with `import.meta.env.PROD` so demo names/numbers are stripped from production bundles, and updated `seedExecutiveDemo()` to use `hashGuardPin` (L3).
+6. **Version Bump & Tests:**
+   - Bumped version to `4.7.0` (`versionCode 470`, `versionName "4.7.0"`) in `package.json`, `src/brand.ts`, and `android/app/build.gradle`.
+   - Added unit tests in `src/lib/subscription.test.ts`, `src/lib/pin.test.ts`, and `src/lib/v43.test.ts`.
+
 ## V4.2.0 Implementation Summary
 1. **Guard Specializations:** Added `GuardSpecialization` type. Updated `Guard` and `Site` schemas. Displayed badges in `PeopleManager` and `DeploymentRoster` with warning logic for mismatched assignments.
 2. **Client Portal Enhancements:**
@@ -181,3 +208,52 @@
    - Bumped version to `4.6.2` (`versionCode 462`, `versionName "4.6.2"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Added `src/lib/commandSeats.test.ts` (6 tests) verifying manager self/upward promotion blocks, regional manager cross-region blocks, director cross-region rules (no director-on-director changes), zero permissions for `GUARD`/`CLIENT`/`SUPERVISOR`/`DUTY_OFFICER`, `SUPERVISOR` -> `MANAGER` CC contact update + `ROLE_PROMOTION_HANDOVER` audit event, and `COMMAND_SEAT_REVOKED` audit logging.
    - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (27 test files, 222 tests passing), `npm run build`, and `npx cap sync`.
+
+
+## V4.7.0 Pass A (Daily Operations, Vetting, Roster & Keystore Security)
+1. **Keystore & v3 Signing (`android/app/build.gradle`, `.gitignore`):**
+   - Removed hardcoded release keystore path and passwords from `android/app/build.gradle`.
+   - Loaded `storeFile`, `storePassword`, `keyAlias` (default `zamu`), and `keyPassword` from `android/keystore.properties` (when present) and enabled `enableV3Signing = true`.
+   - Added `android/keystore.properties` and `*.jks` to `.gitignore`.
+2. **Command Centre & Territory Contacts Route (`src/components/sites/CommandCenterSettings.tsx`, `src/brand.ts`, `src/App.tsx`, `src/components/common/CommandCenterDrawer.tsx`, `src/components/sync/DeviceSync.tsx`):**
+   - Extracted the 3 Command Center numbers (`dutyOfficerPhone`, `commandCenterPhone2`, `commandCenterPhone3`) and Region / Division Manager contact settings into a clean, mounted `CommandCenterSettings` screen (no demo/reset buttons).
+   - Added `command-settings` route to `src/brand.ts` and `src/App.tsx`, accessible from `CommandCenterDrawer.tsx`.
+   - Replaced duplicated inline forms in `DeviceSync.tsx` with `<CommandCenterSettings />` and removed the unused `getAuthContext` import.
+   - Surfaced Supabase server save errors honestly on Command Center, Region, and Division saves/creates (`M6`).
+3. **Guard Vetting, Expiry, Training & Standby UI (`src/components/people/AddGuardForm.tsx`, `src/components/people/GuardProfileDrawer.tsx`, `src/components/people/PeopleManager.tsx`, `src/storage/cloudMapping.ts`, `src/lib/roster.ts`):**
+   - Added manager-editable `policeVettingStatus`, `vettingExpiryDate`, `trainingCompleted`, and `standbyAvailable` fields to `AddGuardForm.tsx` and the **Profile & Readiness** tab of `GuardProfileDrawer.tsx` (calling `updateGuard` + `syncAll()`, refreshing parent list via `onUpdated`).
+   - Kept `police_vetting_status`, `vetting_expiry_date`, and `standby_available` synced via `syncAll()`; added pull support for `training_completed` in `guardFromRow` while keeping it out of `guardToRow` because the live Postgres `guards` schema (`src/storage/testing/dbSchema.json`) does not yet have a `training_completed` column.
+   - Enforced `checkDeploymentEligibility(g).eligible` filtering during automatic roster generation in `generateRosterForDate` (`C7`).
+4. **Per-Date/Shift Roster, `recordClockIn`, Empty-Post Rescue & EAT Dates (`src/lib/time.ts`, `src/components/roster/DeploymentRoster.tsx`, `src/components/checkin/PatrolCheckIn.tsx`, `src/lib/rescue.ts`, `src/components/dashboard/EmptyPostRescueCard.tsx`, `src/lib/roster.ts`, `src/lib/k9.ts`, `src/lib/clientReminders.ts`):**
+   - Added `src/lib/time.ts` with explicit `Africa/Kampala` (UTC+3) helpers (`formatKampalaDate`, `getKampalaHour`, `addDaysToDateString`) so `00:00–02:59 EAT` never reads yesterday (`M4`).
+   - Updated `DeploymentRoster.tsx` to use `formatKampalaDate()`, add a `Day` / `Night` shift toggle, and auto-generate rosters per `(date, shift)` rather than only when the entire table is empty.
+   - Wired `recordClockIn` into `PatrolCheckIn.tsx` on save (wrapped in `try/catch` so a roster issue never blocks check-in persistence).
+   - Updated `findEmptyPostsForRescue` (`src/lib/rescue.ts`) to flag active sites with no assignment as uncovered (`C6`), and updated `EmptyPostRescueCard.tsx` to create a roster assignment when dispatching to an unassigned site.
+5. **Guard Badge Domain (`src/lib/guardBadge.ts`):**
+   - Verified `DEFAULT_PUBLIC_VERIFY_BASE_URL` already defaults to `https://vercel.app` on native/localhost and builds `https://vercel.app/?verifyGuard=<id>`.
+6. **Verification:**
+   - `npx tsc --noEmit`: 0 errors.
+   - `npx vitest run`: 27 test files, 222 tests passed.
+   - `npm run build`: succeeded in 1.76s.
+
+## V4.7.0 Pass B (Zero Note Leaks, End-to-End Client Portal & Atomic HQ Console)
+1. **Eliminated All 4 Internal Note Leaks (`src/components/reports/ClientReportView.tsx`, `src/components/checkin/IncidentReportForm.tsx`, `src/storage/repositories/incidents.ts`, `src/components/checkin/PatrolCheckIn.tsx`):**
+   - `ClientReportView.tsx`: Removed fallback to raw internal `log.notes` in `handlePublishPatrolLogs()` (uses safe status text only), required explicit `incident.clientSafeSummary` in `handlePublishIncident()`, and displayed a warning notice when `clientSafeSummary` is blank.
+   - `IncidentReportForm.tsx`: Removed fallback to internal `summary` when saving or publishing (`Approve & Publish to Client` now requires an explicit supervisor-written `clientSafeSummary`).
+   - `src/storage/repositories/incidents.ts`: Stopped pre-filling `clientSafeSummary` with `input.summary.slice(0, 100)`; defaults to `""`.
+   - `PatrolCheckIn.tsx`: Changed `publishFacilityToClient` default (initial state and `resetFlow()`) to `false` until explicitly approved (H1).
+2. **End-to-End Client Portal (`src/components/sites/SiteForm.tsx`, `src/storage/cloudSync.ts`, `src/lib/riskRadar.ts`, `src/components/client/ClientPortal.tsx`):**
+   - `SiteForm.tsx`: Replaced hardcoded `'comp-default'` with a **Client Account (`clientId`)** selector populated from `user_memberships` (`role = 'CLIENT'`) and existing local sites, and persisted `clientId` on edit (`updateSite`).
+   - `cloudSync.ts`:
+     - Staff devices now push `published_client_events` and `client_notifications` (normalizing non-UUID local ids to UUIDs).
+     - `CLIENT` devices now pull assigned `sites` (`client_id = clientId`) and safe active `guards` names only (`id`, `full_name`, `force_number`; zero PIN/NIN/NSSF/phone).
+     - `CLIENT` sync now uploads and pulls the client's `extra_guard_requests` and `guard_commendations` (C5).
+   - `src/lib/riskRadar.ts` & `ClientPortal.tsx`: `computeClientSecurityHealthScore` returns `{ score: null, grade: "N/A", label: "Not enough data", ... }` when a client has zero patrols, checks, and tickets (M3); `ClientPortal.tsx` renders neutral `N/A` styling and `—` placeholders.
+3. **HQ Console Announcements & Atomic RPCs (`src/components/dashboard/Dashboard.tsx`, `src/components/hq/QuarterGuardHqConsole.tsx`):**
+   - `Dashboard.tsx`: Fetches and displays active `platform_announcements` non-blockingly after initial offline-first dashboard render (non-GUARD/CLIENT roles).
+   - `QuarterGuardHqConsole.tsx`: Replaced multi-step client-side inserts/updates with atomic RPC calls `supabase.rpc('hq_onboard_company', ...)` and `supabase.rpc('hq_record_payment', ...)` (H7).
+4. **Tests & Verification:**
+   - Added unit test in `src/lib/v44Pass2.test.ts` verifying `computeClientSecurityHealthScore([], [], [])` returns `score: null`, `grade: "N/A"`, and `label: "Not enough data"`.
+   - `npx tsc --noEmit`: 0 errors.
+   - `npx vitest run`: 27 test files, 223 tests passed.
+   - `npm run build`: verified zero errors.

@@ -3,6 +3,7 @@
  */
 
 import type { K9Unit, K9VetClearanceStatus } from "../types/domain";
+import { formatKampalaDate } from "./time";
 
 export const K9_INELIGIBLE_BANNER =
   "🚫 K9 Ineligible — Rabies/Vet Clearance Expired or Medical Hold";
@@ -28,7 +29,7 @@ export const K9_VET_STATUS_OPTIONS: Array<{
  */
 export function checkK9DeploymentEligibility(
   dog: Pick<K9Unit, "vetClearanceStatus" | "rabiesExpiryDate" | "isActive">,
-  referenceDate: string = new Date().toISOString().slice(0, 10),
+  referenceDate: string = formatKampalaDate(),
 ): K9EligibilityResult {
   const refDay = referenceDate.slice(0, 10);
   const expiryDay = (dog.rabiesExpiryDate || "").slice(0, 10);

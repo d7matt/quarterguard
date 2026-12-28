@@ -224,3 +224,12 @@ export async function closeDatabase(): Promise<void> {
     dbInstance = null;
   }
 }
+
+/**
+ * Wipes all local company records in IndexedDB (used on sign-out,
+ * revocation, or switching companies).
+ */
+export async function wipeLocalCompanyData(): Promise<void> {
+  const db = await initDatabase();
+  await Promise.all(db.tables.map((t) => t.clear()));
+}

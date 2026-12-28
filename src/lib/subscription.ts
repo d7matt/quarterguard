@@ -7,33 +7,47 @@ export interface EvaluationResult {
   clockTamperDetected?: boolean;
 }
 
+const CLOCK_SKEW_TOLERANCE_MS = 60_000;
+
 export function evaluateSubscriptionState(
   sub: CompanySubscription,
   deviceNowUtc: string,
   lastVerifiedServerUtc: string | null
 ): EvaluationResult {
-  // Clock-Drift Guard: If deviceNowUtc < lastVerifiedServerUtc
-  if (lastVerifiedServerUtc && deviceNowUtc < lastVerifiedServerUtc) {
-    return { state: 'RESTRICTED', clockTamperDetected: true };
-  }
-
-  // Date-Based Escalation
-  const now = new Date(deviceNowUtc);
-  const expiresAt = new Date(sub.expiryDate);
-
+  // Explicit server SUSPENDED always wins, even if the device clock is rolled back.
   if (sub.status === 'SUSPENDED') {
     return { state: 'SUSPENDED' };
   }
 
-  if (now <= expiresAt) {
+  const nowMs = new Date(deviceNowUtc).getTime();
+
+  // Clock-Drift Guard with 60-second tolerance for normal clock skew.
+  if (lastVerifiedServerUtc) {
+    const lastServerMs = new Date(lastVerifiedServerUtc).getTime();
+    if (!Number.isNaN(lastServerMs) && nowMs + CLOCK_SKEW_TOLERANCE_MS < lastServerMs) {
+      return { state: 'RESTRICTED', clockTamperDetected: true };
+    }
+  }
+
+  // Explicit HQ status overrides an unexpired date.
+  if (sub.status === 'RESTRICTED') {
+    return { state: 'RESTRICTED' };
+  }
+  if (sub.status === 'GRACE_PERIOD') {
+    return { state: 'GRACE_PERIOD' };
+  }
+
+  // Date-Based Escalation
+  const expiresAtMs = new Date(sub.expiryDate).getTime();
+  if (nowMs <= expiresAtMs) {
     return { state: 'ACTIVE' };
   }
 
-  const daysOverdue = Math.floor((now.getTime() - expiresAt.getTime()) / (1000 * 60 * 60 * 24));
+  const daysOverdue = Math.floor((nowMs - expiresAtMs) / (1000 * 60 * 60 * 24));
 
-  if (daysOverdue >= 1 && daysOverdue <= 7) {
+  if (daysOverdue <= 7) {
     return { state: 'GRACE_PERIOD' };
-  } else if (daysOverdue >= 8 && daysOverdue <= 21) {
+  } else if (daysOverdue <= 21) {
     return { state: 'RESTRICTED' };
   } else {
     // 22+ days overdue

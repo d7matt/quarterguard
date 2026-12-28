@@ -11,7 +11,8 @@ import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
 import { getDatabase } from "../../storage/db";
 import { checkK9DeploymentEligibility } from "../../lib/k9";
-import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk, checkDeploymentEligibility } from "../../lib/roster";
+import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk, checkDeploymentEligibility, determineShiftType } from "../../lib/roster";
+import { formatKampalaDate } from "../../lib/time";
 import { logAuditEvent } from "../../lib/audit";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 
@@ -33,7 +34,8 @@ export function DeploymentRoster() {
   const [overrideReason, setOverrideReason] = useState("");
   const [overriddenGuardIds, setOverriddenGuardIds] = useState<Set<string>>(new Set());
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = formatKampalaDate();
+  const [activeShift, setActiveShift] = useState<"DAY" | "NIGHT">(() => determineShiftType(new Date()));
 
   const loadData = useCallback(async () => {
     try {
@@ -44,8 +46,14 @@ export function DeploymentRoster() {
       const dogsList = await db.k9Units.toArray();
       let rList = await listRosterAssignments();
 
-      if (rList.length === 0) {
-        rList = await generateRosterForDate(todayStr, 'NIGHT');
+      const hasShiftRoster = rList.some(
+        (r) => r.shiftDate === todayStr && r.shiftType === activeShift,
+      );
+      if (!hasShiftRoster && sList.some((s) => s.active)) {
+        const generated = await generateRosterForDate(todayStr, activeShift);
+        if (generated.length > 0) {
+          rList = await listRosterAssignments();
+        }
       }
 
       setSites(sList);
@@ -57,7 +65,7 @@ export function DeploymentRoster() {
     } finally {
       setLoading(false);
     }
-  }, [todayStr]);
+  }, [todayStr, activeShift]);
 
   useEffect(() => {
     loadData();
@@ -81,7 +89,7 @@ export function DeploymentRoster() {
     setFatigueWarning(null);
     setK9Warning(null);
     if (guardId) {
-      const risk = await checkFatigueRisk(guardId, todayStr, 'NIGHT');
+      const risk = await checkFatigueRisk(guardId, todayStr, activeShift);
       if (risk.warning) {
         setFatigueWarning("⚠️ Fatigue Alert: Guard worked the preceding 12-hour shift. Assigning here will result in 24h+ continuous duty.");
       }
@@ -180,18 +188,33 @@ export function DeploymentRoster() {
   const activeSites = sites.filter((s) => s.active);
   const standbyGuards = guards.filter((g) => g.active && g.standbyAvailable);
 
-  const coveredCount = rosters.filter((r) => r.status === 'CLOCKED_IN' || r.status === 'REPLACED').length;
-  const lateCount = rosters.filter((r) => r.status === 'LATE').length;
-  const emptyCount = rosters.filter((r) => r.status === 'ABSENT' || r.status === 'SCHEDULED').length;
+  const shiftRosters = rosters.filter((r) => r.shiftDate === todayStr && r.shiftType === activeShift);
+  const coveredCount = shiftRosters.filter((r) => r.status === 'CLOCKED_IN' || r.status === 'REPLACED').length;
+  const lateCount = shiftRosters.filter((r) => r.status === 'LATE').length;
+  const emptyCount = shiftRosters.filter((r) => r.status === 'ABSENT' || r.status === 'SCHEDULED').length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
         <div>
           <h2 className="text-xl font-bold text-navy-950">Deployment Roster & Parade Board</h2>
-          <p className="text-sm text-slate-500">Shift Date: {todayStr} (Night Shift)</p>
+          <p className="text-sm text-slate-500">Shift Date: {todayStr} ({activeShift === 'DAY' ? 'Day Shift' : 'Night Shift'} · EAT)</p>
         </div>
         <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveShift('DAY')}
+            className={`rounded-2xl px-3 py-2 text-xs font-semibold border transition ${activeShift === 'DAY' ? 'bg-navy-900 text-white border-navy-900' : 'bg-white text-slate-600 border-slate-300'}`}
+          >
+            Day
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveShift('NIGHT')}
+            className={`rounded-2xl px-3 py-2 text-xs font-semibold border transition ${activeShift === 'NIGHT' ? 'bg-navy-900 text-white border-navy-900' : 'bg-white text-slate-600 border-slate-300'}`}
+          >
+            Night
+          </button>
           <button
             onClick={handleCheckParade}
             className="rounded-2xl bg-slate-900 text-white px-4 py-2 text-sm font-semibold hover:bg-slate-800 transition"
@@ -291,7 +314,7 @@ export function DeploymentRoster() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {activeSites.map((site) => {
-                const roster = rosters.find((r) => r.siteId === site.id && r.shiftDate === todayStr);
+                const roster = shiftRosters.find((r) => r.siteId === site.id);
                 const assignedGuard = guards.find((g) => g.id === roster?.assignedGuardId);
                 const status = roster?.status || 'SCHEDULED';
 

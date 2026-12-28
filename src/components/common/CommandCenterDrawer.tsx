@@ -95,6 +95,16 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         </button>
 
         <button
+          onClick={() => {
+            if (onNavigate) onNavigate("command-settings");
+            onClose();
+          }}
+          className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2 border border-slate-200"
+        >
+          <span>⚙️</span> Command Center &amp; Escalation Contacts
+        </button>
+
+        <button
           onClick={() => sendWhatsAppAlert(phone, msg)}
           className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 flex items-center justify-center gap-2"
         >

@@ -8,3 +8,5 @@ docs/
 
 .env
 src/storage/testing/
+android/keystore.properties
+*.jks

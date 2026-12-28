@@ -140,7 +140,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         clientNotified,
         policeObRef: policeObRef.trim() || undefined,
         photoDataUrl,
-        clientSafeSummary: clientSafeSummary.trim() || `Security incident resolved at site. Category: ${category}.`,
+        clientSafeSummary: clientSafeSummary.trim(),
         audioNoteDataUrl,
       });
       setSuccess(true);
@@ -561,8 +561,8 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
           type="button"
           disabled={publishing || published}
           onClick={async () => {
-            if (!summary.trim() && !clientSafeSummary.trim()) {
-              setError("Please write summary text before publishing.");
+            if (!clientSafeSummary.trim()) {
+              setError("Please write a Client-Ready Summary before publishing to the client.");
               return;
             }
             try {
@@ -570,7 +570,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
               const siteList = await listSites();
               const currentSite = siteList.find(s => s.id === siteId);
               const targetClientId = currentSite?.clientId || siteId;
-              const safeText = clientSafeSummary.trim() || summary.trim() || `Sanitized Incident Report (${category})`;
+              const safeText = clientSafeSummary.trim();
               await publishEvent({
                 clientId: targetClientId,
                 siteId,

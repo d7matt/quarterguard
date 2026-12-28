@@ -20,6 +20,7 @@ vi.mock("../lib/auth", () => ({
     membership: { companyId: h.state.company, role: h.state.role, regionId: null, zoneId: null, clientId: h.state.clientId },
   }),
   isSupabaseAuthenticated: () => true,
+  signOut: vi.fn(),
 }));
 
 import { syncAll } from "./cloudSync";

@@ -162,6 +162,48 @@ describe("V4.3.0 (b) Digital Occurrence Book hash-chain integrity", () => {
     expect(brokenLink.intact).toBe(false);
     expect(brokenLink.brokenEntryId).toBe("ob-2");
   });
+
+  it("handles +00:00 Postgres timestamp formatting and multi-device GENESIS chains without false tamper alerts", async () => {
+    const device1Base = {
+      id: "ob-d1-1",
+      siteId: "site-1",
+      obNumber: formatObNumber("2026-12-28T07:00:00.000Z", 1),
+      entryType: "CHECK_IN" as const,
+      recordedById: "g-1",
+      recordedByName: "Guard A",
+      summary: "Gate opened",
+      prevEntryHash: OB_GENESIS_PREV_HASH,
+      occurredAtUtc: "2026-12-28T07:00:00.000Z",
+    };
+    const e1: OccurrenceBookEntry = {
+      ...device1Base,
+      entryHash: await computeObEntryHash(device1Base),
+      // Simulate Postgres returning +00:00 format after round-trip sync.
+      occurredAtUtc: "2026-12-28T07:00:00+00:00",
+      syncedAtUtc: "2026-12-28T07:01:00.000Z",
+    };
+
+    const device2Base = {
+      id: "ob-d2-1",
+      siteId: "site-1",
+      obNumber: formatObNumber("2026-12-28T08:00:00.000Z", 1),
+      entryType: "CHECK_IN" as const,
+      recordedById: "g-2",
+      recordedByName: "Guard B",
+      summary: "Second device offline log",
+      prevEntryHash: OB_GENESIS_PREV_HASH,
+      occurredAtUtc: "2026-12-28T08:00:00+00:00",
+    };
+    const e2: OccurrenceBookEntry = {
+      ...device2Base,
+      entryHash: await computeObEntryHash(device2Base),
+      syncedAtUtc: "2026-12-28T08:01:00.000Z",
+    };
+
+    const result = await verifyObChain([e1, e2]);
+    expect(result.intact).toBe(true);
+    expect(result.checkedCount).toBe(2);
+  });
 });
 
 describe("V4.3.0 (c) Verifiable QR Service Certificate payload", () => {

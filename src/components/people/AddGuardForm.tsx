@@ -9,6 +9,10 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
   const [badge, setBadge] = useState("");
   const [role, setRole] = useState<GuardRole>("GUARD");
   const [specialization, setSpecialization] = useState<GuardSpecialization>("UNARMED");
+  const [policeVettingStatus, setPoliceVettingStatus] = useState<"PENDING" | "VERIFIED" | "EXPIRED">("PENDING");
+  const [vettingExpiryDate, setVettingExpiryDate] = useState("");
+  const [trainingCompleted, setTrainingCompleted] = useState(false);
+  const [standbyAvailable, setStandbyAvailable] = useState(false);
   const [message, setMessage] = useState("");
 
   const add = async () => {
@@ -18,12 +22,20 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
         badgeForceId: badge.trim(),
         role,
         specialization,
+        policeVettingStatus,
+        vettingExpiryDate: vettingExpiryDate || undefined,
+        trainingCompleted,
+        standbyAvailable,
         // The database only lets most roles save guards in their own region.
         regionId: getAuthContext()?.membership?.regionId ?? undefined,
       });
       setName("");
       setBadge("");
       setSpecialization("UNARMED");
+      setPoliceVettingStatus("PENDING");
+      setVettingExpiryDate("");
+      setTrainingCompleted(false);
+      setStandbyAvailable(false);
       setMessage("");
       onAdded();
     } catch (e) {
@@ -55,6 +67,51 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
         <option value="ESCORT_CIT">Escort CIT</option>
         <option value="EVENT_STEWARD">Event Steward</option>
       </select>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label className="block text-xs font-semibold text-slate-600">
+          Police Vetting Status
+          <select
+            className={`${field} mt-1`}
+            aria-label="Police vetting status"
+            value={policeVettingStatus}
+            onChange={(e) => setPoliceVettingStatus(e.target.value as "PENDING" | "VERIFIED" | "EXPIRED")}
+          >
+            <option value="PENDING">Pending</option>
+            <option value="VERIFIED">Verified</option>
+            <option value="EXPIRED">Expired</option>
+          </select>
+        </label>
+        <label className="block text-xs font-semibold text-slate-600">
+          Vetting Expiry Date
+          <input
+            type="date"
+            className={`${field} mt-1`}
+            aria-label="Vetting expiry date"
+            value={vettingExpiryDate}
+            onChange={(e) => setVettingExpiryDate(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-4 py-1 text-sm text-slate-700">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={trainingCompleted}
+            onChange={(e) => setTrainingCompleted(e.target.checked)}
+            className="h-4 w-4 rounded text-emerald-600"
+          />
+          Training completed
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={standbyAvailable}
+            onChange={(e) => setStandbyAvailable(e.target.checked)}
+            className="h-4 w-4 rounded text-emerald-600"
+          />
+          Available for standby
+        </label>
+      </div>
       <button type="button" onClick={() => void add()} className="w-full min-h-12 rounded-xl bg-slate-900 text-white font-bold">
         Add person
       </button>

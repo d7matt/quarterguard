@@ -131,13 +131,18 @@ export function ClientReportView({ report, client, setClient, clients }: { repor
   }
 
   async function handlePublishIncident(incident: StructuredIncident) {
+    const safeSummary = (incident.clientSafeSummary ?? "").trim();
+    if (!safeSummary) {
+      alert("Please add an explicit Client-Safe Summary before publishing this incident to the client.");
+      return;
+    }
     const site = siteMap.get(incident.siteId);
     const eventInput = {
       clientId: site?.clientId || incident.siteId,
       siteId: incident.siteId,
       timestampUtc: incident.occurredAtUtc,
       status: "INCIDENT" as const,
-      notes: incident.clientSafeSummary,
+      notes: safeSummary,
       category: incident.category,
       inspectionSummary: `Action taken: ${incident.actionTaken}${incident.policeObRef ? ` | Police OB: ${incident.policeObRef}` : ''}`,
     };
@@ -158,7 +163,12 @@ export function ClientReportView({ report, client, setClient, clients }: { repor
             siteId: site.id,
             timestampUtc: log.timestampUtc,
             status: log.status,
-            notes: log.status === "ALL_CLEAR" ? "Patrol Check-In Verified" : (log.notes || "Patrol Check-In"),
+            notes:
+              log.status === "ALL_CLEAR"
+                ? "Patrol Check-In Verified"
+                : log.status === "INCIDENT"
+                  ? "Security incident logged — awaiting supervisor client-safe summary."
+                  : "Patrol Check-In Logged",
             inspectionSummary: `Verified patrol check-in at ${new Date(log.timestampUtc).toLocaleTimeString()}`,
           });
         }
@@ -272,7 +282,13 @@ export function ClientReportView({ report, client, setClient, clients }: { repor
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-2">
                   <div>
                     <p className="text-xs font-semibold text-slate-500 uppercase">Client-Safe Summary</p>
-                    <p className="text-sm font-medium text-navy-950">{inc.clientSafeSummary}</p>
+                    <p className="text-sm font-medium text-navy-950">
+                      {inc.clientSafeSummary?.trim() ? (
+                        inc.clientSafeSummary
+                      ) : (
+                        <span className="italic text-amber-700">No client-safe summary written yet.</span>
+                      )}
+                    </p>
                   </div>
                   {isApprovedPublished && (
                     <div>

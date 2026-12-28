@@ -24,6 +24,7 @@ import { VisitorGateLog } from "./components/gate/VisitorGateLog";
 import { DigitalOccurrenceBook } from "./components/ob/DigitalOccurrenceBook";
 import { RapidResponseBoard } from "./components/dispatch/RapidResponseBoard";
 import { K9RegistryManager } from "./components/k9/K9RegistryManager";
+import { CommandCenterSettings } from "./components/sites/CommandCenterSettings";
 import { SiteList } from "./components/sites/SiteList";
 import { SiteForm } from "./components/sites/SiteForm";
 import { QrView } from "./components/sites/QrView";
@@ -129,16 +130,20 @@ export default function App() {
   useEffect(() => subscribeToAuth(setAuth), []);
 
   // Send queued records again when signal returns or the app comes back to the front.
-  useEffect(() => registerSyncTriggers(() => setDataVersion((v) => v + 1)), []);
+  useEffect(() => registerSyncTriggers(() => {
+    setDataVersion((v) => v + 1);
+    void refreshSubscription();
+  }), [refreshSubscription]);
 
   useEffect(() => {
     if (!auth?.membership) return;
     void syncAll()
       .then((result) => {
         if (result.pulled > 0) setDataVersion((v) => v + 1);
+        void refreshSubscription();
       })
       .catch(() => {}); // sync retries on the next trigger
-  }, [auth]);
+  }, [auth, refreshSubscription]);
 
   useEffect(() => {
     // Render quickly; sync never blocks the screen.
@@ -365,6 +370,9 @@ export default function App() {
       break;
     case "occurrence-book":
       screen = <DigitalOccurrenceBook initialSiteId={obSiteId} />;
+      break;
+    case "command-settings":
+      screen = <CommandCenterSettings />;
       break;
     case "hq-console":
       screen = canAccessHqConsole(auth) ? (

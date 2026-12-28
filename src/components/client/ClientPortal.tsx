@@ -489,36 +489,48 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         <div className="flex items-center gap-3 shrink-0">
           <div
             className={`h-16 w-16 rounded-2xl flex flex-col items-center justify-center border-2 ${
-              healthScore.grade === "A+" || healthScore.grade === "A"
-                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                : healthScore.grade === "B"
-                  ? "bg-amber-50 border-amber-300 text-amber-900"
-                  : "bg-rose-50 border-rose-300 text-rose-900"
+              healthScore.grade === "N/A"
+                ? "bg-slate-50 border-slate-200 text-slate-600"
+                : healthScore.grade === "A+" || healthScore.grade === "A"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                  : healthScore.grade === "B"
+                    ? "bg-amber-50 border-amber-300 text-amber-900"
+                    : "bg-rose-50 border-rose-300 text-rose-900"
             }`}
           >
             <span className="text-2xl font-black leading-none">{healthScore.grade}</span>
-            <span className="text-[10px] font-bold">{healthScore.score}/100</span>
+            <span className="text-[10px] font-bold">
+              {healthScore.score === null ? "—" : `${healthScore.score}/100`}
+            </span>
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Security Health Score
             </p>
-            <p className="text-sm font-bold text-navy-950">Verified Site Protection</p>
+            <p className="text-sm font-bold text-navy-950">
+              {healthScore.score === null ? healthScore.label : "Verified Site Protection"}
+            </p>
             <p className="text-xs text-slate-600">{healthScore.summary}</p>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2 sm:ml-auto w-full sm:w-auto text-center text-[10px]">
           <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
             <p className="font-bold text-slate-500 uppercase">Patrols</p>
-            <p className="text-sm font-black text-navy-950">{healthScore.patrolClearPercent}%</p>
+            <p className="text-sm font-black text-navy-950">
+              {healthScore.score === null ? "—" : `${healthScore.patrolClearPercent}%`}
+            </p>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
             <p className="font-bold text-slate-500 uppercase">Tickets</p>
-            <p className="text-sm font-black text-navy-950">{healthScore.resolvedTicketsPercent}%</p>
+            <p className="text-sm font-black text-navy-950">
+              {healthScore.score === null ? "—" : `${healthScore.resolvedTicketsPercent}%`}
+            </p>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
             <p className="font-bold text-slate-500 uppercase">Facility</p>
-            <p className="text-sm font-black text-navy-950">{healthScore.facilityPassPercent}%</p>
+            <p className="text-sm font-black text-navy-950">
+              {healthScore.score === null ? "—" : `${healthScore.facilityPassPercent}%`}
+            </p>
           </div>
         </div>
       </div>

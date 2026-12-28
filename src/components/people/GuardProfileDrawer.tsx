@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import type { Guard, PayStatement, LeaveRequest } from "../../types/domain";
-import { offboardGuard } from "../../storage/repositories/guards";
+import { offboardGuard, updateGuard } from "../../storage/repositories/guards";
+import { syncAll } from "../../storage/cloudSync";
+import { getAuthContext, isSupabaseAuthenticated } from "../../lib/auth";
 import { logAuditEvent } from "../../lib/audit";
 import { listPayStatements, savePayStatement } from "../../storage/repositories/payStatements";
 import { listLeaveRequests, updateLeaveRequest } from "../../storage/repositories/leave";
@@ -13,6 +15,7 @@ interface Props {
   guard: Guard | null;
   open: boolean;
   onClose: () => void;
+  onUpdated?: (updated: Guard) => void;
 }
 
 const TABS = ["Today", "Profile & Readiness", "Deployment History", "Pay & Deductions", "Leave & Medical", "Directives & Conduct", "Offboard & Gear Clearance"] as const;
@@ -24,8 +27,22 @@ function mask(value?: string) {
   return "*".repeat(value.length - 4) + value.slice(-4);
 }
 
-export function GuardProfileDrawer({ guard, open, onClose }: Props) {
+export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
+  const authRole = getAuthContext()?.membership?.role;
+  const canEditReadiness =
+    !isSupabaseAuthenticated() ||
+    authRole === "DIRECTOR" ||
+    authRole === "REGIONAL_MANAGER" ||
+    authRole === "MANAGER" ||
+    authRole === "OPS_MANAGER";
+
   const [tab, setTab] = useState<Tab>("Today");
+  const [vettingStatus, setVettingStatus] = useState<"VERIFIED" | "PENDING" | "EXPIRED">("PENDING");
+  const [vettingExpiryDate, setVettingExpiryDate] = useState("");
+  const [trainingCompleted, setTrainingCompleted] = useState(false);
+  const [standbyAvailable, setStandbyAvailable] = useState(false);
+  const [readinessMsg, setReadinessMsg] = useState<string | null>(null);
+  const [savingReadiness, setSavingReadiness] = useState(false);
   const [directive, setDirective] = useState("");
   const [priority, setPriority] = useState<"NORMAL" | "URGENT">("NORMAL");
   // Offboard & Gear Clearance state (V4 Wave 1)
@@ -52,6 +69,11 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
     }
     if (guard) {
       listCommendationsForGuard(guard.id).then(setCommendations);
+      setVettingStatus(guard.policeVettingStatus ?? "PENDING");
+      setVettingExpiryDate(guard.vettingExpiryDate ?? "");
+      setTrainingCompleted(Boolean(guard.trainingCompleted));
+      setStandbyAvailable(Boolean(guard.standbyAvailable));
+      setReadinessMsg(null);
     }
   }, [guard, tab]);
 
@@ -158,6 +180,87 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
                 {guard.policeVettingStatus ?? "PENDING"}
                 {daysToExpiry !== null ? ` (${daysToExpiry}d)` : ""}
               </span>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+              <p className="text-[10px] font-bold uppercase text-slate-500">Vetting, Training &amp; Standby</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Police Vetting Status
+                  <select
+                    disabled={!canEditReadiness}
+                    value={vettingStatus}
+                    onChange={(e) => setVettingStatus(e.target.value as "VERIFIED" | "PENDING" | "EXPIRED")}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  >
+                    <option value="PENDING">PENDING</option>
+                    <option value="VERIFIED">VERIFIED</option>
+                    <option value="EXPIRED">EXPIRED</option>
+                  </select>
+                </label>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Vetting Expiry Date
+                  <input
+                    type="date"
+                    disabled={!canEditReadiness}
+                    value={vettingExpiryDate}
+                    onChange={(e) => setVettingExpiryDate(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canEditReadiness}
+                    checked={trainingCompleted}
+                    onChange={(e) => setTrainingCompleted(e.target.checked)}
+                    className="h-4 w-4 rounded text-emerald-600"
+                  />
+                  Training Completed
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canEditReadiness}
+                    checked={standbyAvailable}
+                    onChange={(e) => setStandbyAvailable(e.target.checked)}
+                    className="h-4 w-4 rounded text-emerald-600"
+                  />
+                  Standby Available
+                </label>
+              </div>
+              {canEditReadiness && (
+                <button
+                  type="button"
+                  disabled={savingReadiness}
+                  onClick={async () => {
+                    setSavingReadiness(true);
+                    setReadinessMsg(null);
+                    try {
+                      const updated = await updateGuard(guard.id, {
+                        policeVettingStatus: vettingStatus,
+                        vettingExpiryDate: vettingExpiryDate || undefined,
+                        trainingCompleted,
+                        standbyAvailable,
+                      });
+                      if (updated) onUpdated?.(updated);
+                      void syncAll().catch(() => {});
+                      setReadinessMsg("Saved & queued for sync.");
+                    } catch (err) {
+                      setReadinessMsg(err instanceof Error ? err.message : "Failed to save.");
+                    } finally {
+                      setSavingReadiness(false);
+                    }
+                  }}
+                  className="w-full rounded-lg bg-navy-900 text-white py-2 text-xs font-semibold disabled:opacity-60 min-h-[38px]"
+                >
+                  {savingReadiness ? "Saving..." : "Save Vetting & Readiness"}
+                </button>
+              )}
+              {readinessMsg && (
+                <p className="text-[11px] font-semibold text-emerald-700">{readinessMsg}</p>
+              )}
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
               <div className="flex items-center justify-between gap-2">

@@ -4,8 +4,9 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit, Region, Zone, CompanyCommandCenterSettings,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit, Region, Zone, CompanyCommandCenterSettings, VisitorLog, CompanySubscription,
 } from "../types/domain";
+import type { AuditEvent } from "../lib/audit";
 
 type Row = Record<string, any>;
 
@@ -32,6 +33,9 @@ export const siteToRow = (s: Site, companyId: string): Row => ({
   night_shift_start: s.nightShiftStart ?? "18:00",
   post_type: s.postType ?? "UNARMED",
   post_orders: s.postOrders ?? null,
+  monthly_rate_ugx: s.monthlyRateUgx ?? null,
+  monthly_guard_wage_cost_ugx: s.monthlyGuardWageCostUgx ?? null,
+  monthly_kit_overhead_ugx: s.monthlyKitOverheadUgx ?? null,
   revision: s.revision ?? 1,
   is_active: s.active,
   updated_at: s.updatedAt,
@@ -59,6 +63,15 @@ export const siteFromRow = (r: Row, old?: Site): Site => ({
   shiftEnd: old?.shiftEnd ?? r.day_shift_start,
   postType: r.post_type,
   postOrders: opt(r.post_orders),
+  monthlyRateUgx: typeof r.monthly_rate_ugx === "number" ? r.monthly_rate_ugx : old?.monthlyRateUgx,
+  monthlyGuardWageCostUgx:
+    typeof r.monthly_guard_wage_cost_ugx === "number"
+      ? r.monthly_guard_wage_cost_ugx
+      : old?.monthlyGuardWageCostUgx,
+  monthlyKitOverheadUgx:
+    typeof r.monthly_kit_overhead_ugx === "number"
+      ? r.monthly_kit_overhead_ugx
+      : old?.monthlyKitOverheadUgx,
   revision: r.revision,
   active: r.is_active,
   createdAt: old?.createdAt ?? r.updated_at,
@@ -74,6 +87,8 @@ export const guardToRow = (g: Guard, companyId: string): Row => ({
   full_name: g.name,
   force_number: g.badgeForceId,
   role: g.role,
+  specialization: g.specialization ?? null,
+  career_rank: g.careerRank ?? null,
   pin_salt: g.pinSalt ?? "",
   pin_hash: g.pinHash ?? "",
   nin: g.nin ?? null,
@@ -94,12 +109,14 @@ export const guardFromRow = (r: Row, old?: Guard): Guard => ({
   name: r.full_name,
   badgeForceId: r.force_number ?? "",
   role: r.role,
+  specialization: r.specialization ?? old?.specialization,
   pinSalt: r.pin_salt,
   pinHash: r.pin_hash,
   nin: opt(r.nin),
   nssfNumber: opt(r.nssf_number),
   policeVettingStatus: r.police_vetting_status,
   vettingExpiryDate: opt(r.vetting_expiry_date),
+  trainingCompleted: typeof r.training_completed === "boolean" ? r.training_completed : old?.trainingCompleted ?? false,
   issuedKit: r.issued_kit ?? [],
   standbyAvailable: r.standby_available,
   careerRank: r.career_rank ?? old?.careerRank ?? "PROBATIONARY",
@@ -147,6 +164,7 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
   reported_by_id: userId,
   // Stays empty until someone approves a client-safe wording.
   client_safe_summary: null,
+  updated_at: i.updatedAt ?? i.createdAt ?? i.occurredAtUtc,
 });
 
 export const incidentFromRow = (r: Row): StructuredIncident => {
@@ -164,6 +182,7 @@ export const incidentFromRow = (r: Row): StructuredIncident => {
     clientSafeSummary: r.client_safe_summary ?? "",
     schemaVersion: 1,
     createdAt: r.occurred_at_utc,
+    updatedAt: r.updated_at ?? r.occurred_at_utc,
   };
 };
 
@@ -474,4 +493,68 @@ export const companyCommandCenterFromRow = (r: Row): CompanyCommandCenterSetting
   dutyOfficerPhone: opt(r.duty_officer_phone),
   commandCenterPhone2: opt(r.command_center_phone_2),
   commandCenterPhone3: opt(r.command_center_phone_3),
+});
+
+export const visitorLogToRow = (v: VisitorLog, companyId: string): Row => ({
+  id: v.id,
+  company_id: companyId,
+  site_id: v.siteId,
+  visitor_name: v.visitorName,
+  id_number_or_plate: v.idNumberOrPlate,
+  visit_type: v.visitType,
+  host_unit_or_dept: v.hostUnitOrDept,
+  host_phone_masked: v.hostPhoneMasked,
+  time_in_utc: v.timeInUtc,
+  time_out_utc: v.timeOutUtc ?? null,
+  approved_by_host: v.approvedByHost,
+  overstay_flagged: Boolean(v.overstayFlagged),
+  updated_at: v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc,
+});
+
+export const visitorLogFromRow = (r: Row, old?: VisitorLog): VisitorLog => ({
+  ...old,
+  id: r.id,
+  siteId: r.site_id,
+  visitorName: r.visitor_name ?? "",
+  idNumberOrPlate: r.id_number_or_plate ?? "",
+  visitType: r.visit_type ?? "VISITOR",
+  hostUnitOrDept: r.host_unit_or_dept ?? "",
+  hostPhoneMasked: r.host_phone_masked ?? "",
+  timeInUtc: r.time_in_utc,
+  timeOutUtc: opt(r.time_out_utc),
+  approvedByHost: Boolean(r.approved_by_host),
+  overstayFlagged: Boolean(r.overstay_flagged),
+  updatedAt: opt(r.updated_at) ?? opt(r.time_out_utc) ?? r.time_in_utc,
+});
+
+export const auditLogToRow = (e: AuditEvent, companyId: string): Row => ({
+  id: e.id,
+  company_id: companyId,
+  event_type: e.type,
+  actor: e.actor ?? null,
+  reason: e.reason ?? null,
+  meta: e.meta ?? null,
+  created_at: e.createdAt,
+});
+
+export const auditLogFromRow = (r: Row): AuditEvent => ({
+  id: r.id,
+  type: r.event_type ?? r.type ?? "UNKNOWN",
+  actor: opt(r.actor),
+  reason: opt(r.reason),
+  meta: r.meta ?? undefined,
+  createdAt: r.created_at,
+});
+
+export const subscriptionFromRow = (r: Row, fallbackCompanyId: string): CompanySubscription => ({
+  id: r.id ?? fallbackCompanyId,
+  companyId: r.company_id ?? fallbackCompanyId,
+  planName: r.plan_name ?? "Standard",
+  status: r.status ?? "ACTIVE",
+  expiryDate: r.expiry_date ?? r.expires_at ?? new Date().toISOString(),
+  featuresEnabled: Array.isArray(r.features_enabled)
+    ? r.features_enabled
+    : ["CHECK_IN", "INCIDENTS", "SOS", "SYNC"],
+  unpaidBalanceUgx:
+    typeof r.unpaid_balance_ugx === "number" ? r.unpaid_balance_ugx : undefined,
 });

@@ -38,7 +38,7 @@ import { listVisitorLogs, listActiveVisitorLogs, createVisitorLog, signOutVisito
 import { listRosterAssignments } from "./repositories/roster";
 import { publishEvent, listPublishedEvents, createNotification, listNotifications, acknowledgeNotification } from "./repositories/publishedEvents";
 import { getDatabase, initDatabase, closeDatabase } from "./db";
-import { sha256Hex } from "../lib/hash";
+import { hashGuardPin } from "../lib/pin";
 import { isSupabaseAuthenticated } from "../lib/auth";
 
 const SEED_FLAG = "seeded";
@@ -65,9 +65,10 @@ export type DataService = {
 
 /**
  * First-launch demo data. Names, clients, badge IDs and phone numbers are
- * fictional for testing only (SPEC.md section 5 "Seed data").
+ * fictional for testing only (SPEC.md section 5 "Seed data") and stripped
+ * from production bundles (import.meta.env.PROD).
  */
-const SEED_SITES: Omit<Site, "id" | "createdAt" | "updatedAt" | "schemaVersion">[] = [
+const SEED_SITES: Omit<Site, "id" | "createdAt" | "updatedAt" | "schemaVersion">[] = import.meta.env.PROD ? [] : [
   {
     name: "Ntinda Retail Park",
     clientName: "Ntinda Retail Holdings",
@@ -214,7 +215,7 @@ const SEED_SITES: Omit<Site, "id" | "createdAt" | "updatedAt" | "schemaVersion">
   },
 ];
 
-const SEED_GUARDS: Omit<Guard, "id" | "createdAt" | "updatedAt" | "schemaVersion">[] = [
+const SEED_GUARDS: Omit<Guard, "id" | "createdAt" | "updatedAt" | "schemaVersion">[] = import.meta.env.PROD ? [] : [
   {
     name: "Tendo Muwanga",
     badgeForceId: "GP-1042",
@@ -290,8 +291,9 @@ const SEED_GUARDS: Omit<Guard, "id" | "createdAt" | "updatedAt" | "schemaVersion
 ];
 
 /** Creates six fictional sites and eight guards. Never overwrites existing data. 
- * Never seeds data when authenticated with a real Supabase account. */
+ * Never seeds data when authenticated with a real Supabase account or in production bundles. */
 export async function seedDemoData(): Promise<void> {
+  if (import.meta.env.PROD) return;
   // B2: Never seed fake demo sites/guards when authenticated with a real Supabase account.
   if (isSupabaseAuthenticated()) return;
 
@@ -439,8 +441,8 @@ export async function getDutyOfficer() {
 }
 
 export async function seedExecutiveDemo(): Promise<void> {
-  // Never seed fake demo data into a real Supabase cloud account. A fresh
-  // company starts clean and pulls its real master data from Supabase.
+  // Strip demo seed data from production bundles and never seed into a real Supabase account.
+  if (import.meta.env.PROD) return;
   if (isSupabaseAuthenticated()) return;
 
   await resetAllData();
@@ -524,11 +526,9 @@ export async function seedExecutiveDemo(): Promise<void> {
     nssfNumber: "NS123",
     issuedKit: ["Uniform x2", "Boots"]
   });
-  // Update PINs to be real (1234, 2345, 3456)
-  const pin1 = "1234";
-  const salt1 = "s1";
-  const hash1 = await sha256Hex(`${pin1}|${salt1}`);
-  await updateGuard(g1.id, { pinHash: hash1, pinSalt: salt1 });
+  // Update PINs with PBKDF2 (1234, 2345, 3456)
+  const p1 = await hashGuardPin("1234", "s1");
+  await updateGuard(g1.id, { pinHash: p1.pinHash, pinSalt: p1.pinSalt });
 
   const g2 = await createGuard({
     name: "Grace Akello",
@@ -540,10 +540,8 @@ export async function seedExecutiveDemo(): Promise<void> {
     nin: "CF0987654321",
     issuedKit: ["Uniform x2"]
   });
-  const pin2 = "2345";
-  const salt2 = "s2";
-  const hash2 = await sha256Hex(`${pin2}|${salt2}`);
-  await updateGuard(g2.id, { pinHash: hash2, pinSalt: salt2 });
+  const p2 = await hashGuardPin("2345", "s2");
+  await updateGuard(g2.id, { pinHash: p2.pinHash, pinSalt: p2.pinSalt });
 
   const g3 = await createGuard({
     name: "Brian Mukasa",
@@ -554,10 +552,8 @@ export async function seedExecutiveDemo(): Promise<void> {
     zoneId: "zone-nakawa",
     policeVettingStatus: "VERIFIED"
   });
-  const pin3 = "3456";
-  const salt3 = "s3";
-  const hash3 = await sha256Hex(`${pin3}|${salt3}`);
-  await updateGuard(g3.id, { pinHash: hash3, pinSalt: salt3 });
+  const p3 = await hashGuardPin("3456", "s3");
+  await updateGuard(g3.id, { pinHash: p3.pinHash, pinSalt: p3.pinSalt });
 
   // 4b. Client Contracts & Invoices
   await db.clientContracts.bulkAdd([

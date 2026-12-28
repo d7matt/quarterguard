@@ -22,7 +22,7 @@ export async function getIncident(incidentId: string): Promise<StructuredInciden
 export async function createIncident(input: IncidentInput): Promise<StructuredIncident> {
   const db = await getDatabase();
   const timestamp = nowIso();
-  const clientSafeSummary = input.clientSafeSummary || `Incident reported at site: ${input.summary.slice(0, 100)}`;
+  const clientSafeSummary = (input.clientSafeSummary ?? "").trim();
   const record: StructuredIncident = {
     incidentId: createId(),
     siteId: input.siteId,
