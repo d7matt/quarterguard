@@ -465,15 +465,61 @@ async function runSync(): Promise<SyncAllResult> {
 
     // The company record is read-only here: routine sync must never write it.
     await step("companies", async () => {
-      const { data, error } = await supabase!
+      let data: any[] | null = null;
+      const fullRes = await supabase!
         .from("companies")
-        .select("duty_officer_phone")
+        .select("duty_officer_phone, command_center_phone_2, command_center_phone_3")
         .eq("id", companyId)
         .range(0, 0);
-      if (error) throw error;
-      const phone = data?.[0]?.duty_officer_phone;
-      if (phone) setOpsManagerPhone(phone);
+      if (!fullRes.error) {
+        data = fullRes.data;
+      } else {
+        // Fallback for older schemas without backup command center columns.
+        const fallback = await supabase!
+          .from("companies")
+          .select("duty_officer_phone")
+          .eq("id", companyId)
+          .range(0, 0);
+        if (fallback.error) throw fallback.error;
+        data = fallback.data;
+      }
+      const row = data?.[0];
+      if (row) {
+        const cc = map.companyCommandCenterFromRow(row);
+        if (cc.dutyOfficerPhone) setOpsManagerPhone(cc.dutyOfficerPhone);
+        if (typeof localStorage !== "undefined") {
+          if (cc.commandCenterPhone2) localStorage.setItem("zamu_command_center_phone_2", cc.commandCenterPhone2.trim().replace(/\s+/g, ""));
+          if (cc.commandCenterPhone3) localStorage.setItem("zamu_command_center_phone_3", cc.commandCenterPhone3.trim().replace(/\s+/g, ""));
+        }
+      }
     });
+
+    // V4.6.1: Bidirectional sync for regions & zones manager routing contacts (non-fatal if remote columns not yet added).
+    try {
+      await syncTable({
+        table: "regions",
+        local: db.regions,
+        write: PAY_WRITERS,
+        localWins: (item: any, row: any) => later(item.updatedAt, row.updated_at),
+        toRow: (reg) => map.regionToRow(reg, companyId),
+        fromRow: map.regionFromRow,
+      }, companyId, role, result);
+    } catch {
+      // Non-fatal: regions manager columns may not exist in older schemas.
+    }
+
+    try {
+      await syncTable({
+        table: "zones",
+        local: db.zones,
+        write: PAY_WRITERS,
+        localWins: (item: any, row: any) => later(item.updatedAt, row.updated_at),
+        toRow: (z) => map.zoneToRow(z, companyId),
+        fromRow: map.zoneFromRow,
+      }, companyId, role, result);
+    } catch {
+      // Non-fatal: zones manager columns may not exist in older schemas.
+    }
 
     // V4.2.0: Sync extra_guard_requests and guard_commendations (non-fatal if tables are not in remote schema).
     try {

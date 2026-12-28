@@ -4,7 +4,7 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit, Region, Zone, CompanyCommandCenterSettings,
 } from "../types/domain";
 
 type Row = Record<string, any>;
@@ -428,4 +428,50 @@ export const fromRemoteK9Unit = (r: Row, syncedAtUtc?: string): K9Unit => ({
   isActive: Boolean(r.is_active),
   updatedAtUtc: r.updated_at_utc,
   syncedAtUtc,
+});
+
+export const regionToRow = (reg: Region, companyId: string): Row => ({
+  id: reg.id,
+  company_id: companyId,
+  name: reg.name,
+  regional_manager_name: reg.regionalManagerName ?? null,
+  regional_manager_phone: reg.regionalManagerPhone ?? null,
+  updated_at: reg.updatedAt ?? new Date(0).toISOString(),
+});
+
+export const regionFromRow = (r: Row, old?: Region): Region => ({
+  ...old,
+  id: r.id,
+  companyId: r.company_id ?? old?.companyId ?? "",
+  name: r.name ?? old?.name ?? "",
+  regionalManagerName: opt(r.regional_manager_name) ?? old?.regionalManagerName,
+  regionalManagerPhone: opt(r.regional_manager_phone) ?? old?.regionalManagerPhone,
+  updatedAt: opt(r.updated_at) ?? old?.updatedAt,
+});
+
+export const zoneToRow = (z: Zone, companyId: string): Row => ({
+  id: z.id,
+  company_id: companyId,
+  region_id: uuidOrNull(z.regionId) ?? z.regionId,
+  name: z.name,
+  manager_name: z.managerName ?? null,
+  manager_phone: z.managerPhone ?? null,
+  updated_at: z.updatedAt ?? new Date(0).toISOString(),
+});
+
+export const zoneFromRow = (r: Row, old?: Zone): Zone => ({
+  ...old,
+  id: r.id,
+  companyId: r.company_id ?? old?.companyId ?? "",
+  regionId: r.region_id ?? old?.regionId ?? "",
+  name: r.name ?? old?.name ?? "",
+  managerName: opt(r.manager_name) ?? old?.managerName,
+  managerPhone: opt(r.manager_phone) ?? old?.managerPhone,
+  updatedAt: opt(r.updated_at) ?? old?.updatedAt,
+});
+
+export const companyCommandCenterFromRow = (r: Row): CompanyCommandCenterSettings => ({
+  dutyOfficerPhone: opt(r.duty_officer_phone),
+  commandCenterPhone2: opt(r.command_center_phone_2),
+  commandCenterPhone3: opt(r.command_center_phone_3),
 });

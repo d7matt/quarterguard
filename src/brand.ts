@@ -5,7 +5,7 @@ export const brand = {
     name: "Zamu",
     tagline: "Every shift accounted for.",
   },
-  version: "4.6.0",
+  version: "4.6.2",
 } as const;
 
 /** Pilot-mode flag: hide Armoury card until legal/custody sign-off. */

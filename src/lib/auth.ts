@@ -195,11 +195,15 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   if (error || !data.user) throw error ?? new Error("Sign in failed");
   const { data: m, error: mError } = await supabase
     .from("user_memberships")
-    .select("company_id, role, region_id, zone_id, client_id, can_patrol, is_platform_admin")
+    .select("company_id, role, region_id, zone_id, client_id, can_patrol, is_platform_admin, is_active")
     .eq("user_id", data.user.id)
     .single();
   
   if (mError || !m) throw new Error("No Company Role Assigned");
+  if ((m as { is_active?: boolean }).is_active === false) {
+    await signOut();
+    throw new Error("Access Revoked — Contact HQ Admin");
+  }
 
   const isAdmin = Boolean(m.is_platform_admin);
 

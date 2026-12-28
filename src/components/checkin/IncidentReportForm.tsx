@@ -5,10 +5,16 @@
  */
 
 import { useEffect, useState } from "react";
-import type { IncidentCategory, Site, StructuredIncident } from "../../types/domain";
-import { listSites } from "../../storage/dataService";
+import type { IncidentCategory, Site, StructuredIncident, Region, Zone } from "../../types/domain";
+import { listSites, getDatabase } from "../../storage/dataService";
 import { createIncident } from "../../storage/repositories/incidents";
-import { isCriticalException, getOpsManagerPhone, exceptionAlertText, sendWhatsAppAlert } from "../../lib/whatsapp";
+import {
+  isCriticalException,
+  getOpsManagerPhone,
+  exceptionAlertText,
+  sendWhatsAppAlert,
+  resolveEscalationRouting,
+} from "../../lib/whatsapp";
 
 import { publishEvent } from "../../storage/repositories/publishedEvents";
 
@@ -58,6 +64,18 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const [exportPacket, setExportPacket] = useState(false);
   const [lastCreatedIncident, setLastCreatedIncident] = useState<StructuredIncident | null>(null);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [copiedCc, setCopiedCc] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const db = await getDatabase();
+      const [regs, zns] = await Promise.all([db.regions.toArray(), db.zones.toArray()]);
+      setRegions(regs);
+      setZones(zns);
+    })();
+  }, []);
 
   async function handleCaptureGps() {
     if (navigator.geolocation) {
@@ -241,27 +259,38 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     setExportPacket(false);
   }
 
-  async function sendCriticalWhatsAppAlert() {
-    if (!opsManagerPhone) {
-      setError("Control Room WhatsApp number not set. Save it in Device Sync settings first.");
+  const selectedSite = sites.find((s) => s.id === siteId);
+  const routing = resolveEscalationRouting({
+    site: selectedSite,
+    zones,
+    regions,
+    fallbackPrimaryPhone: opsManagerPhone,
+  });
+
+  function buildExceptionPayload() {
+    return exceptionAlertText({
+      brandName: "Zamu",
+      siteName: selectedSite?.name ?? "Unknown Site",
+      clientName: selectedSite?.clientName,
+      areaZone: selectedSite?.areaZone,
+      category,
+      occurredAtUtc: new Date().toISOString(),
+      gps: { lat: lat as any, lng: lng as any },
+      summary,
+      ccLine: routing.ccLine,
+    });
+  }
+
+  async function sendCriticalWhatsAppAlert(targetPhone?: string) {
+    const recipient = (targetPhone ?? opsManagerPhone ?? routing.primaryPhone).trim();
+    if (!recipient) {
+      setError("Command Center #1 WhatsApp number not set. Save it in Device Sync settings first.");
       return;
     }
-    const siteList = await listSites();
-    const site = siteList.find((s) => s.id === siteId);
     setSendingAlert(true);
     setError(null);
     try {
-      const text = exceptionAlertText({
-        brandName: "Zamu",
-        siteName: site?.name ?? "Unknown Site",
-        clientName: site?.clientName,
-        areaZone: site?.areaZone,
-        category,
-        occurredAtUtc: new Date().toISOString(),
-        gps: { lat: lat as any, lng: lng as any },
-        summary,
-      });
-      await sendWhatsAppAlert(opsManagerPhone, text);
+      await sendWhatsAppAlert(recipient, buildExceptionPayload());
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to send WhatsApp alert.");
     } finally {
@@ -288,23 +317,64 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
 
       {showWhatsAppAlert && isCriticalException(category) && (
         <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 text-sm font-medium space-y-3">
-          <p className="font-bold">🚨 Critical exception detected — send instant WhatsApp alert to Control Room</p>
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold text-rose-700">Control Room Number</label>
+          <p className="font-bold">🚨 Critical exception detected — route to Command Center #1 (Primary)</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs font-semibold text-rose-700">Command Center #1</label>
             <input
               value={opsManagerPhone}
               onChange={(e) => setOpsManagerPhoneLocal(e.target.value)}
               placeholder="+2567xxxxxxxx"
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
             />
           </div>
+          {routing.ccLine && (
+            <p className="text-xs font-semibold text-rose-900 bg-white/80 border border-rose-200 rounded-xl px-3 py-1.5">
+              {routing.ccLine}
+            </p>
+          )}
           <button
-            onClick={sendCriticalWhatsAppAlert}
+            type="button"
+            onClick={() => void sendCriticalWhatsAppAlert(opsManagerPhone)}
             disabled={sendingAlert}
             className="w-full rounded-2xl bg-rose-600 text-white py-3 font-semibold hover:bg-rose-700 transition disabled:opacity-50 shadow-sm"
           >
-            {sendingAlert ? "Sending Alert..." : "Send Instant WhatsApp Alert to Control Room"}
+            {sendingAlert ? "Sending Alert..." : "Send to Command Center #1 (Primary Default)"}
           </button>
+          <div className="flex flex-wrap gap-2">
+            {routing.backups.map((b) => (
+              <button
+                key={b.slot}
+                type="button"
+                onClick={() => void sendCriticalWhatsAppAlert(b.phone)}
+                className="rounded-xl bg-white border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-800"
+              >
+                Send to CC #{b.slot} (Backup)
+              </button>
+            ))}
+            {routing.ccRecipients.filter((r) => r.phone).map((r) => (
+              <button
+                key={r.role}
+                type="button"
+                onClick={() => void sendCriticalWhatsAppAlert(r.phone)}
+                className="rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-900"
+              >
+                Send to {r.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(buildExceptionPayload());
+                  setCopiedCc(true);
+                  window.setTimeout(() => setCopiedCc(false), 2000);
+                } catch {}
+              }}
+              className="rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs font-semibold"
+            >
+              {copiedCc ? "Copied!" : "Copy Alert + CC"}
+            </button>
+          </div>
         </div>
       )}
 

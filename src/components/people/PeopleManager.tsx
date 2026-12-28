@@ -4,11 +4,17 @@ import type { Guard } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardProfileDrawer } from "./GuardProfileDrawer";
 import { ManagementBriefings } from "./ManagementBriefings";
+import { CommandSeatsPanel } from "./CommandSeatsPanel";
 import { sha256Hex } from "../../lib/hash";
+import { getAuthContext } from "../../lib/auth";
+import { canAccessCommandSeats } from "../../lib/commandSeats";
 
 export function PeopleManager() {
+  const auth = getAuthContext();
+  const canViewCommandSeats = canAccessCommandSeats(auth?.membership?.role);
+
   const [guards, setGuards] = useState<Guard[]>([]);
-  const [filter, setFilter] = useState<"ALL" | "INCOMPLETE">("ALL");
+  const [filter, setFilter] = useState<"ALL" | "INCOMPLETE" | "SEATS">("ALL");
   const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -61,7 +67,7 @@ export function PeopleManager() {
         description="Compliance, Police Vetting & Equipment Issue."
       />
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button 
           onClick={() => setFilter("ALL")}
           className={`px-3 py-1 text-sm font-medium rounded-lg min-h-[44px] ${filter === "ALL" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
@@ -74,9 +80,21 @@ export function PeopleManager() {
         >
           Incomplete File
         </button>
+        {canViewCommandSeats && (
+          <button
+            onClick={() => setFilter("SEATS")}
+            className={`px-3 py-1 text-sm font-medium rounded-lg min-h-[44px] ${filter === "SEATS" ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}`}
+          >
+            Command Seats &amp; Roles
+          </button>
+        )}
       </div>
 
-      <div className="grid gap-4">
+      {filter === "SEATS" && canViewCommandSeats ? (
+        <CommandSeatsPanel />
+      ) : (
+        <>
+          <div className="grid gap-4">
         {filteredGuards.map(guard => (
           <div key={guard.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
             <div 
@@ -170,9 +188,11 @@ export function PeopleManager() {
         ))}
       </div>
 
-      <ManagementBriefings />
+          <ManagementBriefings />
 
-      <GuardProfileDrawer guard={selectedGuard} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+          <GuardProfileDrawer guard={selectedGuard} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+        </>
+      )}
     </div>
   );
 }

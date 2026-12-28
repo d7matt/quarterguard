@@ -6,6 +6,7 @@ import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../sto
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
+import { isUserCcOnAlert } from "../../lib/whatsapp";
 import { canAccessHqConsole } from "../../lib/hq";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
@@ -317,10 +318,23 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
           <ul className="mt-2 space-y-1">
             {recent.map((l) => {
               const site = sites.find((s) => s.id === l.siteId);
+              const cc = isUserCcOnAlert(
+                auth?.membership?.role,
+                auth?.membership?.zoneId,
+                auth?.membership?.regionId,
+                site,
+              );
               return (
-                <li key={l.id} className="text-sm flex items-center justify-between border-b border-slate-100 pb-1">
-                  <span>{site?.name || "Unknown"} • {l.status}</span>
-                  <span className="text-xs text-slate-500">{new Date(l.timestampUtc).toLocaleTimeString()}</span>
+                <li key={l.id} className="text-sm flex items-center justify-between gap-2 border-b border-slate-100 pb-1">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{site?.name || "Unknown"} • {l.status}</span>
+                    {cc.isCc && (
+                      <span className="shrink-0 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                        {cc.badge}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-xs text-slate-500 shrink-0">{new Date(l.timestampUtc).toLocaleTimeString()}</span>
                 </li>
               );
             })}

@@ -148,3 +148,36 @@
    - Bumped version to `4.6.0` (`versionCode 460`, `versionName "4.6.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Added `src/lib/v46.test.ts` (10 tests) covering SLA calculations, K9 vet-clearance blocking/allowance, and Postgres snake_case cloud mapping round-trips.
    - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (25 test files, 210 tests passing), `npm run build` (built in 1.95s), and `npx cap sync` (synced in 0.5s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
+## V4.6.1 3-Number Command Center + Automatic District/Division & Regional Manager CC Routing
+1. **Schema & Cloud Sync (`src/types/domain.ts`, `src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`):**
+   - Added `regionalManagerName`, `regionalManagerPhone`, and `updatedAt` to `Region`; added `managerName`, `managerPhone`, and `updatedAt` to `Zone`; added `CompanyCommandCenterSettings` (`dutyOfficerPhone`, `commandCenterPhone2`, `commandCenterPhone3`).
+   - Added `regionToRow`, `regionFromRow`, `zoneToRow`, `zoneFromRow`, and `companyCommandCenterFromRow` mappers in `src/storage/cloudMapping.ts`.
+   - Updated `syncAll()` in `src/storage/cloudSync.ts` to read `duty_officer_phone, command_center_phone_2, command_center_phone_3` from `companies` (with fallback to `duty_officer_phone` for older schemas) and bidirectionally sync `regions` and `zones` (non-fatally if remote columns are not yet migrated).
+2. **Command Center Contact Settings UI (`src/components/sync/DeviceSync.tsx`):**
+   - Added **Command Center Contact Settings (3-Number Routing)** allowing Directors/Regional Managers to configure Command Center #1 (Primary Default), Command Center #2 (Backup), and Command Center #3 (Backup), plus Regional Manager and District/Division Manager names & phone numbers (with "+ Region" and "+ Division" creation controls).
+   - Non-Director/Regional Manager roles see the settings in read-only mode when authenticated via Supabase.
+3. **Escalation & SOS Routing (`src/lib/whatsapp.ts`, `src/components/guard/GuardPortal.tsx`, `src/components/checkin/IncidentReportForm.tsx`, `src/components/dashboard/Dashboard.tsx`, `src/App.tsx`):**
+   - Added `getCommandCenterPhone2/3`, `setCommandCenterPhone2/3`, `setCommandCenterPhones`, `getCommandCenterContacts`, `resolveEscalationRouting`, `appendCcLine`, and `isUserCcOnAlert` in `src/lib/whatsapp.ts`.
+   - Updated `exceptionAlertText` to append the automatic `CC:` line when provided.
+   - Updated `GuardPortal.tsx` (SOS & missed welfare checks), `IncidentReportForm.tsx` (critical exception alerts), and `App.tsx` (suspended SOS screen) to default to Command Center #1 (Primary) with automatic `CC: <Division/District Manager> & <Regional Manager>` and 1-tap quick buttons to send/copy to Command Center #2/#3, Division/District Manager, and Regional Manager.
+   - Added `CC: Division Manager` / `CC: Regional Manager` visibility badges in `Dashboard.tsx`'s Recent Activity feed via `isUserCcOnAlert`.
+4. **Version Bump, Unit Tests & Verification:**
+   - Bumped version to `4.6.1` (`versionCode 461`, `versionName "4.6.1"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added `src/lib/v461Routing.test.ts` (6 tests) verifying 3-number storage, default primary routing, Division/Regional CC resolution (including deriving region from zone), `exceptionAlertText` / `appendCcLine`, `isUserCcOnAlert` badges, and cloud mapping round-trips.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (26 test files, 216 tests passing), `npm run build` (built in 1.92s), and `npx cap sync` (synced in 0.475s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
+## V4.6.2 Staff Roles & Command Seat Handover
+1. **Permission Guardrails & Seat Handover Service (`src/lib/commandSeats.ts`, `src/lib/auth.ts`):**
+   - Added pure permission helpers in `src/lib/commandSeats.ts`:
+     - `canManageCommandSeat(callerRole, callerRegionId, callerZoneId, targetCurrentRole, targetNewRole, targetRegionId, targetZoneId)` enforcing strict hierarchy rules (`DIRECTOR` cannot modify another `DIRECTOR`; `REGIONAL_MANAGER` scoped strictly to `callerRegionId` and cannot assign `REGIONAL_MANAGER`/`DIRECTOR`; `MANAGER` scoped strictly to `callerZoneId` and can assign only `SUPERVISOR`/`DUTY_OFFICER`; all other roles return `false`).
+     - `canAccessCommandSeats`, `getAssignableRoles`, `canRevokeCommandSeat`, `applyTerritoryContactUpdate`, `handoverCommandSeat` (calls `supabase.rpc('assign_command_seat', ...)`, updates Dexie region/zone CC contact immediately, and logs `ROLE_PROMOTION_HANDOVER`), and `revokeCommandSeat` (calls `supabase.rpc('revoke_command_seat', ...)` and logs `COMMAND_SEAT_REVOKED`).
+   - Updated `signIn()` in `src/lib/auth.ts` to select `is_active` from `user_memberships` and immediately sign out and throw `"Access Revoked — Contact HQ Admin"` when `is_active === false`.
+2. **Command Seats & Promotion UI (`src/components/people/CommandSeatsPanel.tsx`, `src/components/people/PeopleManager.tsx`):**
+   - Added the **Command Seats & Roles** tab in `PeopleManager.tsx` (visible only for `DIRECTOR`, `REGIONAL_MANAGER`, and `MANAGER`).
+   - Built `CommandSeatsPanel.tsx` displaying active territory seats (Regions + Divisions/Districts with current Manager name and CC phone) alongside staff command accounts scoped to the caller's territory.
+   - Added **Promote / Hand Over Seat** modal with role options filtered strictly by `canManageCommandSeat`, territory pickers, CC phone input, confirmation banner (`"Seat handed over & territory CC alert number updated automatically"`), and **Revoke Seat / Offboard** button for `DIRECTOR` and `REGIONAL_MANAGER`.
+3. **Version Bump, Unit Tests & Verification:**
+   - Bumped version to `4.6.2` (`versionCode 462`, `versionName "4.6.2"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added `src/lib/commandSeats.test.ts` (6 tests) verifying manager self/upward promotion blocks, regional manager cross-region blocks, director cross-region rules (no director-on-director changes), zero permissions for `GUARD`/`CLIENT`/`SUPERVISOR`/`DUTY_OFFICER`, `SUPERVISOR` -> `MANAGER` CC contact update + `ROLE_PROMOTION_HANDOVER` audit event, and `COMMAND_SEAT_REVOKED` audit logging.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (27 test files, 222 tests passing), `npm run build`, and `npx cap sync`.

@@ -1,13 +1,19 @@
 import { useState, useEffect } from "react";
 import { listGuards, getDutyOfficer, updateGuard } from "../../storage/repositories/guards";
-import { listSites, listRosterAssignments } from "../../storage/dataService";
+import { listSites, listRosterAssignments, getDatabase } from "../../storage/dataService";
 import { listLogsByGuard } from "../../storage/repositories/logs";
 import { getActiveArmouryLog } from "../../storage/repositories/armoury";
-import type { Guard, PayStatement, Site, GuardCommendation } from "../../types/domain";
+import type { Guard, PayStatement, Site, GuardCommendation, Region, Zone } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import { PatrolCheckIn } from "../checkin/PatrolCheckIn";
 import { getGuardShiftStatement } from "../../lib/roster";
-import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whatsapp";
+import {
+  getOpsManagerPhone,
+  isOpsManagerPhoneConfigured,
+  resolveEscalationRouting,
+  appendCcLine,
+  sendWhatsAppAlert,
+} from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
 import { recordWelfareEvent, type WelfareDelivery } from "../../lib/welfare";
@@ -45,6 +51,10 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [drillFeedback, setDrillFeedback] = useState<{ kind: "error" | "ok"; message: string } | null>(null);
   const [savingDrill, setSavingDrill] = useState(false);
   const [dutyOfficer, setDutyOfficer] = useState<Guard | null>(null);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [lastSosBody, setLastSosBody] = useState<string>("");
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [sosActive, setSosActive] = useState(false);
   const [sosTimer, setSosTimer] = useState<number | null>(null);
   const [awakeCheck, setAwakeCheck] = useState(false);
@@ -62,9 +72,17 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   // Load guards on mount
   useEffect(() => {
     (async () => {
-      const [g, s] = await Promise.all([listGuards(), listSites()]);
+      const db = await getDatabase();
+      const [g, s, regs, zns] = await Promise.all([
+        listGuards(),
+        listSites(),
+        db.regions.toArray(),
+        db.zones.toArray(),
+      ]);
       setGuards(g.filter((x) => x.active));
       setSites(s.filter((x) => x.active));
+      setRegions(regs);
+      setZones(zns);
       getDutyOfficer().then((doff) => setDutyOfficer(doff || null));
     })();
   }, []);
@@ -182,9 +200,34 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
     return () => clearTimeout(timer);
   }, [awakeCheck, selectedGuard, assignedSite]);
 
+  const escalationPlan = resolveEscalationRouting({
+    site: assignedSite,
+    zones,
+    regions,
+    fallbackPrimaryPhone: dutyOfficer?.phone,
+  });
+
+  const buildAlertPayload = (kind: "SOS" | "WELFARE_MISSED", gpsStr?: string) => {
+    const base =
+      kind === "SOS"
+        ? `SOS Panic! Guard ${selectedGuard?.name ?? "Unknown"} (${selectedGuard?.badgeForceId ?? "N/A"}) at ${assignedSite?.name ?? "Unassigned Site"} needs immediate help. GPS: ${gpsStr ?? "check last site"}`
+        : `Missed Welfare Check! Guard ${selectedGuard?.name ?? "Unknown"} (${selectedGuard?.badgeForceId ?? "N/A"}) at ${assignedSite?.name ?? "Unassigned Site"} did not acknowledge their night awake check.`;
+    return appendCcLine(base, escalationPlan.ccLine);
+  };
+
+  const handleCopyAlert = async (targetLabel: string, phone: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(`${phone ? `To: ${phone}\n` : ""}${text}`);
+      setCopiedTarget(targetLabel);
+      window.setTimeout(() => setCopiedTarget(null), 2000);
+    } catch {
+      // Clipboard may be unavailable on older WebViews.
+    }
+  };
+
   const startSos = async () => {
-    // SOS only works when a real Duty Officer phone number is configured.
-    if (!isOpsManagerPhoneConfigured() && !dutyOfficer?.phone) return;
+    // SOS only works when a real Command Center #1 / Duty Officer phone number is configured.
+    if (!escalationPlan.primaryPhone) return;
     const timer = window.setTimeout(async () => {
       setSosActive(true);
       let gpsStr = "GPS unavailable — check last site";
@@ -205,8 +248,9 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         }
       }
 
-      const phone = dutyOfficer?.phone || getOpsManagerPhone();
-      const body = `SOS Panic! Guard ${selectedGuard?.name ?? "Unknown"} (${selectedGuard?.badgeForceId ?? "N/A"}) needs immediate help. GPS: ${gpsStr}`;
+      const phone = escalationPlan.primaryPhone;
+      const body = buildAlertPayload("SOS", gpsStr);
+      setLastSosBody(body);
       const smsUrl = `sms:${phone}?body=${encodeURIComponent(body)}`;
       window.location.href = smsUrl;
     }, 3000);
@@ -361,10 +405,48 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                 ⚠️ SOS Disabled — Ask Manager to configure Duty Officer number in Settings
               </div>
             ) : (
-              <div className="pt-2">
-                <p className="text-[10px] text-rose-600 font-bold uppercase">Assigned Duty Officer</p>
-                <p className="text-sm font-black text-rose-900">{dutyOfficer?.name || "Duty Officer"}</p>
-                <p className="text-xs text-rose-700">{dutyOfficer?.phone || getOpsManagerPhone() || "Not configured"}</p>
+              <div className="pt-2 space-y-2">
+                <div>
+                  <p className="text-[10px] text-rose-600 font-bold uppercase">Primary: Command Center #1</p>
+                  <p className="text-sm font-black text-rose-900">{dutyOfficer?.name || "Command Center #1"}</p>
+                  <p className="text-xs text-rose-700">{escalationPlan.primaryPhone || getOpsManagerPhone() || "Not configured"}</p>
+                </div>
+                {escalationPlan.ccLine && (
+                  <p className="text-[11px] font-semibold text-rose-800 bg-rose-100/80 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                    {escalationPlan.ccLine}
+                  </p>
+                )}
+                {(escalationPlan.backups.length > 0 || escalationPlan.ccRecipients.some((r) => r.phone)) && (
+                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                    {escalationPlan.backups.map((b) => (
+                      <button
+                        key={b.slot}
+                        type="button"
+                        onClick={() => void sendWhatsAppAlert(b.phone, lastSosBody || buildAlertPayload("SOS"))}
+                        className="rounded-lg bg-white border border-rose-300 px-2.5 py-1 text-[11px] font-semibold text-rose-800"
+                      >
+                        CC #{b.slot} ({b.phone})
+                      </button>
+                    ))}
+                    {escalationPlan.ccRecipients.filter((r) => r.phone).map((r) => (
+                      <button
+                        key={r.role}
+                        type="button"
+                        onClick={() => void sendWhatsAppAlert(r.phone, lastSosBody || buildAlertPayload("SOS"))}
+                        className="rounded-lg bg-white border border-amber-300 px-2.5 py-1 text-[11px] font-semibold text-amber-900"
+                      >
+                        CC: {r.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyAlert("SOS", escalationPlan.primaryPhone, lastSosBody || buildAlertPayload("SOS"))}
+                      className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white"
+                    >
+                      {copiedTarget === "SOS" ? "Copied!" : "Copy Alert"}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             <p className="text-[10px] text-rose-500 italic">{sosDisabled ? "SOS is disabled until a Duty Officer phone is configured." : "Hold for 3 seconds to trigger emergency SOS with GPS."}</p>
@@ -394,15 +476,49 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               <h3 className="text-lg font-bold text-red-900">⚠️ Welfare Check Missed</h3>
               <p className="text-xs text-red-800">
                 {awakeCheckStatus === "sent"
-                  ? "Missed check recorded and sent to the server. Call your Duty Officer now."
+                  ? "Missed check recorded and sent to the server. Call Command Center #1 now."
                   : awakeCheckStatus === "saved"
-                    ? "NOT SENT YET. It is saved on this phone. Call your Duty Officer now."
+                    ? "NOT SENT YET. It is saved on this phone. Call Command Center #1 now."
                     : awakeCheckStatus === "no-site"
-                      ? "NOT SENT. No site is on record for you. Call your Duty Officer now."
+                      ? "NOT SENT. No site is on record for you. Call Command Center #1 now."
                       : awakeCheckStatus === "sending"
                         ? "Sending…"
-                        : "NOT RECORDED. Call your Duty Officer now."}
+                        : "NOT RECORDED. Call Command Center #1 now."}
               </p>
+              {escalationPlan.ccLine && (
+                <p className="text-[11px] font-semibold text-red-900">{escalationPlan.ccLine}</p>
+              )}
+              <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                {escalationPlan.primaryPhone && (
+                  <button
+                    type="button"
+                    onClick={() => void sendWhatsAppAlert(escalationPlan.primaryPhone, buildAlertPayload("WELFARE_MISSED"))}
+                    className="rounded-lg bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white"
+                  >
+                    Alert CC #1 (Primary)
+                  </button>
+                )}
+                {escalationPlan.backups.map((b) => (
+                  <button
+                    key={b.slot}
+                    type="button"
+                    onClick={() => void sendWhatsAppAlert(b.phone, buildAlertPayload("WELFARE_MISSED"))}
+                    className="rounded-lg bg-white border border-red-300 px-2.5 py-1 text-[11px] font-semibold text-red-800"
+                  >
+                    CC #{b.slot}
+                  </button>
+                ))}
+                {escalationPlan.ccRecipients.filter((r) => r.phone).map((r) => (
+                  <button
+                    key={r.role}
+                    type="button"
+                    onClick={() => void sendWhatsAppAlert(r.phone, buildAlertPayload("WELFARE_MISSED"))}
+                    className="rounded-lg bg-white border border-amber-300 px-2.5 py-1 text-[11px] font-semibold text-amber-900"
+                  >
+                    CC: {r.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

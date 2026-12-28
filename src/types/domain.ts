@@ -14,6 +14,9 @@ export interface Region {
   id: string;
   companyId: string;
   name: string;
+  regionalManagerName?: string;
+  regionalManagerPhone?: string;
+  updatedAt?: string;
 }
 
 export interface Zone {
@@ -21,6 +24,16 @@ export interface Zone {
   companyId: string;
   regionId: string;
   name: string;
+  managerName?: string;
+  managerPhone?: string;
+  updatedAt?: string;
+}
+
+/** V4.6.1 3-number Command Center contact configuration on company settings. */
+export interface CompanyCommandCenterSettings {
+  dutyOfficerPhone?: string; // Command Center #1 (Primary Default)
+  commandCenterPhone2?: string; // Command Center #2 (Backup)
+  commandCenterPhone3?: string; // Command Center #3 (Backup)
 }
 
 export type CheckInStatus = "ALL_CLEAR" | "INCIDENT" | "RELIEF_LATE";

@@ -7,7 +7,7 @@ import { LoadingState } from "./components/LoadingState";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
-import { getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
+import { getCommandCenterContacts, getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
@@ -207,6 +207,7 @@ export default function App() {
 
   if (isSuspended) {
     const dutyOfficerPhone = getOpsManagerPhone().trim();
+    const ccBackups = getCommandCenterContacts().filter((c) => !c.isPrimary);
     const sosTargetPhone = dutyOfficerPhone || "+256762900282";
     const usingDutyOfficer = dutyOfficerPhone.length > 0;
 
@@ -236,10 +237,10 @@ export default function App() {
       window.location.href = `sms:${sosTargetPhone}?body=${encodeURIComponent(body)}`;
     };
 
-    const sendEmergencySosWhatsApp = async () => {
+    const sendEmergencySosWhatsApp = async (phone?: string) => {
       const gpsText = await getLiveGpsText();
       const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
-      await sendWhatsAppAlert(sosTargetPhone, body);
+      await sendWhatsAppAlert(phone || sosTargetPhone, body);
     };
 
     return (
@@ -257,7 +258,7 @@ export default function App() {
           </div>
           <div className="mt-4 pt-4 border-t border-slate-800">
             <div className="text-sm text-slate-500 mb-1">
-              {usingDutyOfficer ? "Company Duty Officer SOS" : "Support Contact (No Duty Officer set)"}
+              {usingDutyOfficer ? "Command Center #1 (Primary SOS)" : "Support Contact (No Command Center set)"}
             </div>
             <div className="text-lg font-bold">
               {usingDutyOfficer ? dutyOfficerPhone : "QuarterGuard: +256 762 900 282"}
@@ -280,6 +281,20 @@ export default function App() {
           >
             Send SOS via WhatsApp (+ Live GPS)
           </button>
+          {ccBackups.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              {ccBackups.map((b) => (
+                <button
+                  key={b.slot}
+                  type="button"
+                  onClick={() => void sendEmergencySosWhatsApp(b.phone)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                >
+                  Backup CC #{b.slot} ({b.phone})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
