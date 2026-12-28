@@ -6,6 +6,8 @@ import { listPayStatements, savePayStatement } from "../../storage/repositories/
 import { listLeaveRequests, updateLeaveRequest } from "../../storage/repositories/leave";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
 import type { GuardCommendation } from "../../types/domain";
+import { GuardVerificationQrModal } from "./GuardVerificationQrModal";
+import { MICRO_DRILLS, computeEarnedBadges, getCareerRankStep } from "../../lib/microDrills";
 
 interface Props {
   guard: Guard | null;
@@ -39,6 +41,7 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
   // Leave state
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
+  const [showQrBadge, setShowQrBadge] = useState(false);
 
   useEffect(() => {
     if (guard && tab === "Pay & Deductions") {
@@ -79,9 +82,21 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
         <div className="flex justify-between items-center mb-3">
           <div>
             <h2 className="font-bold text-navy-950">{guard.name}</h2>
-            <p className="text-xs text-slate-500">{guard.badgeForceId} • {guard.role}</p>
+            <p className="text-xs text-slate-500">
+              {guard.badgeForceId} • {guard.role} • {getCareerRankStep(guard.careerRank).label}
+            </p>
           </div>
           <button onClick={onClose} className="text-slate-400 text-xl leading-none">&times;</button>
+        </div>
+
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => setShowQrBadge(true)}
+            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 py-2 px-3 text-xs font-semibold hover:bg-emerald-100 transition min-h-[40px]"
+          >
+            Show Guard Verification QR Badge
+          </button>
         </div>
 
         <div className="flex gap-2 mb-4 overflow-x-auto">
@@ -143,6 +158,37 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
                 {guard.policeVettingStatus ?? "PENDING"}
                 {daysToExpiry !== null ? ` (${daysToExpiry}d)` : ""}
               </span>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Career Rank</p>
+                  <p className="text-sm font-bold text-navy-950">{getCareerRankStep(guard.careerRank).label}</p>
+                </div>
+                <span className="px-2 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  {guard.completedDrillsCount ?? 0}/{MICRO_DRILLS.length} Drills
+                </span>
+              </div>
+              {(() => {
+                const badges = computeEarnedBadges(guard.completedDrillsCount ?? 0, commendations);
+                if (badges.length === 0) {
+                  return <p className="text-[11px] text-slate-500">No badges earned yet.</p>;
+                }
+                return (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {badges.map((b) => (
+                      <span
+                        key={b.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold"
+                        title={b.description}
+                      >
+                        <span>{b.icon}</span>
+                        <span>{b.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Issued kit</label>
@@ -517,6 +563,11 @@ export function GuardProfileDrawer({ guard, open, onClose }: Props) {
           </div>
         )}
       </div>
+      <GuardVerificationQrModal
+        guard={guard}
+        open={showQrBadge}
+        onClose={() => setShowQrBadge(false)}
+      />
     </div>
   );
 }

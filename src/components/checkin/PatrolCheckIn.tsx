@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { listSites, listGuards, createCheckIn, listLogs } from "../../storage/dataService";
+import { createFacilityCheck } from "../../storage/repositories/facilityChecks";
+import {
+  FACILITY_CHECK_ITEMS,
+  type FacilityCheckFlags,
+  formatMaintenanceAlert,
+  hasMaintenanceAlert,
+} from "../../lib/facilityChecks";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
@@ -72,6 +79,18 @@ export function PatrolCheckIn({
   const [checkpointScanMsg, setCheckpointScanMsg] = useState("");
   // Versioned post-orders acknowledgment per guard+site (V4 Wave 1)
   const [requirePostOrdersAck, setRequirePostOrdersAck] = useState(false);
+  // Securitas-style Facility Care Checklist (V4.4.0)
+  const [facilityPanelOpen, setFacilityPanelOpen] = useState(false);
+  const [includeFacilityCheck, setIncludeFacilityCheck] = useState(false);
+  const [facilityFlags, setFacilityFlags] = useState<FacilityCheckFlags>({
+    generatorFuelOk: true,
+    perimeterLightsOk: true,
+    fireExtinguisherOk: true,
+    waterTankOk: true,
+    gateLocksOk: true,
+  });
+  const [maintenanceNote, setMaintenanceNote] = useState("");
+  const [publishFacilityToClient, setPublishFacilityToClient] = useState(true);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -489,8 +508,21 @@ export function PatrolCheckIn({
     setSaving(true);
     try {
       await createCheckIn(logInput);
+      const facilityAlert = hasMaintenanceAlert(facilityFlags);
+      if (includeFacilityCheck || facilityAlert || maintenanceNote.trim().length > 0) {
+        await createFacilityCheck({
+          siteId: selectedSite.id,
+          siteName: selectedSite.name,
+          clientId: selectedSite.clientId,
+          checkedById: selectedGuard.id,
+          checkedByName: selectedGuard.name,
+          ...facilityFlags,
+          maintenanceNote: maintenanceNote.trim(),
+          publishedToClient: publishFacilityToClient,
+        });
+      }
       setSuccessMsg(
-        `Saved: ${selectedSite.name} • ${selectedGuard.name} • ${strict.verificationStatus}${strict.disqualifyingFlags.length ? ` (${strict.disqualifyingFlags.join(", ")})` : ""}`,
+        `Saved: ${selectedSite.name} • ${selectedGuard.name} • ${strict.verificationStatus}${strict.disqualifyingFlags.length ? ` (${strict.disqualifyingFlags.join(", ")})` : ""}${facilityAlert ? ` • ${formatMaintenanceAlert(facilityFlags)}` : ""}`,
       );
       setStep("success");
       onSaved?.();
@@ -524,6 +556,17 @@ export function PatrolCheckIn({
       setPinConfirmationMsg("");
     }
     setPostOrdersVerified(false);
+    setFacilityPanelOpen(false);
+    setIncludeFacilityCheck(false);
+    setFacilityFlags({
+      generatorFuelOk: true,
+      perimeterLightsOk: true,
+      fireExtinguisherOk: true,
+      waterTankOk: true,
+      gateLocksOk: true,
+    });
+    setMaintenanceNote("");
+    setPublishFacilityToClient(true);
     setStep("scan");
   }
 
@@ -726,6 +769,99 @@ export function PatrolCheckIn({
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full rounded-2xl border border-slate-300 px-3 py-2" rows={3} />
             </div>
           )}
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setFacilityPanelOpen((open) => !open)}
+              className="w-full flex items-center justify-between px-3 py-2.5 text-left text-xs font-semibold text-navy-950 min-h-[44px]"
+              aria-expanded={facilityPanelOpen}
+            >
+              <span>Facility Care Checklist (Generator, Lights, Fire, Water, Locks)</span>
+              <span className="flex items-center gap-2">
+                {hasMaintenanceAlert(facilityFlags) && (
+                  <span className="rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
+                    Maintenance Alert
+                  </span>
+                )}
+                <span className="text-slate-500">{facilityPanelOpen ? "▲" : "▼"}</span>
+              </span>
+            </button>
+            {facilityPanelOpen && (
+              <div className="border-t border-slate-200 bg-white p-3 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={includeFacilityCheck}
+                    onChange={(e) => setIncludeFacilityCheck(e.target.checked)}
+                  />
+                  Record this facility check with check-in
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {FACILITY_CHECK_ITEMS.map((item) => {
+                    const checked = facilityFlags[item.field];
+                    return (
+                      <label
+                        key={item.field}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium cursor-pointer ${
+                          checked
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                            : "border-amber-300 bg-amber-50 text-amber-900"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setIncludeFacilityCheck(true);
+                              setFacilityFlags((prev) => ({ ...prev, [item.field]: e.target.checked }));
+                            }}
+                          />
+                          {item.label}
+                        </span>
+                        <span className="text-[10px] font-bold uppercase">
+                          {checked ? "OK" : "Alert"}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {hasMaintenanceAlert(facilityFlags) && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs font-semibold text-amber-900" role="alert">
+                    ⚠️ {formatMaintenanceAlert(facilityFlags)}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Maintenance Note (optional)
+                  </label>
+                  <textarea
+                    value={maintenanceNote}
+                    onChange={(e) => {
+                      setIncludeFacilityCheck(true);
+                      setMaintenanceNote(e.target.value);
+                    }}
+                    placeholder="Describe any fault, fuel level, or repair needed…"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    rows={2}
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-navy-900">
+                  <input
+                    type="checkbox"
+                    checked={publishFacilityToClient}
+                    onChange={(e) => setPublishFacilityToClient(e.target.checked)}
+                  />
+                  Publish to Client Portal (Facility &amp; Safety Checks)
+                </label>
+              </div>
+            )}
+          </div>
 
           <div>
             <label className="block text-sm font-semibold text-navy-950">Location</label>

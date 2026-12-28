@@ -1,12 +1,15 @@
 import { useState, useEffect } from "react";
 import { checkProactiveReminders } from "../../lib/clientReminders";
-import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site } from "../../types/domain";
+import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site, FacilityCheck } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
 import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
 import { listClientTickets, saveClientTicket } from "../../storage/repositories/tickets";
 import { listExtraGuardRequests, createExtraGuardRequest } from "../../storage/repositories/extraGuards";
 import { listGuardCommendations, createGuardCommendation } from "../../storage/repositories/commendations";
 import { listGuards } from "../../storage/repositories/guards";
+import { listClientFacilityChecks } from "../../storage/repositories/facilityChecks";
+import { FACILITY_CHECK_ITEMS, formatMaintenanceAlert, hasMaintenanceAlert } from "../../lib/facilityChecks";
+import { computeClientSecurityHealthScore } from "../../lib/riskRadar";
 import { signOut } from "../../lib/auth";
 import { ScreenHeader } from "../ScreenHeader";
 
@@ -17,7 +20,8 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   const [notifications, setNotifications] = useState<ClientNotification[]>([]);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [sites, setSites] = useState<Site[]>([]);
-  const [activeTab, setActiveTab] = useState<"activity" | "invoices" | "inbox" | "tickets" | "extra-guard" | "commendations">("activity");
+  const [activeTab, setActiveTab] = useState<"activity" | "facility" | "invoices" | "inbox" | "tickets" | "extra-guard" | "commendations">("activity");
+  const [facilityChecks, setFacilityChecks] = useState<FacilityCheck[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [extraRequests, setExtraRequests] = useState<ExtraGuardRequest[]>([]);
   const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
@@ -44,7 +48,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   useEffect(() => {
     async function loadClientData() {
       try {
-        const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds] = await Promise.all([
+        const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds, fChecks] = await Promise.all([
           listPublishedEvents(clientId),
           listClientContracts(),
           listClientInvoices(),
@@ -54,6 +58,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
           listExtraGuardRequests(),
           listGuardCommendations(),
           listGuards(),
+          listClientFacilityChecks(clientId),
         ]);
 
         setReminders(await checkProactiveReminders(clientId));
@@ -72,6 +77,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         setExtraRequests(egrs.filter(r => r.clientId === clientId));
         setCommendations(comms.filter(c => c.clientId === clientId));
         setAllGuards(gds);
+        setFacilityChecks(fChecks);
       } catch (err) {
         console.error("Failed to load client portal data:", err);
       }
@@ -95,6 +101,8 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   const totalOutstandingUgx = invoices
     .filter((inv) => inv.status !== "PAID")
     .reduce((sum, inv) => sum + inv.amountUgx, 0);
+
+  const healthScore = computeClientSecurityHealthScore(events, facilityChecks, tickets);
 
   if (isServiceHeld) {
     return (
@@ -466,6 +474,45 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         </div>
       )}
 
+      {/* Security Health Score Card (V4.4.0) */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex items-center gap-3 shrink-0">
+          <div
+            className={`h-16 w-16 rounded-2xl flex flex-col items-center justify-center border-2 ${
+              healthScore.grade === "A+" || healthScore.grade === "A"
+                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                : healthScore.grade === "B"
+                  ? "bg-amber-50 border-amber-300 text-amber-900"
+                  : "bg-rose-50 border-rose-300 text-rose-900"
+            }`}
+          >
+            <span className="text-2xl font-black leading-none">{healthScore.grade}</span>
+            <span className="text-[10px] font-bold">{healthScore.score}/100</span>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Security Health Score
+            </p>
+            <p className="text-sm font-bold text-navy-950">Verified Site Protection</p>
+            <p className="text-xs text-slate-600">{healthScore.summary}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-2 sm:ml-auto w-full sm:w-auto text-center text-[10px]">
+          <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+            <p className="font-bold text-slate-500 uppercase">Patrols</p>
+            <p className="text-sm font-black text-navy-950">{healthScore.patrolClearPercent}%</p>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+            <p className="font-bold text-slate-500 uppercase">Tickets</p>
+            <p className="text-sm font-black text-navy-950">{healthScore.resolvedTicketsPercent}%</p>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+            <p className="font-bold text-slate-500 uppercase">Facility</p>
+            <p className="text-sm font-black text-navy-950">{healthScore.facilityPassPercent}%</p>
+          </div>
+        </div>
+      </div>
+
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
@@ -490,14 +537,25 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
       </div>
 
       {/* Tabs */}
-      <div className="flex rounded-2xl bg-slate-100 p-1.5 border border-slate-200">
+      <div className="flex flex-wrap gap-1 rounded-2xl bg-slate-100 p-1.5 border border-slate-200">
         <button
           onClick={() => setActiveTab("activity")}
-          className={`flex-1 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition ${
+          className={`flex-1 min-w-[110px] rounded-xl py-2 px-2 text-xs sm:text-sm font-semibold transition ${
             activeTab === "activity" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
           }`}
         >
-          🛡️ Published Patrol Activity
+          🛡️ Patrol Activity
+        </button>
+        <button
+          onClick={() => setActiveTab("facility")}
+          className={`flex-1 min-w-[110px] rounded-xl py-2 px-2 text-xs sm:text-sm font-semibold transition ${
+            activeTab === "facility" ? "bg-white text-navy-950 shadow-sm" : "text-slate-600 hover:text-navy-950"
+          }`}
+        >
+          🏢 Facility Checks
+          {facilityChecks.some((c) => hasMaintenanceAlert(c)) && (
+            <span className="ml-1.5 inline-block w-2 h-2 rounded-full bg-amber-500"></span>
+          )}
         </button>
         <button
           onClick={() => setActiveTab("invoices")}
@@ -578,6 +636,80 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                   )}
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "facility" && (
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-950">Facility &amp; Safety Checks</h3>
+          <p className="text-xs text-slate-500">
+            Value-added gate inspection logs covering generators, perimeter lighting, fire extinguishers, water tanks, and gate locks.
+          </p>
+          {facilityChecks.length === 0 ? (
+            <p className="text-sm text-slate-500 italic">No published facility checks yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {facilityChecks.map((check) => {
+                const alert = hasMaintenanceAlert(check);
+                return (
+                  <div
+                    key={check.id}
+                    className={`p-4 rounded-2xl border space-y-2 ${
+                      alert ? "bg-amber-50/70 border-amber-200" : "bg-slate-50 border-slate-100"
+                    }`}
+                  >
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <span className="font-bold text-sm text-navy-950">
+                          {check.siteName || siteNames[check.siteId] || "Site"}
+                        </span>
+                        <p className="text-xs text-slate-500">
+                          {new Date(check.checkedAtUtc).toLocaleString()} · Checked by {check.checkedByName || "Guard"}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          alert ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {alert ? "Maintenance Alert" : "All OK"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {FACILITY_CHECK_ITEMS.map((item) => {
+                        const ok = check[item.field];
+                        return (
+                          <div
+                            key={item.field}
+                            className={`rounded-xl px-2.5 py-1.5 text-xs font-medium flex items-center justify-between border ${
+                              ok
+                                ? "bg-white border-emerald-200 text-emerald-800"
+                                : "bg-amber-100/70 border-amber-300 text-amber-900 font-bold"
+                            }`}
+                          >
+                            <span>{item.label}</span>
+                            <span>{ok ? "✓" : "!"}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {alert && (
+                      <p className="text-xs font-semibold text-amber-900">
+                        ⚠️ {formatMaintenanceAlert(check)}
+                      </p>
+                    )}
+                    {check.maintenanceNote && (
+                      <p className="text-xs text-slate-700 bg-white rounded-xl border border-slate-200 p-2.5">
+                        Note: {check.maintenanceNote}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

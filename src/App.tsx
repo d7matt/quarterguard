@@ -26,6 +26,8 @@ import { SiteList } from "./components/sites/SiteList";
 import { SiteForm } from "./components/sites/SiteForm";
 import { QrView } from "./components/sites/QrView";
 import { MorningReport } from "./components/reports/MorningReport";
+import { VerifyGuardBadgeView } from "./components/public/VerifyGuardBadgeView";
+import { readVerifyGuardIdFromSearch } from "./lib/guardBadge";
 import type { Site } from "./types/domain";
 
 type SitesView = { mode: "list" } | { mode: "form"; site?: Site } | { mode: "qr"; site: Site };
@@ -81,6 +83,7 @@ function PeopleScreen() {
 }
 
 export default function App() {
+  const [verifyGuardId, setVerifyGuardId] = useState<string | null>(() => readVerifyGuardIdFromSearch());
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
   const [isReady, setIsReady] = useState(false);
   const [dataVersion, setDataVersion] = useState(0); // redraws the Dashboard after a download
@@ -156,6 +159,23 @@ export default function App() {
     const listener = CapacitorApp.addListener("backButton", () => backRef.current());
     return () => void listener.then((l) => l.remove());
   }, []);
+
+  // Public anti-impostor QR badge verification runs BEFORE the login wall.
+  if (verifyGuardId) {
+    return (
+      <VerifyGuardBadgeView
+        guardId={verifyGuardId}
+        onContinueToApp={() => {
+          if (typeof window !== "undefined" && window.history?.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("verifyGuard");
+            window.history.replaceState({}, "", url.toString());
+          }
+          setVerifyGuardId(null);
+        }}
+      />
+    );
+  }
 
   if (!isReady || !auth) {
     return (

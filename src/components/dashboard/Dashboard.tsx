@@ -8,6 +8,7 @@ import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
+import { RiskRadarCard } from "./RiskRadarCard";
 
 type ModuleCard = {
   title: string;
@@ -35,6 +36,10 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
+  const isRiskRadarRole =
+    auth?.membership?.role === 'DIRECTOR' ||
+    auth?.membership?.role === 'REGIONAL_MANAGER' ||
+    auth?.membership?.role === 'MANAGER';
   const isGuardOrClient = auth?.membership?.role === 'GUARD' || auth?.membership?.role === 'CLIENT';
 
   // --- Subscription state banner logic ---
@@ -190,6 +195,9 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         contracts={contracts} 
         invoices={invoices} 
       />
+      {isRiskRadarRole && (
+        <RiskRadarCard incidents={incidents} logs={logs} sites={sites} />
+      )}
 
       {/* Pulse bar */}
       <div className="grid grid-cols-3 gap-2">

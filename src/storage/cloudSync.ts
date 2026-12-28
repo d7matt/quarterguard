@@ -22,6 +22,7 @@ import { listLogs, getDatabase } from "./dataService";
 import { listExtraGuardRequests } from "./repositories/extraGuards";
 import { listGuardCommendations } from "./repositories/commendations";
 import { listObEntries } from "./repositories/occurrenceBook";
+import { listFacilityChecks } from "./repositories/facilityChecks";
 import * as map from "./cloudMapping";
 import { getDeviceId } from "../lib/deviceId";
 import { createId } from "../lib/id";
@@ -331,6 +332,17 @@ async function pullForClient(clientId: string, result: SyncAllResult) {
     result.pulled += 1;
   }
   // client_contracts is not downloaded: its columns do not match what the screen expects.
+  // V4.4.0: Pull published facility care checks for the client portal (non-fatal if table not yet created).
+  try {
+    const now = nowIso();
+    for (const r of await fetchAll("facility_checks", "client_id", clientId)) {
+      if (!r.published_to_client) continue;
+      await db.facilityChecks.put(map.facilityCheckFromRow(r, now));
+      result.pulled += 1;
+    }
+  } catch {
+    // Non-fatal: facility_checks table may not exist in older schemas.
+  }
 }
 
 async function pullEvents(companyId: string, result: SyncAllResult) {
@@ -578,6 +590,35 @@ async function runSync(): Promise<SyncAllResult> {
       }
     } catch {
       // Non-fatal: occurrence_book_entries table may not exist in older schemas.
+    }
+
+    // V4.4.0: Bidirectional sync for public.facility_checks (non-fatal if table not yet created).
+    try {
+      const now = nowIso();
+      const unsyncedChecks = (await listFacilityChecks()).filter((c) => c.syncedAtUtc == null);
+      if (unsyncedChecks.length > 0) {
+        const failed = await upsertRows(
+          "facility_checks",
+          unsyncedChecks.map((c) => map.facilityCheckToRow(c, companyId)),
+          { onConflict: "id" },
+        );
+        for (const c of unsyncedChecks) {
+          if (!failed.has(c.id)) {
+            await db.facilityChecks.update(c.id, { syncedAtUtc: now });
+            result.pushed += 1;
+          }
+        }
+      }
+
+      const remoteChecks = await fetchAll("facility_checks", "company_id", companyId);
+      for (const row of remoteChecks) {
+        const existing = await db.facilityChecks.get(row.id);
+        if (existing && existing.syncedAtUtc == null) continue;
+        await db.facilityChecks.put(map.facilityCheckFromRow(row, now));
+        result.pulled += 1;
+      }
+    } catch {
+      // Non-fatal: facility_checks table may not exist in older schemas.
     }
   }
 

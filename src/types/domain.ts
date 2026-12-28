@@ -8,6 +8,8 @@ export type GuardRole = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISO
 
 export type GuardSpecialization = 'UNARMED' | 'ARMED' | 'K9_HANDLER' | 'VIP_CPO' | 'ESCORT_CIT' | 'EVENT_STEWARD';
 
+export type CareerRank = 'PROBATIONARY' | 'CERTIFIED_GUARD' | 'SENIOR_ARMED' | 'PATROL_SUPERVISOR';
+
 export interface Region {
   id: string;
   companyId: string;
@@ -150,6 +152,9 @@ export interface Guard {
   /** Offboarding / gear clearance (V4 Wave 1). */
   offboardedAt?: string;
   clearanceNotes?: string;
+  /** V4.4.0 Career ladder rank & completed micro-drills count (synced via syncAll). */
+  careerRank?: CareerRank;
+  completedDrillsCount?: number;
 }
 
 export interface ClientContract {
@@ -578,4 +583,39 @@ export interface OccurrenceBookInput {
   recordedByName: string;
   summary: string;
   occurredAtUtc?: string;
+}
+
+/** Securitas-style value-added facility care inspection checklist (V4.4.0). */
+export interface FacilityCheck {
+  id: string;
+  siteId: string;
+  siteName: string;
+  clientId: string;
+  checkedById: string;
+  checkedByName: string;
+  generatorFuelOk: boolean;
+  perimeterLightsOk: boolean;
+  fireExtinguisherOk: boolean;
+  waterTankOk: boolean;
+  gateLocksOk: boolean;
+  maintenanceNote: string;
+  publishedToClient: boolean;
+  checkedAtUtc: string;
+  syncedAtUtc?: string | null;
+}
+
+export interface FacilityCheckInput {
+  siteId: string;
+  siteName: string;
+  clientId: string;
+  checkedById: string;
+  checkedByName: string;
+  generatorFuelOk: boolean;
+  perimeterLightsOk: boolean;
+  fireExtinguisherOk: boolean;
+  waterTankOk: boolean;
+  gateLocksOk: boolean;
+  maintenanceNote?: string;
+  publishedToClient?: boolean;
+  checkedAtUtc?: string;
 }

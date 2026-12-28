@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { listGuards, getDutyOfficer } from "../../storage/repositories/guards";
+import { listGuards, getDutyOfficer, updateGuard } from "../../storage/repositories/guards";
 import { listSites, listRosterAssignments } from "../../storage/dataService";
 import { listLogsByGuard } from "../../storage/repositories/logs";
 import { getActiveArmouryLog } from "../../storage/repositories/armoury";
@@ -11,6 +11,20 @@ import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whats
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
 import { recordWelfareEvent, type WelfareDelivery } from "../../lib/welfare";
+import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
+import { verifyGuardPin } from "../../lib/auth";
+import {
+  CAREER_LADDER,
+  MICRO_DRILLS,
+  computeCareerRank,
+  computeEarnedBadges,
+  evaluateMicroDrillAttempt,
+  getCareerRankStep,
+  getNextCareerRankStep,
+  loadCompletedDrillIds,
+  saveCompletedDrillIds,
+  type MicroDrill,
+} from "../../lib/microDrills";
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [_guards, setGuards] = useState<Guard[]>([]);
@@ -22,7 +36,14 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [statement, setStatement] = useState<any>(null);
   const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
-  const [activeTab, setActiveTab] = useState<"HOME" | "PAY" | "ATTENDANCE">("HOME");
+  const [activeTab, setActiveTab] = useState<"HOME" | "PAY" | "ATTENDANCE" | "CAREER">("HOME");
+  // Career & Training micro-drill state (V4.4.0)
+  const [completedDrillIds, setCompletedDrillIds] = useState<string[]>([]);
+  const [openDrillId, setOpenDrillId] = useState<string | null>(null);
+  const [drillAnswers, setDrillAnswers] = useState<Record<number, number>>({});
+  const [drillPin, setDrillPin] = useState("");
+  const [drillFeedback, setDrillFeedback] = useState<{ kind: "error" | "ok"; message: string } | null>(null);
+  const [savingDrill, setSavingDrill] = useState(false);
   const [dutyOfficer, setDutyOfficer] = useState<Guard | null>(null);
   const [sosActive, setSosActive] = useState(false);
   const [sosTimer, setSosTimer] = useState<number | null>(null);
@@ -36,6 +57,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [streakShifts, setStreakShifts] = useState<number>(0);
   const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
   const [showCheckIn, setShowCheckIn] = useState(false);
+  const [showQrBadge, setShowQrBadge] = useState(false);
 
   // Load guards on mount
   useEffect(() => {
@@ -128,6 +150,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
       getGuardShiftStatement(selectedGuard.id, month).then(setStatement);
       listPayStatements(selectedGuard.id).then(setPayStatements);
       listCommendationsForGuard(selectedGuard.id).then(setCommendations);
+      setCompletedDrillIds(loadCompletedDrillIds(selectedGuard.id));
 
       // Welfare check: 23:00 - 04:30
       const checkWelfare = () => {
@@ -249,7 +272,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto p-4">
-      <div className="flex justify-between items-center bg-navy-950 text-white p-4 rounded-2xl shadow-md">
+      <div className="flex justify-between items-center gap-2 bg-navy-950 text-white p-4 rounded-2xl shadow-md">
         <div>
           <h2 className="text-lg font-bold">Welcome, {selectedGuard?.name}</h2>
           <p className="text-xs text-slate-300">Badge/ID: {selectedGuard?.badgeForceId} • Restricted Guard View</p>
@@ -263,38 +286,55 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           onClick={() => {
             setAuthenticated(false);
             setSelectedGuard(null);
+            setShowQrBadge(false);
             setActiveTab("HOME");
           }}
-          className="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium"
+          className="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium shrink-0"
         >
           Sign Out
         </button>
       </div>
 
-      <div className="flex gap-2">
+      <button
+        type="button"
+        onClick={() => setShowQrBadge(true)}
+        className="w-full rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 py-2.5 px-3 text-xs font-semibold hover:bg-emerald-100 transition min-h-[44px]"
+      >
+        Show Guard Verification QR Badge
+      </button>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           onClick={() => setActiveTab("HOME")}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl border transition ${
+          className={`py-2 px-2 text-xs font-bold rounded-xl border transition ${
             activeTab === "HOME" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
           }`}
         >
-          Check-In / Welfare & SOS
+          Check-In / SOS
         </button>
         <button
           onClick={() => setActiveTab("ATTENDANCE")}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl border transition ${
+          className={`py-2 px-2 text-xs font-bold rounded-xl border transition ${
             activeTab === "ATTENDANCE" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
           }`}
         >
           Attendance & Kit
         </button>
         <button
+          onClick={() => setActiveTab("CAREER")}
+          className={`py-2 px-2 text-xs font-bold rounded-xl border transition ${
+            activeTab === "CAREER" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
+          }`}
+        >
+          Career & Training
+        </button>
+        <button
           onClick={() => setActiveTab("PAY")}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl border transition ${
+          className={`py-2 px-2 text-xs font-bold rounded-xl border transition ${
             activeTab === "PAY" ? "bg-navy-950 text-white border-navy-950" : "bg-white text-slate-500 border-slate-200"
           }`}
         >
-          My Pay & Deductions
+          My Pay
         </button>
       </div>
 
@@ -523,6 +563,281 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
+      {activeTab === "CAREER" && selectedGuard && (() => {
+        const effectiveDrillsCount = Math.max(selectedGuard.completedDrillsCount ?? 0, completedDrillIds.length);
+        const currentStep = getCareerRankStep(selectedGuard.careerRank);
+        const nextStep = getNextCareerRankStep(selectedGuard.careerRank);
+        const badges = computeEarnedBadges(effectiveDrillsCount, commendations);
+        const currentRankIdx = CAREER_LADDER.findIndex((s) => s.rank === currentStep.rank);
+
+        const handleCompleteDrill = async (drill: MicroDrill) => {
+          setDrillFeedback(null);
+          const answers = [drillAnswers[0] ?? -1, drillAnswers[1] ?? -1];
+          if (answers.some((a) => a < 0)) {
+            setDrillFeedback({ kind: "error", message: "Answer both quick-check questions first." });
+            return;
+          }
+          const check = evaluateMicroDrillAttempt(drill, answers);
+          if (!check.passed) {
+            setDrillFeedback({
+              kind: "error",
+              message: `You got ${check.score}/${check.total} right. Review the 3-point summary and try again.`,
+            });
+            return;
+          }
+          if (!/^\d{4}$/.test(drillPin.trim())) {
+            setDrillFeedback({ kind: "error", message: "Enter your 4-digit PIN to sign off this drill." });
+            return;
+          }
+
+          setSavingDrill(true);
+          try {
+            if (selectedGuard.pinHash) {
+              const validPin = await verifyGuardPin(selectedGuard, drillPin.trim());
+              if (!validPin) {
+                setDrillFeedback({ kind: "error", message: "Incorrect PIN. Drill not signed off." });
+                return;
+              }
+            }
+
+            const updatedIds = completedDrillIds.includes(drill.id)
+              ? completedDrillIds
+              : [...completedDrillIds, drill.id];
+            const newCount = Math.max(
+              selectedGuard.completedDrillsCount ?? 0,
+              updatedIds.length
+            );
+            const newRank = computeCareerRank(newCount, commendations.length, selectedGuard.careerRank);
+
+            const saved = await updateGuard(selectedGuard.id, {
+              completedDrillsCount: newCount,
+              careerRank: newRank,
+            });
+            saveCompletedDrillIds(selectedGuard.id, updatedIds);
+            setCompletedDrillIds(updatedIds);
+            if (saved) setSelectedGuard(saved);
+            setDrillPin("");
+            setDrillAnswers({});
+            setDrillFeedback({
+              kind: "ok",
+              message:
+                newRank !== (selectedGuard.careerRank ?? "PROBATIONARY")
+                  ? `Drill completed! Promoted to ${getCareerRankStep(newRank).label}.`
+                  : `Drill completed and signed off (${newCount}/${MICRO_DRILLS.length} drills).`,
+            });
+          } catch {
+            setDrillFeedback({ kind: "error", message: "Could not save drill completion. Try again." });
+          } finally {
+            setSavingDrill(false);
+          }
+        };
+
+        return (
+          <div className="space-y-4">
+            {/* Career Ladder Progress */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Career Ladder</p>
+                  <h3 className="text-base font-bold text-navy-950">{currentStep.label}</h3>
+                  <p className="text-xs text-slate-500">{currentStep.description}</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold whitespace-nowrap">
+                  {effectiveDrillsCount}/{MICRO_DRILLS.length} Drills
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {CAREER_LADDER.map((step, idx) => {
+                  const unlocked = idx <= currentRankIdx;
+                  return (
+                    <div
+                      key={step.rank}
+                      className={`p-2 rounded-xl border text-[10px] ${
+                        unlocked
+                          ? "bg-navy-950 text-white border-navy-950"
+                          : "bg-slate-50 text-slate-500 border-slate-200"
+                      }`}
+                    >
+                      <p className="font-bold leading-tight">{step.shortLabel}</p>
+                      <p className={unlocked ? "text-slate-300 mt-0.5" : "text-slate-400 mt-0.5"}>
+                        {step.minDrills} drills • {step.minCommendations}⭐
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {nextStep ? (
+                <p className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                  Next rank: <strong className="text-navy-950">{nextStep.label}</strong> — needs{" "}
+                  {Math.max(0, nextStep.minDrills - effectiveDrillsCount)} more drill(s) and{" "}
+                  {Math.max(0, nextStep.minCommendations - commendations.length)} more client commendation(s).
+                </p>
+              ) : (
+                <p className="text-[11px] text-emerald-800 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200 font-medium">
+                  Top rank reached! Keep completing drills and delivering great service.
+                </p>
+              )}
+            </div>
+
+            {/* Earned Badges */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-navy-950">Earned Badges</h3>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  {commendations.length} commendation{commendations.length === 1 ? "" : "s"} • {effectiveDrillsCount} drill{effectiveDrillsCount === 1 ? "" : "s"}
+                </span>
+              </div>
+              {badges.length === 0 ? (
+                <p className="text-xs text-slate-500 italic bg-slate-50 p-3 rounded-xl">
+                  Complete your first micro-drill or earn a client commendation to unlock badges.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {badges.map((badge) => (
+                    <div
+                      key={badge.id}
+                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200"
+                    >
+                      <span className="text-lg leading-none">{badge.icon}</span>
+                      <div>
+                        <p className="text-xs font-bold text-amber-950">{badge.label}</p>
+                        <p className="text-[10px] text-amber-800">{badge.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 5-Minute Micro-Drills */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <div>
+                <h3 className="text-sm font-bold text-navy-950">5-Minute Micro-Drills</h3>
+                <p className="text-xs text-slate-500">Read the 3-point summary, pass the 2-question quick check, and sign off with your PIN.</p>
+              </div>
+
+              <div className="space-y-2.5">
+                {MICRO_DRILLS.map((drill) => {
+                  const isDone = completedDrillIds.includes(drill.id);
+                  const isOpen = openDrillId === drill.id;
+                  return (
+                    <div
+                      key={drill.id}
+                      className={`border rounded-xl p-3 space-y-2 ${
+                        isDone ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 bg-slate-50/50"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-navy-950">{drill.title}</p>
+                          <p className="text-[10px] text-slate-500">{drill.category} • {drill.durationMinutes} min</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenDrillId(isOpen ? null : drill.id);
+                            setDrillAnswers({});
+                            setDrillPin("");
+                            setDrillFeedback(null);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap ${
+                            isDone
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-navy-950 text-white"
+                          }`}
+                        >
+                          {isDone ? "✓ Done" : isOpen ? "Close" : "Start"}
+                        </button>
+                      </div>
+
+                      {isOpen && (
+                        <div className="pt-2 border-t border-slate-200 space-y-3">
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-100 space-y-1">
+                            <p className="text-[10px] font-bold uppercase text-slate-400">3-Point Summary</p>
+                            <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-700">
+                              {drill.summary.map((pt, i) => (
+                                <li key={i}>{pt}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {drill.questions.map((q, qIdx) => (
+                              <div key={qIdx} className="space-y-1">
+                                <p className="text-[11px] font-semibold text-navy-950">
+                                  Q{qIdx + 1}. {q.question}
+                                </p>
+                                <div className="space-y-1">
+                                  {q.options.map((opt, optIdx) => (
+                                    <label
+                                      key={optIdx}
+                                      className={`flex items-start gap-2 p-2 rounded-lg border text-[11px] cursor-pointer ${
+                                        drillAnswers[qIdx] === optIdx
+                                          ? "bg-navy-950 text-white border-navy-950"
+                                          : "bg-white text-slate-700 border-slate-200"
+                                      }`}
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`${drill.id}-q${qIdx}`}
+                                        checked={drillAnswers[qIdx] === optIdx}
+                                        onChange={() => setDrillAnswers((prev) => ({ ...prev, [qIdx]: optIdx }))}
+                                        className="mt-0.5"
+                                      />
+                                      <span>{opt}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {!isDone && (
+                            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={drillPin}
+                                onChange={(e) => setDrillPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                                placeholder="4-digit PIN"
+                                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingDrill}
+                                onClick={() => handleCompleteDrill(drill)}
+                                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold disabled:opacity-50"
+                              >
+                                {savingDrill ? "Saving..." : "Sign Off Drill"}
+                              </button>
+                            </div>
+                          )}
+
+                          {drillFeedback && (
+                            <p
+                              className={`text-[11px] font-medium p-2 rounded-lg ${
+                                drillFeedback.kind === "ok"
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {drillFeedback.message}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {activeTab === "PAY" && (
         <div className="space-y-4">
           <h2 className="font-bold text-navy-950 px-1">My Pay & Deductions Statements</h2>
@@ -580,6 +895,12 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           Sign Out & Return to Hub
         </button>
       </div>
+
+      <GuardVerificationQrModal
+        guard={selectedGuard}
+        open={showQrBadge}
+        onClose={() => setShowQrBadge(false)}
+      />
     </div>
   );
 }

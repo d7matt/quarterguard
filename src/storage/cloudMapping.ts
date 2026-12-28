@@ -4,7 +4,7 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck,
 } from "../types/domain";
 
 type Row = Record<string, any>;
@@ -102,6 +102,11 @@ export const guardFromRow = (r: Row, old?: Guard): Guard => ({
   vettingExpiryDate: opt(r.vetting_expiry_date),
   issuedKit: r.issued_kit ?? [],
   standbyAvailable: r.standby_available,
+  careerRank: r.career_rank ?? old?.careerRank ?? "PROBATIONARY",
+  completedDrillsCount:
+    typeof r.completed_drills_count === "number"
+      ? r.completed_drills_count
+      : old?.completedDrillsCount ?? 0,
   active: r.is_active,
   createdAt: old?.createdAt ?? r.updated_at,
   updatedAt: r.updated_at,
@@ -300,5 +305,41 @@ export const obEntryFromRow = (r: Row, syncedAtUtc: string): OccurrenceBookEntry
   entryHash: r.entry_hash,
   prevEntryHash: r.prev_entry_hash,
   occurredAtUtc: r.occurred_at_utc,
+  syncedAtUtc,
+});
+
+export const facilityCheckToRow = (c: FacilityCheck, companyId: string): Row => ({
+  id: c.id,
+  company_id: companyId,
+  site_id: c.siteId,
+  site_name: c.siteName,
+  client_id: uuidOrNull(c.clientId),
+  checked_by_id: c.checkedById,
+  checked_by_name: c.checkedByName,
+  generator_fuel_ok: c.generatorFuelOk,
+  perimeter_lights_ok: c.perimeterLightsOk,
+  fire_extinguisher_ok: c.fireExtinguisherOk,
+  water_tank_ok: c.waterTankOk,
+  gate_locks_ok: c.gateLocksOk,
+  maintenance_note: c.maintenanceNote ?? "",
+  published_to_client: c.publishedToClient,
+  checked_at_utc: c.checkedAtUtc,
+});
+
+export const facilityCheckFromRow = (r: Row, syncedAtUtc: string): FacilityCheck => ({
+  id: r.id,
+  siteId: r.site_id,
+  siteName: r.site_name ?? "",
+  clientId: r.client_id ?? "",
+  checkedById: r.checked_by_id ?? "",
+  checkedByName: r.checked_by_name ?? "",
+  generatorFuelOk: Boolean(r.generator_fuel_ok),
+  perimeterLightsOk: Boolean(r.perimeter_lights_ok),
+  fireExtinguisherOk: Boolean(r.fire_extinguisher_ok),
+  waterTankOk: Boolean(r.water_tank_ok),
+  gateLocksOk: Boolean(r.gate_locks_ok),
+  maintenanceNote: r.maintenance_note ?? "",
+  publishedToClient: Boolean(r.published_to_client),
+  checkedAtUtc: r.checked_at_utc,
   syncedAtUtc,
 });
