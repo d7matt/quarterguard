@@ -65,6 +65,16 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         </button>
 
         <button
+          onClick={() => {
+            if (onNavigate) onNavigate("occurrence-book");
+            onClose();
+          }}
+          className="w-full py-3 rounded-2xl bg-slate-900 text-white font-semibold text-sm shadow-md hover:bg-slate-800 flex items-center justify-center gap-2"
+        >
+          <span>📒</span> Digital Occurrence Book (OB)
+        </button>
+
+        <button
           onClick={() => sendWhatsAppAlert(phone, msg)}
           className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 flex items-center justify-center gap-2"
         >

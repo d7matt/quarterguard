@@ -21,6 +21,7 @@ import { getAuthContext, isSupabaseAuthenticated } from "../lib/auth";
 import { listLogs, getDatabase } from "./dataService";
 import { listExtraGuardRequests } from "./repositories/extraGuards";
 import { listGuardCommendations } from "./repositories/commendations";
+import { listObEntries } from "./repositories/occurrenceBook";
 import * as map from "./cloudMapping";
 import { getDeviceId } from "../lib/deviceId";
 import { createId } from "../lib/id";
@@ -549,6 +550,34 @@ async function runSync(): Promise<SyncAllResult> {
       }
     } catch {
       // Non-fatal: V4.2.0 tables may not exist in older schemas.
+    }
+
+    // V4.3.0: Bidirectional sync for public.occurrence_book_entries (append-only, non-fatal if table not yet created).
+    try {
+      const now = nowIso();
+      const unsyncedOb = (await listObEntries()).filter((e) => e.syncedAtUtc == null);
+      if (unsyncedOb.length > 0) {
+        const failed = await upsertRows(
+          "occurrence_book_entries",
+          unsyncedOb.map((e) => map.obEntryToRow(e, companyId)),
+          { onConflict: "id", ignoreDuplicates: true },
+        );
+        for (const e of unsyncedOb) {
+          if (!failed.has(e.id)) {
+            await db.occurrenceBookEntries.update(e.id, { syncedAtUtc: now });
+            result.pushed += 1;
+          }
+        }
+      }
+
+      const remoteOb = await fetchAll("occurrence_book_entries", "company_id", companyId);
+      for (const row of remoteOb) {
+        if (await db.occurrenceBookEntries.get(row.id)) continue;
+        await db.occurrenceBookEntries.put(map.obEntryFromRow(row, now));
+        result.pulled += 1;
+      }
+    } catch {
+      // Non-fatal: occurrence_book_entries table may not exist in older schemas.
     }
   }
 

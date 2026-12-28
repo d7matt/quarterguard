@@ -8,6 +8,7 @@ type SiteListProps = {
   onSelectSite: (site: Site) => void;
   onEditSite: (site: Site) => void;
   onAddSite: () => void;
+  onOpenOb?: (site: Site) => void;
   subState?: string;
   unpaidBalance?: number;
 };
@@ -16,6 +17,7 @@ export function SiteList({
   onSelectSite,
   onEditSite,
   onAddSite,
+  onOpenOb,
   subState,
 }: SiteListProps) {
   const [sites, setSites] = useState<Site[]>([]);
@@ -221,6 +223,14 @@ export function SiteList({
               </div>
 
               <div className="flex items-center gap-2">
+                {onOpenOb && (
+                  <button
+                    onClick={() => onOpenOb(site)}
+                    className="rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-sm hover:bg-indigo-100"
+                  >
+                    OB
+                  </button>
+                )}
                 <button
                   onClick={() => onSelectSite(site)}
                   className="rounded-lg bg-navy-950 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-navy-900"

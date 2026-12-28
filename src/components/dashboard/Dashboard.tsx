@@ -1,4 +1,5 @@
 import { WelfareAlertsCard } from "./WelfareAlertsCard";
+import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
 import { useEffect, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
@@ -52,33 +53,35 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   };
   // --------------------------------
 
+  const refreshDashboard = async () => {
+    const [s, l, g, i, a, r, c, inv, sub, egr] = await Promise.all([
+      listSites(),
+      listLogs(),
+      listGuards(),
+      listIncidents(),
+      listArmouryLogs(),
+      listRosterAssignments(),
+      listClientContracts(),
+      listClientInvoices(),
+      listCompanySubscriptions(),
+      listExtraGuardRequests(),
+    ]);
+    setSites(s);
+    setLogs(l);
+    setGuards(g);
+    setIncidents(i);
+    setArmoury(a);
+    setRosters(r);
+    setContracts(c);
+    setInvoices(inv);
+    setSubscriptions(sub);
+    setExtraGuardRequests(egr);
+    setLoading(false);
+  };
+
   useEffect(() => {
-    (async () => {
-      setLoading(true);
-      const [s, l, g, i, a, r, c, inv, sub, egr] = await Promise.all([
-        listSites(),
-        listLogs(),
-        listGuards(),
-        listIncidents(),
-        listArmouryLogs(),
-        listRosterAssignments(),
-        listClientContracts(),
-        listClientInvoices(),
-        listCompanySubscriptions(),
-        listExtraGuardRequests(),
-      ]);
-      setSites(s);
-      setLogs(l);
-      setGuards(g);
-      setIncidents(i);
-      setArmoury(a);
-      setRosters(r);
-      setContracts(c);
-      setInvoices(inv);
-      setSubscriptions(sub);
-      setExtraGuardRequests(egr);
-      setLoading(false);
-    })();
+    setLoading(true);
+    void refreshDashboard();
   }, []);
 
   const activeSites = sites.filter((s) => s.active);
@@ -175,6 +178,13 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         </div>
       )}
       <WelfareAlertsCard />
+      <EmptyPostRescueCard
+        sites={sites}
+        rosters={rosters}
+        logs={logs}
+        guards={guards}
+        onDispatched={() => void refreshDashboard()}
+      />
       <MoneyAtRiskCard 
         rosters={rosters} 
         contracts={contracts} 

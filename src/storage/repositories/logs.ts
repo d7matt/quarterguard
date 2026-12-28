@@ -14,6 +14,7 @@ import type { CheckInInput, CheckInLog } from "../../types/domain";
 import { getDatabase } from "../db";
 import { eventHashOf, genesisHash } from "../../lib/hash";
 import { haversineMeters } from "../../lib/fraud";
+import { createObEntry } from "./occurrenceBook";
 
 export async function listLogs(): Promise<CheckInLog[]> {
   const db = await getDatabase();
@@ -109,6 +110,24 @@ export async function createCheckInLog(input: CheckInInput): Promise<CheckInLog>
   };
 
   await db.logs.add(log);
+
+  // V4.3.0: Automatically record a tamper-evident Digital OB entry on VERIFIED check-ins.
+  if (log.verificationStatus === "VERIFIED" && log.siteId) {
+    try {
+      const guard = log.guardId ? await db.guards.get(log.guardId) : undefined;
+      await createObEntry({
+        siteId: log.siteId,
+        entryType: input.kind === "HANDOVER" ? "HANDOVER" : "CHECK_IN",
+        recordedById: log.guardId || "unknown",
+        recordedByName: guard?.name || "Duty Guard",
+        summary: `Verified ${log.status.replace(/_/g, " ")} check-in${log.notes ? `: ${log.notes}` : ""}`,
+        occurredAtUtc: log.timestampUtc,
+      });
+    } catch {
+      // Non-fatal: OB append must never block patrol check-in saving.
+    }
+  }
+
   return log;
 }
 

@@ -11,8 +11,10 @@ import { formatClientIncidentReport, computeMonthlyInvoiceProof, type InvoicePro
 
 import { listPublishedEvents, publishEvent } from "../../storage/repositories/publishedEvents";
 import type { PublishedClientEvent } from "../../types/domain";
+import { exportServiceCertificatePdf } from "../../lib/pdfExport";
+import { getAuthContext } from "../../lib/auth";
 
-export function ClientReportView({ report }: { report?: any; client?: string; setClient?: any; clients?: string[] }) {
+export function ClientReportView({ report, client, setClient, clients }: { report?: any; client?: string; setClient?: (c: string) => void; clients?: string[] }) {
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [publishedEvents, setPublishedEvents] = useState<PublishedClientEvent[]>([]);
@@ -22,6 +24,9 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
   const [publishedIds, setPublishedIds] = useState<Set<string>>(new Set());
   const [publishingLog, setPublishingLog] = useState(false);
   const [logPublished, setLogPublished] = useState(false);
+  const [exportingCert, setExportingCert] = useState(false);
+  const [certNotice, setCertNotice] = useState<string | null>(null);
+  const [certPeriodMode, setCertPeriodMode] = useState<"monthly" | "weekly">("monthly");
 
   const loadData = useCallback(async () => {
     try {
@@ -56,6 +61,66 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
   }, [loadData]);
 
   const siteMap = new Map(sites.map((s) => [s.id, s]));
+  const availableClients = clients && clients.length > 0
+    ? clients
+    : Array.from(new Set(sites.map((s) => s.clientName)));
+  const selectedClientName = client && client !== "all" ? client : (availableClients[0] || "All Clients");
+
+  function getCertificatePeriodLabel(): string {
+    const now = new Date();
+    const year = now.getFullYear();
+    if (certPeriodMode === "monthly") {
+      return `${year}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    }
+    const startOfYear = new Date(year, 0, 1);
+    const days = Math.floor((now.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000));
+    const week = Math.ceil((days + startOfYear.getDay() + 1) / 7);
+    return `${year}-W${String(week).padStart(2, "0")}`;
+  }
+
+  async function handleExportCertificate() {
+    setExportingCert(true);
+    setCertNotice(null);
+    try {
+      const targetSites = sites.filter(
+        (s) => s.active && (selectedClientName === "All Clients" || s.clientName === selectedClientName),
+      );
+      const targetSiteIds = new Set(targetSites.map((s) => s.id));
+      const relevantProof = invoiceProof.filter((p) => targetSiteIds.has(p.siteId));
+      const scheduledShifts = relevantProof.reduce((sum, p) => sum + p.scheduledShifts, 0);
+      const verifiedShifts = relevantProof.reduce((sum, p) => sum + p.verifiedShifts, 0);
+      const patrolRatePercent =
+        scheduledShifts > 0 ? Math.min(100, Math.round((verifiedShifts / scheduledShifts) * 100)) : 0;
+
+      const approvedIncidentCount = publishedEvents.filter(
+        (ev) => ev.status === "INCIDENT" && targetSiteIds.has(ev.siteId),
+      ).length;
+
+      const auth = getAuthContext();
+      const companyId = auth?.membership?.companyId || "comp-local";
+      const clientId = targetSites[0]?.clientId || selectedClientName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const periodLabel = getCertificatePeriodLabel();
+
+      const res = await exportServiceCertificatePdf({
+        companyId,
+        companyName: "QuarterGuard — Zamu Security Operations",
+        clientId,
+        clientName: selectedClientName,
+        periodLabel,
+        sitesCovered: targetSites.map((s) => s.name),
+        scheduledShifts,
+        verifiedShifts,
+        patrolRatePercent,
+        approvedIncidentCount,
+      });
+
+      setCertNotice(`Certificate exported (${res.shortHash}) • ${res.qrPayload}`);
+    } catch (err: any) {
+      setCertNotice(`Failed to generate certificate: ${err?.message ?? err}`);
+    } finally {
+      setExportingCert(false);
+    }
+  }
 
   function handleCopyCleanReport(incident: StructuredIncident) {
     const site = siteMap.get(incident.siteId);
@@ -110,19 +175,60 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
 
   return (
     <div className="space-y-8">
-      <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-navy-950">Client-Ready Incident Reports</h2>
-          <p className="text-sm text-slate-500">Sanitized incident summaries ready to copy and share with clients (internal notes omitted). Built by Zamu (by QuarterGuard).</p>
+      <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-navy-950">Client-Ready Incident Reports</h2>
+            <p className="text-sm text-slate-500">Sanitized incident summaries ready to copy and share with clients (internal notes omitted). Built by Zamu (by QuarterGuard).</p>
+          </div>
+          {report && report.logDetails && report.logDetails.length > 0 && (
+            <button
+              onClick={handlePublishPatrolLogs}
+              disabled={publishingLog || logPublished}
+              className="shrink-0 rounded-2xl bg-emerald-600 text-white px-4 py-2.5 text-xs font-bold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+            >
+              {logPublished ? "✓ Patrol Logs Published to Client" : publishingLog ? "Publishing..." : "Approve & Publish Patrol Logs"}
+            </button>
+          )}
         </div>
-        {report && report.logDetails && report.logDetails.length > 0 && (
+
+        {/* V4.3.0 Verifiable QR Service Certificate */}
+        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {setClient && availableClients.length > 0 && (
+              <select
+                value={client || "all"}
+                onChange={(e) => setClient(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-navy-950"
+              >
+                <option value="all">All Clients ({availableClients[0]})</option>
+                {availableClients.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            )}
+            <select
+              value={certPeriodMode}
+              onChange={(e) => setCertPeriodMode(e.target.value as "monthly" | "weekly")}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-navy-950"
+            >
+              <option value="monthly">Monthly Certificate</option>
+              <option value="weekly">Weekly Certificate</option>
+            </select>
+          </div>
           <button
-            onClick={handlePublishPatrolLogs}
-            disabled={publishingLog || logPublished}
-            className="shrink-0 rounded-2xl bg-emerald-600 text-white px-4 py-2.5 text-xs font-bold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+            type="button"
+            onClick={() => void handleExportCertificate()}
+            disabled={exportingCert}
+            className="rounded-2xl bg-navy-950 text-white px-4 py-2.5 text-xs font-bold hover:bg-navy-900 transition shadow-sm disabled:opacity-50 min-h-[42px]"
           >
-            {logPublished ? "✓ Patrol Logs Published to Client" : publishingLog ? "Publishing..." : "Approve & Publish Patrol Logs"}
+            {exportingCert ? "Generating Certificate…" : "Download Verifiable Service Certificate (PDF)"}
           </button>
+        </div>
+        {certNotice && (
+          <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 break-all">
+            {certNotice}
+          </p>
         )}
       </div>
 

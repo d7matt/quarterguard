@@ -5,6 +5,7 @@
 import { createId, nowIso } from "../../lib/id";
 import type { StructuredIncident, IncidentInput } from "../../types/domain";
 import { getDatabase } from "../db";
+import { createObEntry } from "./occurrenceBook";
 
 export type IncidentChanges = Partial<Omit<StructuredIncident, "incidentId" | "createdAt" | "schemaVersion">>;
 
@@ -40,6 +41,21 @@ export async function createIncident(input: IncidentInput): Promise<StructuredIn
     createdAt: timestamp,
   };
   await db.incidents.add(record);
+
+  // V4.3.0: Automatically record a tamper-evident Digital OB entry when an incident is saved.
+  try {
+    await createObEntry({
+      siteId: record.siteId,
+      entryType: "INCIDENT",
+      recordedById: record.patrolEventId || "supervisor",
+      recordedByName: "Incident Reporter",
+      summary: `${record.category.replace(/_/g, " ")}: ${record.summary}`,
+      occurredAtUtc: record.occurredAtUtc,
+    });
+  } catch {
+    // Non-fatal: OB append must never block incident saving.
+  }
+
   return record;
 }
 

@@ -34,6 +34,9 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
     postOrders: site?.postOrders || "",
     checkpoints: site?.checkpoints ?? (site ? [] : [...DEFAULT_CHECKPOINT]),
     enforceOrder: site?.enforceOrder ?? false,
+    monthlyRateUgx: site?.monthlyRateUgx ?? 0,
+    monthlyGuardWageCostUgx: site?.monthlyGuardWageCostUgx ?? 350000,
+    monthlyKitOverheadUgx: site?.monthlyKitOverheadUgx ?? 35000,
   });
 
   // Auto-increment post-orders version whenever the post-orders text changes
@@ -81,6 +84,9 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
           checkpoints: formData.checkpoints,
           enforceOrder: formData.enforceOrder,
           postOrdersVersion: nextVersion,
+          monthlyRateUgx: formData.monthlyRateUgx,
+          monthlyGuardWageCostUgx: formData.monthlyGuardWageCostUgx,
+          monthlyKitOverheadUgx: formData.monthlyKitOverheadUgx,
           revision: site.revision + 1,
         });
       } else {
@@ -331,6 +337,44 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
             <option value="ESCORT_CIT">Escort CIT</option>
             <option value="EVENT_STEWARD">Event Steward</option>
           </select>
+        </div>
+        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+          <p className="text-xs font-semibold text-slate-700">Contract Economics (UGX / Month)</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Monthly Contract Rate</label>
+              <input
+                type="number"
+                min={0}
+                value={formData.monthlyRateUgx ?? 0}
+                onChange={(e) => setFormData({ ...formData, monthlyRateUgx: Math.max(0, parseInt(e.target.value) || 0) })}
+                className="w-full rounded-lg border p-2 text-sm"
+                placeholder="e.g. 1500000"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Guard Wage Cost</label>
+              <input
+                type="number"
+                min={0}
+                value={formData.monthlyGuardWageCostUgx ?? 350000}
+                onChange={(e) => setFormData({ ...formData, monthlyGuardWageCostUgx: Math.max(0, parseInt(e.target.value) || 0) })}
+                className="w-full rounded-lg border p-2 text-sm"
+                placeholder="350000"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Kit Overhead / Site</label>
+              <input
+                type="number"
+                min={0}
+                value={formData.monthlyKitOverheadUgx ?? 35000}
+                onChange={(e) => setFormData({ ...formData, monthlyKitOverheadUgx: Math.max(0, parseInt(e.target.value) || 0) })}
+                className="w-full rounded-lg border p-2 text-sm"
+                placeholder="35000"
+              />
+            </div>
+          </div>
         </div>
       </div>
       <label className="flex items-center gap-2 pt-2">

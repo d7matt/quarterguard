@@ -2,13 +2,14 @@ import { useMemo, useState, useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
-import { listSites, listGuards, listLogs } from "../../storage/dataService";
+import { listSites, listGuards, listLogs, listRosterAssignments } from "../../storage/dataService";
 import { listIncidents } from "../../storage/repositories/incidents";
 import { ScreenHeader } from "../ScreenHeader";
-import type { Site, CheckInLog, Guard, StructuredIncident } from "../../types/domain";
+import type { Site, CheckInLog, Guard, StructuredIncident, RosterAssignment } from "../../types/domain";
 import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData } from "../../lib/reports";
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
+import { SiteProfitabilityCard } from "./SiteProfitabilityCard";
 
 type MorningReportProps = {
   subState?: string;
@@ -20,6 +21,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [guards, setGuards] = useState<Guard[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
+  const [rosters, setRosters] = useState<RosterAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [licencePack, setLicencePack] = useState<any>(null);
 
@@ -36,17 +38,19 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
 
   useEffect(() => {
     (async () => {
-      const [s, g, l, inc, lp] = await Promise.all([
+      const [s, g, l, inc, ros, lp] = await Promise.all([
         listSites(),
         listGuards(),
         listLogs(),
         listIncidents(),
+        listRosterAssignments(),
         getPoliceLicencePackData(),
       ]);
       setSites(s);
       setGuards(g);
       setLogs(l);
       setIncidents(inc);
+      setRosters(ros);
       setLicencePack(lp);
       setLoading(false);
     })();
@@ -169,21 +173,24 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
       </div>
 
       {activeTab === "director" ? (
-        <DirectorReportView
-          report={report}
-          client={client}
-          setClient={setClient}
-          siteId={siteId}
-          setSiteId={setSiteId}
-          periodType={periodType}
-          setPeriodType={setPeriodType}
-          customStart={customStart}
-          setCustomStart={setCustomStart}
-          customEnd={customEnd}
-          setCustomEnd={setCustomEnd}
-          clients={clients}
-          sites={sites}
-        />
+        <div className="space-y-4">
+          <SiteProfitabilityCard sites={sites} rosters={rosters} />
+          <DirectorReportView
+            report={report}
+            client={client}
+            setClient={setClient}
+            siteId={siteId}
+            setSiteId={setSiteId}
+            periodType={periodType}
+            setPeriodType={setPeriodType}
+            customStart={customStart}
+            setCustomStart={setCustomStart}
+            customEnd={customEnd}
+            setCustomEnd={setCustomEnd}
+            clients={clients}
+            sites={sites}
+          />
+        </div>
       ) : activeTab === "client" ? (
         <ClientReportView
           report={report}

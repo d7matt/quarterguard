@@ -59,6 +59,9 @@ export async function createSite(input: SiteInput): Promise<Site> {
     assignedRounds: input.assignedRounds,
     dayShiftStart: input.dayShiftStart ?? "06:00",
     nightShiftStart: input.nightShiftStart ?? "18:00",
+    monthlyRateUgx: input.monthlyRateUgx ?? 0,
+    monthlyGuardWageCostUgx: input.monthlyGuardWageCostUgx ?? 350000,
+    monthlyKitOverheadUgx: input.monthlyKitOverheadUgx ?? 35000,
   };
   await db.sites.add(site);
   return site;

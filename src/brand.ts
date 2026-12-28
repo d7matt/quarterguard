@@ -5,7 +5,7 @@ export const brand = {
     name: "Zamu",
     tagline: "Every shift accounted for.",
   },
-  version: "4.2.3",
+  version: "4.3.0",
 } as const;
 
 /** Pilot-mode flag: hide Armoury card until legal/custody sign-off. */
@@ -51,4 +51,5 @@ export type TabId =
   | "armoury"
   | "reports"
   | "gate-log"
+  | "occurrence-book"
   | "command";

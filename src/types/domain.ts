@@ -118,6 +118,10 @@ export interface Site {
   enforceOrder?: boolean;
   /** Auto-incremented post-orders version (V4 Wave 1). */
   postOrdersVersion?: number;
+  /** V4.3.0 Contract margin / profitability fields (UGX / month). */
+  monthlyRateUgx?: number;
+  monthlyGuardWageCostUgx?: number;
+  monthlyKitOverheadUgx?: number;
 }
 
 export interface Guard {
@@ -338,6 +342,9 @@ export interface SiteInput {
   checkpoints?: Checkpoint[];
   enforceOrder?: boolean;
   postOrdersVersion?: number;
+  monthlyRateUgx?: number;
+  monthlyGuardWageCostUgx?: number;
+  monthlyKitOverheadUgx?: number;
 }
 
 export interface GuardInput {
@@ -538,4 +545,37 @@ export interface GuardCommendation {
   comment: string;
   createdAtUtc: string;
   syncedAtUtc?: string | null;
+}
+
+export type OccurrenceBookEntryType =
+  | "CHECK_IN"
+  | "INCIDENT"
+  | "HANDOVER"
+  | "PATROL_NOTE"
+  | "VISITOR_NOTE"
+  | "INSPECTION"
+  | "RESCUE";
+
+export interface OccurrenceBookEntry {
+  id: string;
+  siteId: string;
+  /** Sequential daily OB number, e.g. OB-20261228-001 */
+  obNumber: string;
+  entryType: OccurrenceBookEntryType;
+  recordedById: string;
+  recordedByName: string;
+  summary: string;
+  entryHash: string;
+  prevEntryHash: string;
+  occurredAtUtc: string;
+  syncedAtUtc?: string | null;
+}
+
+export interface OccurrenceBookInput {
+  siteId: string;
+  entryType: OccurrenceBookEntryType;
+  recordedById: string;
+  recordedByName: string;
+  summary: string;
+  occurredAtUtc?: string;
 }

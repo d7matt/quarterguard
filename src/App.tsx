@@ -21,6 +21,7 @@ import { PeopleManager } from "./components/people/PeopleManager";
 import { AddGuardForm } from "./components/people/AddGuardForm";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
 import { VisitorGateLog } from "./components/gate/VisitorGateLog";
+import { DigitalOccurrenceBook } from "./components/ob/DigitalOccurrenceBook";
 import { SiteList } from "./components/sites/SiteList";
 import { SiteForm } from "./components/sites/SiteForm";
 import { QrView } from "./components/sites/QrView";
@@ -32,11 +33,13 @@ type SitesView = { mode: "list" } | { mode: "form"; site?: Site } | { mode: "qr"
 function SitesScreen({
   view,
   setView,
+  onOpenOb,
   subState,
   unpaidBalance,
 }: {
   view: SitesView;
   setView: (view: SitesView) => void;
+  onOpenOb: (site: Site) => void;
   subState?: string;
   unpaidBalance?: number;
 }) {
@@ -51,6 +54,7 @@ function SitesScreen({
       onSelectSite={(site) => setView({ mode: "qr", site })}
       onEditSite={(site) => setView({ mode: "form", site })}
       onAddSite={() => setView({ mode: "form" })}
+      onOpenOb={onOpenOb}
       subState={subState}
       unpaidBalance={unpaidBalance}
     />
@@ -88,6 +92,7 @@ export default function App() {
   const [showCommandDrawer, setShowCommandDrawer] = useState(false);
   const [history, setHistory] = useState<TabId[]>([]);
   const [sitesView, setSitesView] = useState<SitesView>({ mode: "list" });
+  const [obSiteId, setObSiteId] = useState<string | null>(null);
 
   const refreshSubscription = useCallback(async () => {
     const sub = await getCompanySubscription();
@@ -272,6 +277,10 @@ export default function App() {
         <SitesScreen
           view={sitesView}
           setView={setSitesView}
+          onOpenOb={(site) => {
+            setObSiteId(site.id);
+            handleNavigate("occurrence-book");
+          }}
           subState={subResult?.state}
           unpaidBalance={unpaidBalance}
         />
@@ -294,6 +303,9 @@ export default function App() {
       break;
     case "gate-log":
       screen = <VisitorGateLog onBack={goBack} onNavigate={handleNavigate} />;
+      break;
+    case "occurrence-book":
+      screen = <DigitalOccurrenceBook initialSiteId={obSiteId} />;
       break;
     default:
       screen = (

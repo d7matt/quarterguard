@@ -4,7 +4,7 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry,
 } from "../types/domain";
 
 type Row = Record<string, any>;
@@ -272,5 +272,33 @@ export const ticketFromRow = (r: Row, syncedAtUtc: string): ClientTicket => ({
   status: r.status,
   createdAtUtc: r.created_at_utc,
   resolvedAtUtc: opt(r.resolved_at_utc),
+  syncedAtUtc,
+});
+
+export const obEntryToRow = (e: OccurrenceBookEntry, companyId: string): Row => ({
+  id: e.id,
+  company_id: companyId,
+  site_id: e.siteId,
+  ob_number: e.obNumber,
+  entry_type: e.entryType,
+  recorded_by_id: e.recordedById,
+  recorded_by_name: e.recordedByName,
+  summary: e.summary,
+  entry_hash: e.entryHash,
+  prev_entry_hash: e.prevEntryHash,
+  occurred_at_utc: e.occurredAtUtc,
+});
+
+export const obEntryFromRow = (r: Row, syncedAtUtc: string): OccurrenceBookEntry => ({
+  id: r.id,
+  siteId: r.site_id,
+  obNumber: r.ob_number,
+  entryType: r.entry_type,
+  recordedById: r.recorded_by_id,
+  recordedByName: r.recorded_by_name,
+  summary: r.summary,
+  entryHash: r.entry_hash,
+  prevEntryHash: r.prev_entry_hash,
+  occurredAtUtc: r.occurred_at_utc,
   syncedAtUtc,
 });

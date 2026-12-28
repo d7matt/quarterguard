@@ -59,3 +59,26 @@
    - Bumped version to `4.2.3` (`versionCode 423`, `versionName "4.2.3"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Added unit tests in `src/lib/fraud.test.ts` (missing site GPS does not trigger `OUTSIDE_GEOFENCE`) and `src/lib/reports.test.ts` (Licence Pack compliance & 30d firearm filter, Invoice Proof real roster/check-in counts, Director Report real incident count/title/elapsed hours). Updated `src/components/checkin/PatrolCheckIn.test.tsx` for the relocated PIN input and disabled status hint.
    - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (20 test files, 177 tests passing), `npm run build` (built in 1.74s), and `npx cap sync` (synced in 0.406s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
+## V4.3.0 Release Summary
+1. **18:15 Empty Post Rescue (`src/lib/rescue.ts`, `src/components/dashboard/EmptyPostRescueCard.tsx`, `src/components/dashboard/Dashboard.tsx`):**
+   - Added pure `findEmptyPostsForRescue`, `rankStandbyGuards`, and `isGuardFatigued` helpers detecting active scheduled sites with zero check-ins/handovers past grace (`>= 18:15` night, `>= 06:30` day), plus a `preview` mode for on-demand inspection.
+   - Ranked active, vetted, non-fatigued standby guards prioritizing `zoneId`, then `regionId`, then `requiredSpecialization`, then designated standby.
+   - Added prominent `EmptyPostRescueCard.tsx` on `Dashboard.tsx` with a **Preview Rescue Check** toggle and 1-Tap **Dispatch Standby Guard** button that reassigns the roster slot (`status: "REPLACED"`), logs a `STANDBY_RESCUE` audit event, and queues `syncAll()`.
+2. **Digital Occurrence Book (OB) (`src/types/domain.ts`, `src/storage/db.ts`, `src/lib/occurrenceBook.ts`, `src/storage/repositories/occurrenceBook.ts`, `src/components/ob/DigitalOccurrenceBook.tsx`, `src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`):**
+   - Added `OccurrenceBookEntry` (`OB-YYYYMMDD-NNN`, SHA-256 `entryHash`/`prevEntryHash` chain) and upgraded Dexie schema to version `12` with `occurrenceBookEntries`.
+   - Added pure `formatObNumber`, `computeObEntryHash`, and `verifyObChain` helpers.
+   - Wired automatic OB entry creation when a `VERIFIED` check-in (`src/storage/repositories/logs.ts`) or incident (`src/storage/repositories/incidents.ts`) is saved.
+   - Added bidirectional `public.occurrence_book_entries` sync inside `syncAll()` (non-fatal if remote table is not yet created).
+   - Built `DigitalOccurrenceBook.tsx` accessible from both Command Hub (`CommandCenterDrawer.tsx`) and Site rows (`SiteList.tsx` **OB** button) with site selector, `Chain Intact ✓` badge, and fast **+ New OB Entry** form.
+3. **Verifiable QR Service Certificate (`src/lib/pdfExport.ts`, `src/components/reports/ClientReportView.tsx`):**
+   - Added `buildServiceCertificatePayload` generating deterministic SHA-256 verification hash and QR payload `ZAMUCERT|<companyId>|<clientId>|<period>|<shortHash>`.
+   - Added `exportServiceCertificatePdf` using `jsPDF` + existing `renderQrDataUrl` (`qrcode`), exported natively via `@capacitor/filesystem` + `@capacitor/share` on Android (web download fallback).
+   - Upgraded `ClientReportView.tsx` with monthly/weekly period toggle, client selector, and **Download Verifiable Service Certificate (PDF)** button using real scheduled/verified counts and approved incident counts.
+4. **Profit per Site / Contract Margin View (`src/types/domain.ts`, `src/storage/repositories/sites.ts`, `src/components/sites/SiteForm.tsx`, `src/components/reports/SiteProfitabilityCard.tsx`, `src/components/reports/MorningReport.tsx`):**
+   - Added `monthlyRateUgx`, `monthlyGuardWageCostUgx` (default `350000`), and `monthlyKitOverheadUgx` (default `35000`) to `Site`, `SiteInput`, repository defaults, and `SiteForm.tsx`.
+   - Built `SiteProfitabilityCard.tsx` with pure `computeSiteProfitability` helper calculating `Revenue - (Assigned Guards × Wage + Double-Shift OT + Kit Overhead) = Net Margin (UGX & %)`, highlighting losses in red and low margins (`< 15%`) in amber, gated strictly to `DIRECTOR` and `REGIONAL_MANAGER` inside `MorningReport.tsx`.
+5. **Version Bump, Unit Tests & Verification:**
+   - Bumped version to `4.3.0` (`versionCode 430`, `versionName "4.3.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added unit tests in `src/lib/v43.test.ts` covering (a) 18:15 Empty Post Rescue detection & standby guard ranking, (b) Digital OB hash-chain integrity, (c) QR Service Certificate payload generation, and (d) Profit per Site net margin math.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (21 test files, 182 tests passing), `npm run build` (built in 1.79s), and `npx cap sync` (synced in 0.483s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
