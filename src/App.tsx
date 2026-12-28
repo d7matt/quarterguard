@@ -27,6 +27,8 @@ import { SiteForm } from "./components/sites/SiteForm";
 import { QrView } from "./components/sites/QrView";
 import { MorningReport } from "./components/reports/MorningReport";
 import { VerifyGuardBadgeView } from "./components/public/VerifyGuardBadgeView";
+import { QuarterGuardHqConsole } from "./components/hq/QuarterGuardHqConsole";
+import { canAccessHqConsole } from "./lib/hq";
 import { readVerifyGuardIdFromSearch } from "./lib/guardBadge";
 import type { Site } from "./types/domain";
 
@@ -136,10 +138,13 @@ export default function App() {
       setShowCommandDrawer(true);
       return;
     }
+    if (tab === "hq-console" && !canAccessHqConsole(auth)) {
+      return;
+    }
     setSitesView({ mode: "list" });
     setHistory((h) => (tab === "dashboard" ? [] : tab === activeTab ? h : [...h, activeTab]));
     setActiveTab(tab);
-  }, [activeTab]);
+  }, [activeTab, auth]);
 
   const canGoBack = showCommandDrawer || activeTab !== "dashboard";
 
@@ -326,6 +331,18 @@ export default function App() {
       break;
     case "occurrence-book":
       screen = <DigitalOccurrenceBook initialSiteId={obSiteId} />;
+      break;
+    case "hq-console":
+      screen = canAccessHqConsole(auth) ? (
+        <QuarterGuardHqConsole />
+      ) : (
+        <Dashboard
+          key={dataVersion}
+          onNavigate={handleNavigate}
+          subState={subResult?.state}
+          unpaidBalance={unpaidBalance}
+        />
+      );
       break;
     default:
       screen = (

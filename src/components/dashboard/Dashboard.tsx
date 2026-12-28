@@ -6,6 +6,7 @@ import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../sto
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
+import { canAccessHqConsole } from "../../lib/hq";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
 import { RiskRadarCard } from "./RiskRadarCard";
@@ -36,6 +37,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
+  const showHqConsoleButton = canAccessHqConsole(auth);
   const isRiskRadarRole =
     auth?.membership?.role === 'DIRECTOR' ||
     auth?.membership?.role === 'REGIONAL_MANAGER' ||
@@ -146,6 +148,26 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
 
   return (
     <div className="space-y-4">
+      {showHqConsoleButton && (
+        <button
+          type="button"
+          onClick={() => onNavigate("hq-console")}
+          className="w-full rounded-2xl bg-gradient-to-r from-indigo-900 via-navy-950 to-emerald-900 p-4 text-left text-white shadow-lg border border-emerald-400/40 hover:opacity-95 transition-opacity flex items-center justify-between"
+        >
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+              Platform Super Admin
+            </p>
+            <p className="text-base font-bold">QuarterGuard HQ Console</p>
+            <p className="text-xs text-slate-300">
+              Manage PSOs, onboarding, billing & kill-switch
+            </p>
+          </div>
+          <span className="rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 border border-emerald-400/30">
+            Launch →
+          </span>
+        </button>
+      )}
       {isDirector && (
         <div className="bg-navy-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-lg border-l-4 border-emerald-500">
           <div>

@@ -11,6 +11,7 @@ export interface Membership {
   zoneId: string | null;
   clientId: string | null;
   canPatrol?: boolean;
+  isPlatformAdmin?: boolean;
 }
 
 export interface AuthContext {
@@ -20,6 +21,7 @@ export interface AuthContext {
   regions: { id: string; name: string }[];
   zones: { id: string; regionId: string; name: string }[];
   isSupabaseAuthenticated: boolean;
+  isPlatformAdmin?: boolean;
 }
 
 let current: AuthContext | null = null;
@@ -40,6 +42,7 @@ const LOCAL_CLOUD_AUTH_CLIENT = "zamu_cloud_auth_client";
 const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
 const LOCAL_CLOUD_AUTH_ZONE = "zamu_cloud_auth_zone";
 const LOCAL_CLOUD_AUTH_EMAIL = "zamu_cloud_auth_email";
+const LOCAL_CLOUD_AUTH_PLATFORM_ADMIN = "zamu_cloud_auth_platform_admin";
 
 const VALID_ROLES: Role[] = [
   "DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "ARMOURY", "OPS_MANAGER", "GUARD", "CLIENT",
@@ -50,6 +53,7 @@ export function getAuthContext(): AuthContext | null {
   if (typeof localStorage === "undefined") return null;
   const cloudAuth = localStorage.getItem(LOCAL_CLOUD_AUTH_KEY) === "1";
   if (cloudAuth) {
+    const cachedPlatformAdmin = localStorage.getItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN) === "1";
     return {
       userId: localStorage.getItem(LOCAL_CLOUD_AUTH_USER) ?? "cloud-user",
       email: localStorage.getItem(LOCAL_CLOUD_AUTH_EMAIL) ?? "cloud-user@demo",
@@ -62,6 +66,7 @@ export function getAuthContext(): AuthContext | null {
         regionId: localStorage.getItem(LOCAL_CLOUD_AUTH_REGION) || null,
         zoneId: localStorage.getItem(LOCAL_CLOUD_AUTH_ZONE) || null,
         clientId: localStorage.getItem(LOCAL_CLOUD_AUTH_CLIENT) || null,
+        isPlatformAdmin: cachedPlatformAdmin,
       },
       regions: [
         { id: "reg-kampala", name: "Kampala Central" },
@@ -73,6 +78,7 @@ export function getAuthContext(): AuthContext | null {
         { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
       ],
       isSupabaseAuthenticated: true,
+      isPlatformAdmin: cachedPlatformAdmin,
     };
   }
   const localRole = localStorage.getItem(LOCAL_ROLE_KEY) as Role | null;
@@ -103,7 +109,14 @@ export function getAuthContext(): AuthContext | null {
   return null;
 }
 
-export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId?: string | null, companyId?: string | null, clientId?: string | null) {
+export function setCloudAuthContext(
+  role: Role,
+  regionId?: string | null,
+  zoneId?: string | null,
+  companyId?: string | null,
+  clientId?: string | null,
+  isPlatformAdmin?: boolean,
+) {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(LOCAL_CLOUD_AUTH_KEY, "1");
   localStorage.setItem(LOCAL_CLOUD_AUTH_ROLE, role);
@@ -117,6 +130,8 @@ export function setCloudAuthContext(role: Role, regionId?: string | null, zoneId
   else localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   if (zoneId) localStorage.setItem(LOCAL_CLOUD_AUTH_ZONE, zoneId);
   else localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
+  if (isPlatformAdmin) localStorage.setItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN, "1");
+  else localStorage.removeItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN);
   current = null;
 }
 
@@ -130,6 +145,7 @@ export function clearCloudAuthContext() {
   localStorage.removeItem(LOCAL_CLOUD_AUTH_CLIENT);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN);
   current = null;
 }
 
@@ -179,11 +195,13 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   if (error || !data.user) throw error ?? new Error("Sign in failed");
   const { data: m, error: mError } = await supabase
     .from("user_memberships")
-    .select("company_id, role, region_id, zone_id, client_id, can_patrol")
+    .select("company_id, role, region_id, zone_id, client_id, can_patrol, is_platform_admin")
     .eq("user_id", data.user.id)
     .single();
   
   if (mError || !m) throw new Error("No Company Role Assigned");
+
+  const isAdmin = Boolean(m.is_platform_admin);
 
   const membership: Membership = {
     companyId: m.company_id,
@@ -192,6 +210,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     zoneId: m.zone_id,
     clientId: m.client_id,
     canPatrol: m.can_patrol,
+    isPlatformAdmin: isAdmin,
   };
   const { data: regs } = await supabase.from("regions").select("id, name");
   const { data: zns } = await supabase.from("zones").select("id, region_id, name");
@@ -202,6 +221,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     regions: (regs ?? []).map((r: any) => ({ id: r.id, name: r.name })),
     zones: (zns ?? []).map((z: any) => ({ id: z.id, regionId: z.region_id, name: z.name })),
     isSupabaseAuthenticated: true,
+    isPlatformAdmin: isAdmin,
   };
   // Persist minimal cloud auth state so the session survives page reloads and the demo switcher stays locked down.
   // Store the REAL companyId from the Supabase membership (never 'comp-demo' in an authenticated session).
@@ -211,6 +231,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
     membership.zoneId ?? null,
     membership.companyId,
     membership.clientId ?? null,
+    isAdmin,
   );
   if (typeof localStorage !== "undefined") {
     localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, email);

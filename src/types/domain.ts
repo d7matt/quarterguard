@@ -619,3 +619,59 @@ export interface FacilityCheckInput {
   publishedToClient?: boolean;
   checkedAtUtc?: string;
 }
+
+/** V4.5.0 User membership shape with platform admin flag. */
+export interface UserMembership {
+  companyId: string;
+  role: GuardRole;
+  regionId: string | null;
+  zoneId: string | null;
+  clientId: string | null;
+  canPatrol?: boolean;
+  isPlatformAdmin?: boolean;
+}
+
+/** V4.5.0 QuarterGuard HQ Super Admin Console types. */
+export type HqSubscriptionStatus = 'ACTIVE' | 'GRACE_PERIOD' | 'RESTRICTED' | 'SUSPENDED' | 'EXPIRED';
+
+export type HqPlanCode = '14-NIGHT PILOT' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+
+export type HqPaymentMethod = 'MTN_MOMO' | 'AIRTEL_MONEY' | 'BANK_EFT' | 'CASH_RECEIPT';
+
+export interface HqCompanyOverviewRow {
+  companyId: string;
+  companyName: string;
+  dutyOfficerPhone: string | null;
+  clientDeskPhone: string | null;
+  planName: string;
+  status: HqSubscriptionStatus;
+  activePosts: number;
+  postLimit: number;
+  monthlyRatePerPostUgx: number;
+  expiresAt: string | null;
+  overdueDays: number;
+  balanceUgx: number;
+  patrols24h: number;
+  incidents24h: number;
+  sitesCount: number;
+  createdAt?: string | null;
+}
+
+export interface SaasPayment {
+  id: string;
+  companyId: string;
+  amountUgx: number;
+  paymentMethod: HqPaymentMethod;
+  referenceCode: string;
+  daysExtended: number;
+  recordedAtUtc: string;
+  recordedBy?: string | null;
+}
+
+export interface PlatformAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  active: boolean;
+  createdAtUtc: string;
+}

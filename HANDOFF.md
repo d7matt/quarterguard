@@ -109,3 +109,22 @@
    - Bumped version to `4.4.0` (`versionCode 440`, `versionName "4.4.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Added `src/lib/v44Pass2.test.ts` (8 tests) covering micro-drill quiz evaluation, career ladder progression & badge derivation, incident hotspot/time-window detection, and Client Security Health Score grades.
    - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (23 test files, 196 tests passing), `npm run build` (built in 1.48s), and `npx cap sync` (synced in 0.47s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
+## V4.5.0 QuarterGuard HQ Super Admin Console Summary
+1. **Platform Admin Auth Detection (`src/lib/auth.ts`, `src/types/domain.ts`, `src/App.tsx`, `src/components/dashboard/Dashboard.tsx`):**
+   - Added `isPlatformAdmin?: boolean` to `Membership`, `AuthContext`, and `UserMembership` (`src/types/domain.ts`), populated from `user_memberships.is_platform_admin` on sign-in and persisted in cached local auth state (`zamu_cloud_auth_platform_admin`).
+   - Added `hq-console` route to `TabId` (`src/brand.ts`) and strictly guarded navigation & rendering in `src/App.tsx` via `canAccessHqConsole(auth)` (`auth?.isPlatformAdmin === true`).
+   - Added a distinct **QuarterGuard HQ Console** launch button at the top of `Dashboard.tsx`, strictly hidden when `isPlatformAdmin` is false/undefined.
+2. **QuarterGuard HQ Console (`src/lib/hq.ts`, `src/components/hq/QuarterGuardHqConsole.tsx`):**
+   - Added pure, testable helpers in `src/lib/hq.ts` (`canAccessHqConsole`, `isPilotCompany`, `getPilotDaysRemaining`, `classifyPilotAdoption`, `computeHqPulseMetrics`, `buildDirectorInviteSql`, `formatUgx`).
+   - Built the 6-section multi-tenant founder dashboard backed by `supabase.rpc('hq_get_company_overview')` (with fallback to `public.companies` + `public.company_subscriptions`), `public.saas_payments`, and `public.platform_announcements`:
+     1. **360° SaaS Executive Pulse Strip** (Active PSOs, 14-Night Pilots, Billable Posts, Projected MRR UGX, Overdue Balance UGX, 24h Patrol/Incident Volume).
+     2. **1-Click New PSO Onboarding Wizard** (creates company, initial region + zone, subscription plan, and 1-copy Director invite SQL snippet).
+     3. **Billing, MTN MoMo / Bank Payment Recorder & 3-Stage Kill-Switch** (table/cards with active posts/limit, rate, expiry, overdue days, balance, Record Payment & Extend modal for `+30/+90/+365` days, and 1-tap `ACTIVE` / `GRACE_PERIOD` / `RESTRICTED` / `SUSPENDED` overrides).
+     4. **Pilot-to-Paid Conversion Tracker** (`14-NIGHT PILOT` filter with days remaining, sites, 24h patrols, and adoption status: `Active`, `Needs Onboarding Call`, `Ready to Invoice`).
+     5. **System Health & Sync Telemetry** (highlights PSOs with zero 24h patrols or missing `duty_officer_phone`).
+     6. **Platform Announcements** (create and toggle active release announcements).
+3. **Version Bump, Unit Tests & Verification:**
+   - Bumped version to `4.5.0` (`versionCode 450`, `versionName "4.5.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added `src/lib/v45Hq.test.ts` (4 tests) verifying SaaS MRR & pulse calculations, pilot adoption classification, strict hiding of HQ Console routes for non-admin users, and director invite SQL generation.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (24 test files, 200 tests passing), `npm run build` (built in 1.19s), and `npx cap sync` (synced in 0.339s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
