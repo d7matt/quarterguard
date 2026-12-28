@@ -5,6 +5,7 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
+import { verifyGuardPin } from "../../lib/auth";
 import { isOnline, syncNow } from "../../storage/cloudSync";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { logAuditEvent } from "../../lib/audit";
@@ -16,16 +17,34 @@ type Step = "scan" | "confirm" | "success";
 const CHECKPOINT_SCANNED_KEY = (guardId: string, siteId: string) => `askaripulse:checkpointScanned:${guardId}:${siteId}`;
 const POST_ORDERS_ACK_KEY = (guardId: string, siteId: string) => `askaripulse:postOrdersAck:${guardId}:${siteId}`;
 
-export function PatrolCheckIn() {
+export interface PatrolCheckInProps {
+  /** Pre-selected guard (e.g. when embedded in GuardPortal). */
+  presetGuard?: Guard | null;
+  /** True when the guard's PIN was already verified before opening check-in. */
+  presetPinVerified?: boolean;
+  /** Optional site to pre-select when starting a check-in. */
+  presetSiteId?: string | null;
+  /** Compact embedded mode (hides the screen header and dashboard redirect). */
+  embedded?: boolean;
+  /** Called after a check-in is saved successfully. */
+  onSaved?: () => void;
+}
+
+export function PatrolCheckIn({
+  presetGuard = null,
+  presetPinVerified = false,
+  presetSiteId = null,
+  embedded = false,
+  onSaved,
+}: PatrolCheckInProps = {}) {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
-  const [selectedGuardId, setSelectedGuardId] = useState<string | null>(null);
-  const [pinVerified, setPinVerified] = useState(false);
-  // Tracks which guard the current PIN verification applies to. PIN is only
-  // cleared when the user explicitly picks a *different* guard ID.
-  const [pinVerifiedForGuardId, setPinVerifiedForGuardId] = useState<string | null>(null);
+  const [selectedGuardId, setSelectedGuardId] = useState<string | null>(presetGuard?.id ?? null);
+  const [pinVerified, setPinVerified] = useState(presetPinVerified);
+  const [guardPin, setGuardPin] = useState("");
+  const [pinError, setPinError] = useState("");
   const [step, setStep] = useState<Step>("scan");
-  const [selectedSiteId, setSelectedSiteId] = useState("");
+  const [selectedSiteId, setSelectedSiteId] = useState(presetSiteId ?? "");
   const [source, setSource] = useState<CheckInSource>("QR");
   const [status, setStatus] = useState<CheckInStatus>("ALL_CLEAR");
   const [notes, setNotes] = useState("");
@@ -55,23 +74,20 @@ export function PatrolCheckIn() {
   const [requirePostOrdersAck, setRequirePostOrdersAck] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  // Ref so handleGuardChange always reads the latest verified-guard id (avoids
-  // stale-closure bugs when onAuthenticate and onChange fire in the same tick).
-  const pinVerifiedForGuardIdRef = useRef(pinVerifiedForGuardId);
-  pinVerifiedForGuardIdRef.current = pinVerifiedForGuardId;
-  // Set synchronously in handleGuardAuthenticated (not via state) so handleGuardChange,
-  // which GuardLookupInput calls immediately after onAuthenticate in the same tick,
-  // can recognize that this same guard was just verified.
-  const justAuthenticatedGuardIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     (async () => {
       const [s, g] = await Promise.all([listSites(), listGuards()]);
       setSites(s.filter((x) => x.active));
       setGuards(g.filter((x) => x.active));
-      // Restore last used guard
-      const last = typeof localStorage !== "undefined" ? localStorage.getItem(LAST_GUARD_KEY) : null;
-      if (last && g.some((x) => x.id === last)) setSelectedGuardId(last);
+      if (presetGuard) {
+        setSelectedGuardId(presetGuard.id);
+        setPinVerified(presetPinVerified);
+      } else {
+        // Restore last used guard
+        const last = typeof localStorage !== "undefined" ? localStorage.getItem(LAST_GUARD_KEY) : null;
+        if (last && g.some((x) => x.id === last)) setSelectedGuardId(last);
+      }
 
       // Web NFC availability check (Chrome/Android WebView)
       try {
@@ -81,10 +97,20 @@ export function PatrolCheckIn() {
         setNfcSupported(false);
       }
     })();
-  }, []);
+  }, [presetGuard, presetPinVerified]);
 
   const selectedSite = useMemo(() => sites.find((s) => s.id === selectedSiteId), [sites, selectedSiteId]);
-  const selectedGuard = useMemo(() => guards.find((g) => g.id === selectedGuardId), [guards, selectedGuardId]);
+  const selectedGuard = useMemo(
+    () => presetGuard && selectedGuardId === presetGuard.id ? presetGuard : guards.find((g) => g.id === selectedGuardId),
+    [guards, selectedGuardId, presetGuard],
+  );
+  const selectedGuardHasPin = !!(
+    selectedGuard &&
+    selectedGuard.pinHash &&
+    selectedGuard.pinHash.length > 0 &&
+    selectedGuard.pinSalt &&
+    selectedGuard.pinSalt.length > 0
+  );
 
   // Initialize multi-checkpoint + post-orders-ack state when site/guard selection changes (V4 Wave 1).
   useEffect(() => {
@@ -118,9 +144,9 @@ export function PatrolCheckIn() {
     setCheckpointScanMsg("");
   }, [selectedSite, selectedGuard]);
 
-  // Distance from the live GPS fix to the selected site (for the geofence gate).
+  // Distance from the live GPS fix to the selected site (only when site has valid coordinates).
   const distanceFromSiteMeters = useMemo(() => {
-    if (!gps || !selectedSite) return null;
+    if (!gps || !selectedSite || selectedSite.lat == null || selectedSite.lng == null) return null;
     return haversineMeters(gps.lat, gps.lng, selectedSite.lat, selectedSite.lng);
   }, [gps, selectedSite]);
 
@@ -361,40 +387,59 @@ export function PatrolCheckIn() {
     }
   }, [step, selectedSiteId, selectedGuardId]);
 
-  // Guard PIN verification via GuardLookupInput (requirePin).
-  // onAuthenticate fires only after a valid 4-digit PIN is checked against pinSalt/pinHash.
-  // onAuthenticate sets pinVerified=true and does NOT clear it; only an explicit
-  // pick of a *different* guard ID clears it (see handleGuardChange).
-  const handleGuardAuthenticated = useCallback((guardId: string, guard: Guard) => {
-    justAuthenticatedGuardIdRef.current = guardId;
-    setSelectedGuardId(guardId);
-    setPinVerified(true);
-    setPinVerifiedForGuardId(guardId);
-    setVerifyError("");
-    setPinConfirmationMsg(`✓ PIN Verified for ${guard.name}`);
-  }, []);
-
   const handleGuardChange = useCallback((guardId: string | null) => {
     setSelectedGuardId(guardId ?? null);
-    // Picking a different guard invalidates the PIN until it is re-verified.
-    // Picking the same guard keeps the PIN verified. GuardLookupInput calls
-    // onChange immediately after onAuthenticate with the SAME guard id, so we
-    // must NOT clear the PIN there (handled via justAuthenticatedGuardIdRef).
-    const justAuthed = justAuthenticatedGuardIdRef.current;
-    justAuthenticatedGuardIdRef.current = null;
-    if (justAuthed === guardId) {
-      // Just authenticated this same guard — keep PIN verified.
-    } else if (guardId === null || guardId !== pinVerifiedForGuardIdRef.current) {
-      setPinVerified(false);
-      setPinVerifiedForGuardId(null);
-      setPinConfirmationMsg("");
-    }
+    setPinVerified(false);
+    setGuardPin("");
+    setPinError("");
+    setPinConfirmationMsg("");
     setVerifyError("");
+    setPostOrdersVerified(false);
   }, []);
+
+  const needsPostOrdersAck = !!(selectedSite?.postOrders && requirePostOrdersAck && !postOrdersVerified);
+  const saveDisabledReason = !selectedGuard
+    ? "Choose a guard"
+    : !selectedGuardHasPin && !pinVerified
+      ? "No PIN set — ask your supervisor"
+      : needsPostOrdersAck
+        ? "Acknowledge Post Orders before saving"
+        : !pinVerified && guardPin.length !== 4
+          ? "Enter guard's 4-digit PIN to save"
+          : null;
 
   async function save() {
     if (!selectedSite || !selectedGuard) return;
     setVerifyError("");
+    setPinError("");
+
+    // Versioned post-orders acknowledgment (V4 Wave 1).
+    if (needsPostOrdersAck) {
+      setVerifyError("Please acknowledge the updated Post Orders before saving this check-in.");
+      return;
+    }
+
+    // Verify 4-digit Guard PIN right before saving (unless already pre-verified, e.g. GuardPortal).
+    let pinOk = pinVerified;
+    if (!pinOk) {
+      if (!selectedGuardHasPin) {
+        setPinError("No PIN set — ask your supervisor");
+        return;
+      }
+      if (guardPin.length !== 4) {
+        setPinError("Enter guard's 4-digit PIN to save");
+        return;
+      }
+      pinOk = await verifyGuardPin(selectedGuard, guardPin);
+      if (!pinOk) {
+        setPinError("Wrong 4-digit PIN for this guard.");
+        setVerifyError("Wrong 4-digit PIN for this guard.");
+        return;
+      }
+      setPinVerified(true);
+      setPinConfirmationMsg(`✓ PIN Verified for ${selectedGuard.name}`);
+    }
+
     const input = {
       siteId: selectedSiteId,
       guardId: selectedGuardId,
@@ -421,26 +466,8 @@ export function PatrolCheckIn() {
       distanceFromSiteMeters: locationMethod === "GPS" ? distanceFromSiteMeters : null,
       site: selectedSite,
       isMockLocation: isMockGps,
-      pinOk: pinVerified,
+      pinOk,
     });
-
-    if (!pinVerified && source === "QR") {
-      // PIN is mandatory for VERIFIED; prompt via GuardLookupInput requirePin flow.
-      setVerifyError("Guard PIN must be verified before saving.");
-      return;
-    }
-
-    // Versioned post-orders acknowledgment (V4 Wave 1): if the site has post
-    // orders that have been updated since this guard last acknowledged, require
-    // a fresh acknowledgment before saving. Sites without post orders need none.
-    if (
-      selectedSite.postOrders &&
-      requirePostOrdersAck &&
-      !postOrdersVerified
-    ) {
-      setVerifyError("Please acknowledge the updated Post Orders before saving this check-in.");
-      return;
-    }
 
     // Persist acknowledged post-orders version when acknowledged (V4 Wave 1).
     if (postOrdersVerified && selectedSite.postOrdersVersion) {
@@ -466,6 +493,7 @@ export function PatrolCheckIn() {
         `Saved: ${selectedSite.name} • ${selectedGuard.name} • ${strict.verificationStatus}${strict.disqualifyingFlags.length ? ` (${strict.disqualifyingFlags.join(", ")})` : ""}`,
       );
       setStep("success");
+      onSaved?.();
 
       // Trigger sync when online (store-and-forward: row stays in outbox until pushed).
       if (isOnline()) {
@@ -481,7 +509,7 @@ export function PatrolCheckIn() {
   }
 
   function resetFlow() {
-    setSelectedSiteId("");
+    setSelectedSiteId(presetSiteId ?? "");
     setNotes("");
     setStatus("ALL_CLEAR");
     setManualLabel("");
@@ -489,20 +517,29 @@ export function PatrolCheckIn() {
     setIsMockGps(false);
     setDuplicate(false);
     setVerifyError("");
+    setPinError("");
+    if (!presetPinVerified) {
+      setGuardPin("");
+      setPinVerified(false);
+      setPinConfirmationMsg("");
+    }
+    setPostOrdersVerified(false);
     setStep("scan");
   }
 
   if (step === "success") {
     return (
       <div className="space-y-4">
-        <ScreenHeader title="Patrol Check-In" description="Saved successfully." />
+        {!embedded && <ScreenHeader title="Patrol Check-In" description="Saved successfully." />}
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
           <p className="font-semibold text-emerald-900">{successMsg}</p>
           <p className="text-sm text-emerald-800 mt-1">Time: {new Date().toLocaleString()}</p>
         </div>
         <div className="flex gap-2">
           <button onClick={resetFlow} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold min-h-[44px]">Scan next</button>
-          <button onClick={() => window.location.hash = "#dashboard"} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold min-h-[44px]">View dashboard</button>
+          {!embedded && (
+            <button onClick={() => window.location.hash = "#dashboard"} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold min-h-[44px]">View dashboard</button>
+          )}
         </div>
       </div>
     );
@@ -510,26 +547,34 @@ export function PatrolCheckIn() {
 
   return (
     <div className="space-y-4">
-      <ScreenHeader title="Patrol Check-In" description="Fast gate check-in with QR/manual fallback." />
+      {!embedded && <ScreenHeader title="Patrol Check-In" description="Fast gate check-in with QR/manual fallback." />}
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
-        <GuardLookupInput
-          label="Guard"
-          siteId={selectedSiteId || undefined}
-          value={selectedGuardId ?? null}
-          requirePin={true}
-          verified={pinVerified}
-          onAuthenticate={handleGuardAuthenticated}
-          onChange={handleGuardChange}
-        />
-        {verifyError && <p className="text-sm text-red-600">{verifyError}</p>}
-        {pinVerified && pinConfirmationMsg && (
-          <p className="text-sm text-emerald-700 font-semibold">{pinConfirmationMsg}</p>
-        )}
-        <p className="text-xs text-slate-500">
-          VERIFIED requires: camera QR scan + live GPS inside site geofence + verified 4-digit Guard PIN.
-        </p>
-      </div>
+      {!presetGuard ? (
+        <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-2">
+          <GuardLookupInput
+            label="Guard"
+            siteId={selectedSiteId || undefined}
+            value={selectedGuardId ?? null}
+            requirePin={false}
+            onChange={handleGuardChange}
+          />
+          {selectedGuard && (
+            <p className="text-xs text-slate-600">
+              Selected: <span className="font-semibold text-navy-950">{selectedGuard.name}</span>
+              {!selectedGuardHasPin && (
+                <span className="ml-2 text-amber-700 font-semibold">No PIN set — ask your supervisor</span>
+              )}
+            </p>
+          )}
+          <p className="text-xs text-slate-500">
+            VERIFIED requires: camera QR scan + live GPS inside site geofence + verified 4-digit Guard PIN (entered beside Save check-in).
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 font-semibold">
+          Checking in as {presetGuard.name} ({presetGuard.badgeForceId})
+        </div>
+      )}
 
       {step === "scan" && (
         <>
@@ -702,11 +747,57 @@ export function PatrolCheckIn() {
             )}
           </div>
 
-          <div className="flex gap-2">
-            <button onClick={() => setStep("scan")} className="flex-1 rounded-2xl border border-slate-300 py-3 font-semibold min-h-[44px]">Back</button>
-            <button onClick={save} disabled={saving || !selectedGuardId || !pinVerified} className="flex-1 rounded-2xl bg-navy-900 text-white py-3 font-semibold min-h-[44px] disabled:opacity-50 min-h-[44px]">
-              {saving ? "Saving…" : "Save check-in"}
-            </button>
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStep("scan")}
+                className="rounded-2xl border border-slate-300 px-4 py-3 font-semibold min-h-[44px]"
+              >
+                Back
+              </button>
+              {!presetPinVerified && (
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={guardPin}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                    setGuardPin(digits);
+                    setPinError("");
+                    setVerifyError("");
+                    if (digits.length < 4 && pinVerified) {
+                      setPinVerified(false);
+                      setPinConfirmationMsg("");
+                    }
+                  }}
+                  placeholder="4-digit PIN"
+                  aria-label="Guard 4-digit PIN"
+                  disabled={!selectedGuard || !selectedGuardHasPin || saving}
+                  className="w-28 rounded-2xl border border-slate-300 px-3 py-3 text-center font-mono text-sm min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:opacity-60"
+                />
+              )}
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving || !!saveDisabledReason}
+                className="flex-1 min-w-[140px] rounded-2xl bg-navy-900 text-white py-3 px-4 font-semibold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {saving ? "Saving…" : "Save check-in"}
+              </button>
+              {saveDisabledReason && (
+                <span className="text-xs font-medium text-amber-700" role="status">
+                  {saveDisabledReason}
+                </span>
+              )}
+            </div>
+            {(pinError || verifyError) && (
+              <p className="text-xs text-red-600 font-medium">{pinError || verifyError}</p>
+            )}
+            {pinVerified && pinConfirmationMsg && (
+              <p className="text-xs text-emerald-700 font-semibold">{pinConfirmationMsg}</p>
+            )}
           </div>
         </div>
       )}

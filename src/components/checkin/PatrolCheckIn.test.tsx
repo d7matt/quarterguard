@@ -157,19 +157,19 @@ describe("PatrolCheckIn end-to-end PIN-verified check-in", () => {
     });
     fireEvent.click(screen.getByText("Tendo Muwanga"));
 
-    // 3. Enter the valid 4-digit PIN and unlock.
-    const pinInput = screen.getByPlaceholderText("••••");
-    fireEvent.change(pinInput, { target: { value: PIN } });
-    fireEvent.click(screen.getByText(`Unlock Tendo Muwanga`));
-
-    // Clear green PIN-verified confirmation state appears.
-    await waitFor(() => {
-      expect(screen.getByText(/✓ PIN Verified for Tendo Muwanga/).textContent).toContain("✓ PIN Verified for Tendo Muwanga");
-    });
-
-    // 4. Save Check-In is enabled (PIN verified + guard selected).
+    // 3. Before entering PIN, Save Check-In is disabled with a clear status hint.
     const saveBtn = screen.getByText("Save check-in") as HTMLButtonElement;
-    expect(saveBtn.disabled).toBe(false);
+    expect(saveBtn.disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Enter guard's 4-digit PIN to save");
+
+    // 4. Enter the valid 4-digit PIN right beside Save Check-In.
+    const pinInput = screen.getByPlaceholderText("4-digit PIN");
+    fireEvent.change(pinInput, { target: { value: PIN } });
+
+    // Save Check-In is now enabled.
+    await waitFor(() => {
+      expect(saveBtn.disabled).toBe(false);
+    });
 
     fireEvent.click(saveBtn);
 

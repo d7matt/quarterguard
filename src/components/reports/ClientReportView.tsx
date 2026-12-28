@@ -9,11 +9,13 @@ import { listIncidents } from "../../storage/repositories/incidents";
 import { listSites } from "../../storage/repositories/sites";
 import { formatClientIncidentReport, computeMonthlyInvoiceProof, type InvoiceProofDTO } from "../../lib/reports";
 
-import { publishEvent } from "../../storage/repositories/publishedEvents";
+import { listPublishedEvents, publishEvent } from "../../storage/repositories/publishedEvents";
+import type { PublishedClientEvent } from "../../types/domain";
 
 export function ClientReportView({ report }: { report?: any; client?: string; setClient?: any; clients?: string[] }) {
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [publishedEvents, setPublishedEvents] = useState<PublishedClientEvent[]>([]);
   const [invoiceProof, setInvoiceProof] = useState<InvoiceProofDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -24,15 +26,23 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const incList = await listIncidents();
-      const sList = await listSites();
-      const currentMonth = new Date().toISOString().slice(0, 7);
-      const startOfMonth = `${currentMonth}-01`;
-      const endOfMonth = `${currentMonth}-31`;
+      const [incList, sList, pubList] = await Promise.all([
+        listIncidents(),
+        listSites(),
+        listPublishedEvents(),
+      ]);
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const monthPrefix = `${year}-${String(month).padStart(2, "0")}`;
+      const lastDay = String(new Date(year, month, 0).getDate()).padStart(2, "0");
+      const startOfMonth = `${monthPrefix}-01`;
+      const endOfMonth = `${monthPrefix}-${lastDay}`;
       const proof = await computeMonthlyInvoiceProof(startOfMonth, endOfMonth);
 
       setIncidents(incList);
       setSites(sList);
+      setPublishedEvents(pubList);
       setInvoiceProof(proof);
     } catch (err) {
       console.error("Failed to load client report data:", err);
@@ -57,15 +67,17 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
 
   async function handlePublishIncident(incident: StructuredIncident) {
     const site = siteMap.get(incident.siteId);
-    await publishEvent({
+    const eventInput = {
       clientId: site?.clientId || incident.siteId,
       siteId: incident.siteId,
       timestampUtc: incident.occurredAtUtc,
-      status: "INCIDENT",
+      status: "INCIDENT" as const,
       notes: incident.clientSafeSummary,
       category: incident.category,
       inspectionSummary: `Action taken: ${incident.actionTaken}${incident.policeObRef ? ` | Police OB: ${incident.policeObRef}` : ''}`,
-    });
+    };
+    const id = await publishEvent(eventInput);
+    setPublishedEvents((prev) => [...prev, { id, ...eventInput }]);
     setPublishedIds((prev) => new Set(prev).add(incident.incidentId));
   }
 
@@ -122,6 +134,11 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
         ) : (
           incidents.map((inc) => {
             const site = siteMap.get(inc.siteId);
+            const isApprovedPublished =
+              publishedIds.has(inc.incidentId) ||
+              publishedEvents.some(
+                (ev) => ev.siteId === inc.siteId && ev.timestampUtc === inc.occurredAtUtc && ev.status === "INCIDENT",
+              );
             return (
               <div key={inc.incidentId} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 space-y-4">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -132,10 +149,10 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
                   <div className="flex gap-2">
                     <button
                       onClick={() => handlePublishIncident(inc)}
-                      disabled={publishedIds.has(inc.incidentId)}
+                      disabled={isApprovedPublished}
                       className="rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-semibold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
                     >
-                      {publishedIds.has(inc.incidentId) ? "✓ Published" : "Approve & Publish to Client"}
+                      {isApprovedPublished ? "✓ Published" : "Approve & Publish to Client"}
                     </button>
                     <button
                       onClick={() => handleCopyCleanReport(inc)}
@@ -151,10 +168,12 @@ export function ClientReportView({ report }: { report?: any; client?: string; se
                     <p className="text-xs font-semibold text-slate-500 uppercase">Client-Safe Summary</p>
                     <p className="text-sm font-medium text-navy-950">{inc.clientSafeSummary}</p>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 uppercase">Action Taken</p>
-                    <p className="text-sm font-medium text-navy-950">{inc.actionTaken}</p>
-                  </div>
+                  {isApprovedPublished && (
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase">Action Taken</p>
+                      <p className="text-sm font-medium text-navy-950">{inc.actionTaken}</p>
+                    </div>
+                  )}
                   {inc.policeObRef && (
                     <div>
                       <p className="text-xs font-semibold text-slate-500 uppercase">Police OB Reference</p>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BrandLockup } from "./BrandMark";
 import { BottomNav } from "./BottomNav";
 import { type TabId } from "../brand";
-import { isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../lib/auth";
+import { isSupabaseAuthenticated, isDemoSandboxActivated } from "../lib/auth";
 import { RoleAuthModal } from "./auth/RoleAuthModal";
 
 type AppShellProps = {
@@ -61,15 +61,6 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
                 <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`} />
                 {online ? "Online" : "Offline"}
               </span>
-              {(isSupabaseAuthenticated() || isDemoSandboxActivated()) && (
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  Sign Out
-                </button>
-              )}
             </div>
           </div>
         </header>

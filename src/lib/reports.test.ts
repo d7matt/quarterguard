@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { generateMorningReport, generateClientReportDTOs } from "./reports";
-import type { Site, Guard, CheckInLog, CheckInSource } from "../types/domain";
+import {
+  generateMorningReport,
+  generateClientReportDTOs,
+  computePoliceLicencePackData,
+  computeMonthlyInvoiceProof,
+  formatDirectorReportForWhatsApp,
+} from "./reports";
+import type { ArmouryLog, Site, Guard, CheckInLog, CheckInSource, RosterAssignment } from "../types/domain";
 
 function makeSite(id: string, clientName: string, interval: number = 60, active: boolean = true): Site {
   return {
@@ -179,6 +185,139 @@ describe("Wave 3A Two-Tier Reports & Unit Tests", () => {
     expect(dtoJson).not.toContain("UNATTENDED");
     expect(dtoJson).not.toContain("SECRET_PHOTO");
     expect(dtoJson).not.toContain("Duty officer dispatch note");
+  });
+});
+
+describe("V4.2.3 Report & Compliance Fixes", () => {
+  it("Licence Pack excludes guards with blank nin/nssfNumber from Fully compliant and filters firearms to 30 days", () => {
+    const now = new Date("2026-12-28T08:00:00.000Z");
+    const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000).toISOString();
+    const fortyDaysAgo = new Date(now.getTime() - 40 * 24 * 60 * 60 * 1000).toISOString();
+
+    const guards: Guard[] = [
+      {
+        ...makeGuard("g-full", "Fully Compliant"),
+        nin: "CM1234567890AB",
+        nssfNumber: "NSSF-100",
+        trainingCompleted: true,
+        policeVettingStatus: "VERIFIED",
+      },
+      {
+        ...makeGuard("g-no-nin", "Blank NIN"),
+        nin: "   ",
+        nssfNumber: "NSSF-200",
+        trainingCompleted: true,
+        policeVettingStatus: "VERIFIED",
+      },
+      {
+        ...makeGuard("g-no-nssf", "Blank NSSF"),
+        nin: "CM9999999999CD",
+        nssfNumber: "",
+        trainingCompleted: true,
+        policeVettingStatus: "VERIFIED",
+      },
+      {
+        ...makeGuard("g-no-training", "No Training"),
+        nin: "CM1111111111EF",
+        nssfNumber: "NSSF-300",
+        trainingCompleted: false,
+        policeVettingStatus: "VERIFIED",
+      },
+    ];
+
+    const armoury: ArmouryLog[] = [
+      {
+        id: "arm-recent",
+        siteId: "s1",
+        guardId: "g-full",
+        weaponSerial: "W-1",
+        roundsIssued: 10,
+        issuedAtUtc: tenDaysAgo,
+        status: "ISSUED",
+      },
+      {
+        id: "arm-old",
+        siteId: "s1",
+        guardId: "g-full",
+        weaponSerial: "W-2",
+        roundsIssued: 10,
+        issuedAtUtc: fortyDaysAgo,
+        status: "RETURNED",
+      },
+    ];
+
+    const pack = computePoliceLicencePackData(guards, [makeSite("s1", "Client A")], armoury, now);
+    expect(pack.totalGuards).toBe(4);
+    expect(pack.vettedCount).toBe(3); // excludes g-no-nin
+    expect(pack.nssfCount).toBe(3); // excludes g-no-nssf
+    expect(pack.fullyCompliantCount).toBe(1); // only g-full
+    expect(pack.firearmMovementCount).toBe(1); // only arm-recent within 30 days
+    expect(pack.complianceStatus).toBe("PENDING VETTING");
+  });
+
+  it("Invoice Proof uses real roster and VERIFIED check-in counts instead of hardcoded 62", async () => {
+    const sites = [makeSite("s1", "Acme Ltd"), makeSite("s2", "Beta Ltd")];
+    const rosters: RosterAssignment[] = [
+      { id: "r1", siteId: "s1", shiftDate: "2026-12-01", shiftType: "DAY", assignedGuardId: "g1", status: "CLOCKED_IN" },
+      { id: "r2", siteId: "s1", shiftDate: "2026-12-01", shiftType: "NIGHT", assignedGuardId: "g2", status: "SCHEDULED" },
+      { id: "r3", siteId: "s1", shiftDate: "2026-12-02", shiftType: "DAY", assignedGuardId: "g1", status: "CLOCKED_IN" },
+      { id: "r4", siteId: "s1", shiftDate: "2026-12-02", shiftType: "NIGHT", assignedGuardId: "g2", status: "ABSENT" },
+    ];
+    const logs: CheckInLog[] = [
+      { ...makeLog("l1", "s1", "g1", "2026-12-01T08:00:00.000Z"), verificationStatus: "VERIFIED" },
+      { ...makeLog("l2", "s1", "g2", "2026-12-01T20:00:00.000Z"), verificationStatus: "UNVERIFIED" },
+      { ...makeLog("l3", "s1", "g1", "2026-12-02T08:00:00.000Z"), verificationStatus: "VERIFIED" },
+      { ...makeLog("l4", "s1", "g1", "2026-11-30T08:00:00.000Z"), verificationStatus: "VERIFIED" }, // outside month
+    ];
+
+    const proof = await computeMonthlyInvoiceProof("2026-12-01", "2026-12-31", { sites, rosters, logs });
+    const s1 = proof.find((p) => p.siteId === "s1")!;
+    const s2 = proof.find((p) => p.siteId === "s2")!;
+
+    expect(s1.scheduledShifts).toBe(4);
+    expect(s1.verifiedShifts).toBe(2);
+    expect(s1.complianceRate).toBe(50);
+
+    expect(s2.scheduledShifts).toBe(0);
+    expect(s2.verifiedShifts).toBe(0);
+    expect(s2.complianceRate).toBe(0);
+  });
+
+  it("Director Report counts real Incident records, titles today properly, and uses elapsed hours", () => {
+    const now = new Date("2026-12-28T05:00:00.000Z"); // 08:00 AM Kampala
+    const sites = [makeSite("s1", "Acme Ltd", 60)];
+    const guards = [makeGuard("g1", "Guard 1")];
+    const logs = [
+      makeLog("l1", "s1", "g1", "2026-12-28T04:00:00.000Z", "ALL_CLEAR", "GPS", "QR"),
+    ];
+    const report = generateMorningReport({
+      sites,
+      guards,
+      logs,
+      incidents: [
+        {
+          incidentId: "inc-1",
+          siteId: "s1",
+          occurredAtUtc: "2026-12-28T03:30:00.000Z",
+          lat: 0.3475,
+          lng: 32.5825,
+          category: "INTRUSION",
+          summary: "Perimeter alarm checked",
+          actionTaken: "Area secured",
+          clientNotified: false,
+          clientSafeSummary: "Perimeter alarm checked and secured",
+          schemaVersion: 1,
+          createdAt: "2026-12-28T03:30:00.000Z",
+        },
+      ],
+      period: { type: "today" },
+      now,
+    });
+
+    expect(report.summary.incidentsCount).toBe(1);
+    expect(report.summary.totalExpected).toBe(8); // 8 hours elapsed (00:00–08:00 Kampala), not 24
+    const waText = formatDirectorReportForWhatsApp(report);
+    expect(waText).toContain("Today's Operations & Patrol Summary");
   });
 });
 

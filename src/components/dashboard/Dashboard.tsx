@@ -4,7 +4,7 @@ import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRo
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest } from "../../types/domain";
 import type { TabId } from "../../brand";
-import { getAuthContext } from "../../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
 import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
 
@@ -286,6 +286,17 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         )}
         <button onClick={() => onNavigate("reports")} className="mt-2 inline-block text-xs font-semibold text-emerald-700">View All in Reports</button>
       </div>
+
+      {/* Sign Out moved out of top AppShell header so brand title fits cleanly on 360px screens */}
+      {(isSupabaseAuthenticated() || isDemoSandboxActivated()) && (
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[44px]"
+        >
+          Sign Out
+        </button>
+      )}
     </div>
   );
 }

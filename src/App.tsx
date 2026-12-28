@@ -7,6 +7,7 @@ import { LoadingState } from "./components/LoadingState";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
+import { getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
@@ -162,6 +163,42 @@ export default function App() {
   const isSuspended = subResult?.state === "SUSPENDED";
 
   if (isSuspended) {
+    const dutyOfficerPhone = getOpsManagerPhone().trim();
+    const sosTargetPhone = dutyOfficerPhone || "+256762900282";
+    const usingDutyOfficer = dutyOfficerPhone.length > 0;
+
+    const getLiveGpsText = async (): Promise<string> => {
+      try {
+        const { Geolocation } = await import("@capacitor/geolocation");
+        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
+        if (pos?.coords) {
+          return `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        }
+      } catch {
+        if (typeof navigator !== "undefined" && navigator.geolocation) {
+          try {
+            const pos = await new Promise<GeolocationPosition>((res, rej) =>
+              navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 5000 }),
+            );
+            return `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+          } catch {}
+        }
+      }
+      return "GPS unavailable";
+    };
+
+    const sendEmergencySosSms = async () => {
+      const gpsText = await getLiveGpsText();
+      const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
+      window.location.href = `sms:${sosTargetPhone}?body=${encodeURIComponent(body)}`;
+    };
+
+    const sendEmergencySosWhatsApp = async () => {
+      const gpsText = await getLiveGpsText();
+      const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
+      await sendWhatsAppAlert(sosTargetPhone, body);
+    };
+
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
         <div className="w-20 h-20 bg-red-600 rounded-full flex items-center justify-center mb-6 animate-pulse">
@@ -176,17 +213,31 @@ export default function App() {
             {unpaidBalance.toLocaleString()} UGX
           </div>
           <div className="mt-4 pt-4 border-t border-slate-800">
-            <div className="text-sm text-slate-500 mb-1">Support Contact</div>
-            <div className="text-lg font-bold">QuarterGuard: +256 762 900 282</div>
+            <div className="text-sm text-slate-500 mb-1">
+              {usingDutyOfficer ? "Company Duty Officer SOS" : "Support Contact (No Duty Officer set)"}
+            </div>
+            <div className="text-lg font-bold">
+              {usingDutyOfficer ? dutyOfficerPhone : "QuarterGuard: +256 762 900 282"}
+            </div>
           </div>
         </div>
 
-        <button
-          onClick={() => (window.location.href = "tel:+256762900282")}
-          className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
-        >
-          Emergency SOS Only
-        </button>
+        <div className="w-full max-w-sm space-y-3">
+          <button
+            type="button"
+            onClick={() => void sendEmergencySosSms()}
+            className="w-full py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
+          >
+            Emergency SOS Only (SMS + GPS)
+          </button>
+          <button
+            type="button"
+            onClick={() => void sendEmergencySosWhatsApp()}
+            className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 rounded-xl font-semibold text-sm transition-colors"
+          >
+            Send SOS via WhatsApp (+ Live GPS)
+          </button>
+        </div>
       </div>
     );
   }

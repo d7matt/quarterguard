@@ -3,8 +3,9 @@ import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs } from "../../storage/dataService";
+import { listIncidents } from "../../storage/repositories/incidents";
 import { ScreenHeader } from "../ScreenHeader";
-import type { Site, CheckInLog, Guard } from "../../types/domain";
+import type { Site, CheckInLog, Guard, StructuredIncident } from "../../types/domain";
 import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData } from "../../lib/reports";
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
@@ -18,6 +19,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [logs, setLogs] = useState<CheckInLog[]>([]);
+  const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [loading, setLoading] = useState(true);
   const [licencePack, setLicencePack] = useState<any>(null);
 
@@ -34,10 +36,17 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
 
   useEffect(() => {
     (async () => {
-      const [s, g, l, lp] = await Promise.all([listSites(), listGuards(), listLogs(), getPoliceLicencePackData()]);
+      const [s, g, l, inc, lp] = await Promise.all([
+        listSites(),
+        listGuards(),
+        listLogs(),
+        listIncidents(),
+        getPoliceLicencePackData(),
+      ]);
       setSites(s);
       setGuards(g);
       setLogs(l);
+      setIncidents(inc);
       setLicencePack(lp);
       setLoading(false);
     })();
@@ -50,6 +59,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
       sites,
       guards,
       logs,
+      incidents,
       clientName: client === "all" ? undefined : client,
       siteId: siteId === "all" ? undefined : siteId,
       period: {
@@ -59,7 +69,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
       },
       psoCompanyName: "QuarterGuard — Operations systems for security companies",
     });
-  }, [sites, guards, logs, client, siteId, periodType, customStart, customEnd]);
+  }, [sites, guards, logs, incidents, client, siteId, periodType, customStart, customEnd]);
 
   // ---- Subscription enforcement overlay ----
   if (isSubscriptionSuspended) {
@@ -195,7 +205,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
                   alert("Subscription Restricted/Suspended — PDF/CSV exports are blocked until balance is settled.");
                   return;
                 }
-                const csv = `Metric,Value\nTotal Active Guards,${licencePack.totalGuards}\nVerified NIN/Vetting,${licencePack.vettedCount}\nNSSF Compliant,${licencePack.nssfCount}\nActive Sites,${licencePack.activeSites}\nFirearm Movements (30d),${licencePack.firearmMovementCount}\nCompliance Status,${licencePack.complianceStatus}`;
+                const csv = `Metric,Value\nTotal Active Guards,${licencePack.totalGuards}\nNIN Vetted,${licencePack.vettedCount}\nNSSF Compliant,${licencePack.nssfCount}\nFully Compliant,${licencePack.fullyCompliantCount}\nActive Sites,${licencePack.activeSites}\nFirearm Movements (30d),${licencePack.firearmMovementCount}\nCompliance Status,${licencePack.complianceStatus}`;
                 const blob = new Blob([csv], { type: 'text/csv' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -219,9 +229,9 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <p className="text-xs font-bold text-slate-500 uppercase">Guard Vetting (NIN)</p>
+              <p className="text-xs font-bold text-slate-500 uppercase">NIN Vetted</p>
               <p className="text-2xl font-black text-navy-950">{licencePack.vettedCount} / {licencePack.totalGuards}</p>
               <p className="text-xs text-emerald-600 font-semibold">{licencePack.vettedPercentage}% Verified</p>
             </div>
@@ -231,9 +241,14 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
               <p className="text-xs text-slate-500">Active contributions verified</p>
             </div>
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <p className="text-xs font-bold text-slate-500 uppercase">Firearm Movement</p>
+              <p className="text-xs font-bold text-slate-500 uppercase">Fully Compliant</p>
+              <p className="text-2xl font-black text-navy-950">{licencePack.fullyCompliantCount} / {licencePack.totalGuards}</p>
+              <p className="text-xs text-slate-500">NIN, NSSF, training &amp; vetting</p>
+            </div>
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+              <p className="text-xs font-bold text-slate-500 uppercase">Firearm Movements (30d)</p>
               <p className="text-2xl font-black text-navy-950">{licencePack.firearmMovementCount}</p>
-              <p className="text-xs text-slate-500">Total ledger movements tracked</p>
+              <p className="text-xs text-slate-500">Issued in the last 30 days</p>
             </div>
           </div>
 

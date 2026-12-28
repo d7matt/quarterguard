@@ -196,6 +196,16 @@ describe("Geofence rules (blocking)", () => {
     expect(flagsOf({ site: null })).not.toContain("OUTSIDE_GEOFENCE");
     expect(flagsOf({ site: null })).not.toContain("GEOFENCE_AMBIGUOUS");
   });
+
+  it("does not trigger OUTSIDE_GEOFENCE when site lat or lng is null", () => {
+    const missingLat = site({ lat: null as unknown as number, lng: 32.5825, geofenceRadiusMeters: 50 });
+    const missingLng = site({ lat: 0.3476, lng: null as unknown as number, geofenceRadiusMeters: 50 });
+
+    expect(flagsOf({ site: missingLat, event: event({ distanceFromSiteMeters: 500, accuracyMeters: 5 }) }))
+      .not.toContain("OUTSIDE_GEOFENCE");
+    expect(flagsOf({ site: missingLng, event: event({ distanceFromSiteMeters: 500, accuracyMeters: 5 }) }))
+      .not.toContain("OUTSIDE_GEOFENCE");
+  });
 });
 
 describe("CLOCK_SKEW_DETECTED (blocking)", () => {
@@ -509,6 +519,13 @@ describe("evaluateStrictVerified (Wave A gate)", () => {
     expect(r.verificationStatus).toBe("UNVERIFIED");
     expect(r.disqualifyingFlags).toContain("GPS_MISSING");
     expect(r.requiresApproval).toBe(true);
+  });
+
+  it("does not add OUTSIDE_GEOFENCE when site coordinates are missing", () => {
+    const siteNoCoords = site({ lat: null as unknown as number, lng: null as unknown as number, geofenceRadiusMeters: 50 });
+    const r = evaluateStrictVerified(strictInputs({ site: siteNoCoords, distanceFromSiteMeters: 999 }));
+    expect(r.disqualifyingFlags).not.toContain("OUTSIDE_GEOFENCE");
+    expect(r.verificationStatus).toBe("VERIFIED");
   });
 });
 

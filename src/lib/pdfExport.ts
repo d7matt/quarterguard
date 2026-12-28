@@ -6,7 +6,7 @@ import { jsPDF } from "jspdf";
 import { Share } from "@capacitor/share";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
-import type { ClientReportDTO } from "./reports";
+import type { ClientReportDTO, MorningReportData } from "./reports";
 
 export async function generateClientReportPdf(dtos: ClientReportDTO[], clientName: string, shiftDate: string, isProvisional: boolean): Promise<void> {
   const doc = new jsPDF({
@@ -123,6 +123,126 @@ export async function generateClientReportPdf(dtos: ClientReportDTO[], clientNam
   }
 
   // Web download fallback
+  const blob = new Blob([pdfOutput], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Generates and shares (on Android/iOS via Filesystem + Share) or downloads (on web) the Director Report PDF. */
+export async function exportDirectorReportPdf(report: MorningReportData): Promise<void> {
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "a4",
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const dateStr = report.periodType === "today"
+    ? new Date(report.generatedAtUtc).toLocaleDateString()
+    : new Date(report.periodStartUtc).toLocaleDateString();
+  const heading = report.periodType === "today"
+    ? `Today's Operations & Patrol Summary — ${dateStr}`
+    : `Zamu Night Summary — ${dateStr}`;
+  const statusText = report.isProvisional ? "PROVISIONAL" : "FINAL";
+
+  let y = 20;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  doc.setTextColor(8, 35, 63);
+  doc.text("Zamu (by QuarterGuard)", 20, y);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`${heading} (${statusText})`, 20, y + 6);
+
+  y += 16;
+  doc.setLineWidth(0.5);
+  doc.setDrawColor(226, 232, 240);
+  doc.line(20, y, pageWidth - 20, y);
+
+  y += 10;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Logs: ${report.summary.totalLogged}/${report.summary.totalExpected}  |  Coverage: ${report.summary.coveragePercentage}%  |  Incidents: ${report.summary.incidentsCount}  |  Late: ${report.summary.lateReliefsCount}`,
+    20,
+    y,
+    { maxWidth: pageWidth - 40 },
+  );
+
+  y += 12;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("Site Summary", 20, y);
+  y += 6;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+
+  for (const s of report.siteSummaries) {
+    if (y > 270) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.text(
+      `${s.siteName} (${s.clientName}): ${s.logged}/${s.expected} (${s.percentage}%) — Incidents: ${s.incidents}`,
+      20,
+      y,
+      { maxWidth: pageWidth - 40 },
+    );
+    y += 6;
+  }
+
+  if (report.exceptions.length > 0) {
+    y += 6;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("Exceptions", 20, y);
+    y += 6;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    for (const ex of report.exceptions) {
+      if (y > 270) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.text(
+        `[${ex.status}] ${ex.siteName} — ${ex.guardName}: ${ex.notes || "No notes"}`,
+        20,
+        y,
+        { maxWidth: pageWidth - 40 },
+      );
+      y += 6;
+    }
+  }
+
+  const pdfOutput = doc.output("arraybuffer");
+  const fileSlug = report.periodStartUtc.slice(0, 10);
+  const fileName = `zamu_director_report_${fileSlug}.pdf`;
+
+  if (Capacitor.isNativePlatform()) {
+    const base64Data = arrayBufferToBase64(pdfOutput);
+    const savedFile = await Filesystem.writeFile({
+      path: fileName,
+      data: base64Data,
+      directory: Directory.Cache,
+    });
+    await Share.share({
+      title: heading,
+      text: `${heading} (${statusText})`,
+      url: savedFile.uri,
+      dialogTitle: "Share Director Report PDF",
+    });
+    return;
+  }
+
   const blob = new Blob([pdfOutput], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

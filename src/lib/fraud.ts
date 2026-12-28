@@ -177,7 +177,8 @@ export function evaluateFraud(inputs: FraudInputs): FraudResult {
   // Geofence rules. d = distanceFromSiteMeters, a = accuracyMeters, r = radius.
   // OUTSIDE_GEOFENCE: d - a > r
   // GEOFENCE_AMBIGUOUS: d > r && d - a <= r
-  if (site && event.distanceFromSiteMeters != null) {
+  const hasSiteCoords = site != null && site.lat != null && site.lng != null;
+  if (hasSiteCoords && event.distanceFromSiteMeters != null) {
     const d = event.distanceFromSiteMeters;
     const r = site.geofenceRadiusMeters ?? 0;
     const a = event.accuracyMeters ?? 0;
@@ -385,7 +386,13 @@ export function evaluateStrictVerified(inputs: {
     add("GPS_MISSING");
   } else if (isMockLocation) {
     add("MOCK_LOCATION");
-  } else if (site && distanceFromSiteMeters != null && distanceFromSiteMeters > (site.geofenceRadiusMeters ?? 0)) {
+  } else if (
+    site &&
+    site.lat != null &&
+    site.lng != null &&
+    distanceFromSiteMeters != null &&
+    distanceFromSiteMeters > (site.geofenceRadiusMeters ?? 0)
+  ) {
     add("OUTSIDE_GEOFENCE");
   }
 

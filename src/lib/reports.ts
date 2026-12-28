@@ -2,13 +2,14 @@
  * Two-Tier Reports (Director Report & Client Report) logic for V1.5 Wave 3A.
  */
 
-import type { CheckInLog, CheckInStatus, Guard, LocationMethod, CheckInSource, Site, StructuredIncident } from "../types/domain";
+import type { ArmouryLog, CheckInLog, CheckInStatus, Guard, LocationMethod, CheckInSource, RosterAssignment, Site, StructuredIncident } from "../types/domain";
 import { nightShiftWindow } from "./compliance";
-import { computeVerifiedGuardDays } from "./roster";
 
 import { listSites } from "../storage/repositories/sites";
 import { listGuards } from "../storage/repositories/guards";
 import { listArmouryLogs } from "../storage/repositories/armoury";
+import { listRosterAssignments } from "../storage/repositories/roster";
+import { listLogs } from "../storage/repositories/logs";
 
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
 
@@ -49,21 +50,29 @@ export interface InvoiceProofDTO {
   complianceRate: number;
 }
 
-/** Computes monthly invoice proof summary table per client showing total scheduled vs verified guard shifts. */
-export async function computeMonthlyInvoiceProof(startDate: string, endDate: string): Promise<InvoiceProofDTO[]> {
-  const sites = await (await import("../storage/repositories/sites")).listSites();
-  const verifiedMap = await computeVerifiedGuardDays(startDate, endDate);
-  
+/** Computes monthly invoice proof summary table per client from real roster assignments and VERIFIED patrol check-ins. */
+export async function computeMonthlyInvoiceProof(
+  startDate: string,
+  endDate: string,
+  data?: { sites: Site[]; rosters: RosterAssignment[]; logs: CheckInLog[] },
+): Promise<InvoiceProofDTO[]> {
+  const [sites, rosters, logs] = data
+    ? [data.sites, data.rosters, data.logs]
+    : await Promise.all([listSites(), listRosterAssignments(), listLogs()]);
+
+  const monthRosters = rosters.filter((r) => r.shiftDate >= startDate && r.shiftDate <= endDate);
+  const verifiedLogs = logs.filter((l) => {
+    if (l.verificationStatus !== "VERIFIED") return false;
+    const logDate = l.timestampUtc.slice(0, 10);
+    return logDate >= startDate && logDate <= endDate;
+  });
+
   const results: InvoiceProofDTO[] = [];
   for (const site of sites) {
     if (!site.active) continue;
-    const verified = verifiedMap[site.id] || 0;
-    // Estimate scheduled shifts based on days in period
-    const startD = new Date(startDate);
-    const endD = new Date(endDate);
-    const diffDays = Math.max(1, Math.round((endD.getTime() - startD.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-    const scheduled = diffDays * 2; // 2 shifts per day (day + night)
-    const rate = scheduled > 0 ? Math.min(100, Math.round((verified / scheduled) * 100)) : 100;
+    const scheduled = monthRosters.filter((r) => r.siteId === site.id).length;
+    const verified = verifiedLogs.filter((l) => l.siteId === site.id).length;
+    const rate = scheduled > 0 ? Math.min(100, Math.round((verified / scheduled) * 100)) : 0;
 
     results.push({
       siteId: site.id,
@@ -216,6 +225,7 @@ export interface GenerateReportOptions {
   sites: Site[];
   guards: Guard[];
   logs: CheckInLog[];
+  incidents?: StructuredIncident[];
   clientName?: string;
   siteId?: string;
   period: ReportPeriodInput;
@@ -229,6 +239,7 @@ export function generateMorningReport(options: GenerateReportOptions): MorningRe
     sites,
     guards,
     logs,
+    incidents,
     clientName,
     siteId,
     period,
@@ -260,20 +271,32 @@ export function generateMorningReport(options: GenerateReportOptions): MorningRe
     return t >= startMs && t <= endMs;
   });
 
+  const windowIncidents = (incidents ?? []).filter((inc) => {
+    if (!siteIdSet.has(inc.siteId)) return false;
+    const t = new Date(inc.occurredAtUtc).getTime();
+    return t >= startMs && t <= endMs;
+  });
+
   windowLogs.sort((a, b) => new Date(b.timestampUtc).getTime() - new Date(a.timestampUtc).getTime());
 
   const guardMap = new Map(guards.map((g) => [g.id, g]));
   const siteMap = new Map(sites.map((s) => [s.id, s]));
 
-  const periodDurationMinutes = Math.max(1, (endMs - startMs) / (60 * 1000));
+  // Calculate expected check-ins against time elapsed up to now (never a full 24h day prematurely).
+  const effectiveEndMs = isProvisional ? Math.max(startMs, Math.min(endMs, now.getTime())) : endMs;
+  const periodDurationMinutes = effectiveEndMs > startMs ? (effectiveEndMs - startMs) / (60 * 1000) : 0;
 
   const siteSummaries: SiteReportSummary[] = filteredSites.map((site) => {
     const siteLogs = windowLogs.filter((l) => l.siteId === site.id);
-    const expected = site.active ? Math.ceil(periodDurationMinutes / site.checkInIntervalMinutes) : 0;
+    const expected = site.active && periodDurationMinutes > 0
+      ? Math.ceil(periodDurationMinutes / site.checkInIntervalMinutes)
+      : 0;
     const logged = siteLogs.length;
     const missed = Math.max(0, expected - logged);
     const percentage = expected > 0 ? Math.min(100, Math.round((logged / expected) * 100)) : 100;
-    const incidents = siteLogs.filter((l) => l.status === "INCIDENT").length;
+    const incidentsForSite = incidents
+      ? windowIncidents.filter((inc) => inc.siteId === site.id).length
+      : siteLogs.filter((l) => l.status === "INCIDENT").length;
     const lateReliefs = siteLogs.filter((l) => l.status === "RELIEF_LATE").length;
 
     const lastLog = siteLogs.reduce<CheckInLog | null>((acc, l) => {
@@ -305,7 +328,7 @@ export function generateMorningReport(options: GenerateReportOptions): MorningRe
       logged,
       missed,
       percentage,
-      incidents,
+      incidents: incidentsForSite,
       lateReliefs,
       lastCheckInUtc: lastLog ? lastLog.timestampUtc : null,
       status,
@@ -315,7 +338,9 @@ export function generateMorningReport(options: GenerateReportOptions): MorningRe
   const totalExpected = siteSummaries.reduce((acc, s) => acc + s.expected, 0);
   const totalLogged = windowLogs.length;
   const totalMissed = siteSummaries.reduce((acc, s) => acc + s.missed, 0);
-  const incidentsCount = windowLogs.filter((l) => l.status === "INCIDENT").length;
+  const incidentsCount = incidents
+    ? windowIncidents.length
+    : windowLogs.filter((l) => l.status === "INCIDENT").length;
   const lateReliefsCount = windowLogs.filter((l) => l.status === "RELIEF_LATE").length;
   const coveragePercentage = totalExpected > 0 ? Math.min(100, Math.round((totalLogged / totalExpected) * 100)) : 100;
 
@@ -362,22 +387,38 @@ export function generateMorningReport(options: GenerateReportOptions): MorningRe
   });
 
   // Exceptions with severity ordering: 1 = INCIDENT, 2 = RELIEF_LATE, 3 = other
-  const exceptions: ReportExceptionItem[] = windowLogs
-    .filter((l) => l.status === "INCIDENT" || l.status === "RELIEF_LATE")
-    .map((log) => {
-      const g = guardMap.get(log.guardId);
-      const s = siteMap.get(log.siteId);
-      const severityOrder = log.status === "INCIDENT" ? 1 : 2;
-      return {
-        id: log.id,
-        timestampUtc: log.timestampUtc,
-        siteName: s ? s.name : "Unknown Site",
-        guardName: g ? g.name : "Unknown Guard",
-        status: log.status,
-        notes: log.notes,
-        severityOrder,
-      };
-    });
+  const incidentExceptions: ReportExceptionItem[] = windowIncidents.map((inc) => {
+    const s = siteMap.get(inc.siteId);
+    return {
+      id: inc.incidentId,
+      timestampUtc: inc.occurredAtUtc,
+      siteName: s ? s.name : "Unknown Site",
+      guardName: inc.category.replace(/_/g, " "),
+      status: "INCIDENT",
+      notes: inc.summary,
+      severityOrder: 1,
+    };
+  });
+
+  const exceptions: ReportExceptionItem[] = [
+    ...incidentExceptions,
+    ...windowLogs
+      .filter((l) => l.status === "INCIDENT" || l.status === "RELIEF_LATE")
+      .map((log) => {
+        const g = guardMap.get(log.guardId);
+        const s = siteMap.get(log.siteId);
+        const severityOrder = log.status === "INCIDENT" ? 1 : 2;
+        return {
+          id: log.id,
+          timestampUtc: log.timestampUtc,
+          siteName: s ? s.name : "Unknown Site",
+          guardName: g ? g.name : "Unknown Guard",
+          status: log.status,
+          notes: log.notes,
+          severityOrder,
+        };
+      }),
+  ];
 
   // Sort exceptions by severityOrder ASC, then timestamp DESC
   exceptions.sort((a, b) => {
@@ -484,7 +525,12 @@ export function generateClientReportDTOs(report: MorningReportData): ClientRepor
 
 /** Formats Director Report for WhatsApp with the exact 5-line top summary & exception-first list. */
 export function formatDirectorReportForWhatsApp(report: MorningReportData): string {
-  const dateStr = new Date(report.periodStartUtc).toLocaleDateString();
+  const dateStr = report.periodType === "today"
+    ? new Date(report.generatedAtUtc).toLocaleDateString()
+    : new Date(report.periodStartUtc).toLocaleDateString();
+  const title = report.periodType === "today"
+    ? `Today's Operations & Patrol Summary — ${dateStr}`
+    : `Zamu Night Summary — ${dateStr}`;
   const statusText = report.isProvisional ? "PROVISIONAL" : "FINAL";
   const verifiedPosts = report.siteSummaries.filter((s) => s.logged > 0).length;
   const totalPosts = report.siteSummaries.length;
@@ -492,7 +538,7 @@ export function formatDirectorReportForWhatsApp(report: MorningReportData): stri
   const partialCount = report.siteSummaries.filter((s) => s.logged > 0 && s.logged < s.expected).length;
 
   const lines: string[] = [];
-  lines.push(`Zamu Night Summary — ${dateStr} (${statusText} | ${report.summary.totalLogged}/${report.summary.totalExpected} logs)`);
+  lines.push(`${title} (${statusText} | ${report.summary.totalLogged}/${report.summary.totalExpected} logs)`);
   lines.push(`VERIFIED: ${verifiedPosts}/${totalPosts} posts | MISSED: ${totalMissed} | PARTIAL: ${partialCount}`);
   lines.push(`FLAGS: ${report.unverifiedScansCount} unverified scans`);
   lines.push(`LOG PROBLEMS: ${report.logGapsCount} gaps / ${report.quarantinedCount} quarantined`);
@@ -537,24 +583,58 @@ export function formatReportForWhatsApp(report: MorningReportData): string {
   return formatDirectorReportForWhatsApp(report);
 }
 
-export async function getPoliceLicencePackData() {
-  const [guards, sites, armoury] = await Promise.all([
-    listGuards(),
-    listSites(),
-    listArmouryLogs()
-  ]);
+export function computePoliceLicencePackData(
+  guards: Guard[],
+  sites: Site[],
+  armoury: ArmouryLog[],
+  now: Date = new Date(),
+) {
+  const hasText = (v?: string) => Boolean(v && v.trim().length > 0);
+  const activeGuards = guards.filter((g) => g.active);
 
-  const activeGuards = guards.filter(g => g.active);
-  const vettedGuards = activeGuards.filter(g => g.policeVettingStatus === 'VERIFIED');
-  const nssfCompliant = activeGuards.filter(g => g.nssfNumber && g.nssfNumber.length > 0);
-  
+  // "NIN vetted" requires BOTH non-empty NIN and VERIFIED police vetting.
+  const vettedGuards = activeGuards.filter(
+    (g) => hasText(g.nin) && g.policeVettingStatus === "VERIFIED",
+  );
+  const nssfCompliant = activeGuards.filter((g) => hasText(g.nssfNumber));
+
+  // "Fully compliant" requires NIN, NSSF, completed training, and VERIFIED vetting.
+  const fullyCompliantGuards = activeGuards.filter(
+    (g) =>
+      hasText(g.nin) &&
+      hasText(g.nssfNumber) &&
+      g.trainingCompleted === true &&
+      g.policeVettingStatus === "VERIFIED",
+  );
+
+  // Strictly filter firearm movements to issuedAtUtc within the last 30 days.
+  const thirtyDaysAgoMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+  const recentFirearmMovements = armoury.filter((a) => {
+    const issuedMs = new Date(a.issuedAtUtc).getTime();
+    return !Number.isNaN(issuedMs) && issuedMs >= thirtyDaysAgoMs && issuedMs <= now.getTime();
+  });
+
   return {
     totalGuards: activeGuards.length,
     vettedCount: vettedGuards.length,
     nssfCount: nssfCompliant.length,
-    activeSites: sites.filter(s => s.active).length,
-    firearmMovementCount: armoury.length,
-    vettedPercentage: activeGuards.length > 0 ? (vettedGuards.length / activeGuards.length * 100).toFixed(1) : 0,
-    complianceStatus: vettedGuards.length === activeGuards.length ? 'FULLY COMPLIANT' : 'PENDING VETTING'
+    fullyCompliantCount: fullyCompliantGuards.length,
+    activeSites: sites.filter((s) => s.active).length,
+    firearmMovementCount: recentFirearmMovements.length,
+    vettedPercentage:
+      activeGuards.length > 0 ? ((vettedGuards.length / activeGuards.length) * 100).toFixed(1) : "0",
+    complianceStatus:
+      activeGuards.length > 0 && fullyCompliantGuards.length === activeGuards.length
+        ? "FULLY COMPLIANT"
+        : "PENDING VETTING",
   };
+}
+
+export async function getPoliceLicencePackData(now: Date = new Date()) {
+  const [guards, sites, armoury] = await Promise.all([
+    listGuards(),
+    listSites(),
+    listArmouryLogs(),
+  ]);
+  return computePoliceLicencePackData(guards, sites, armoury, now);
 }

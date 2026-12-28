@@ -5,6 +5,7 @@ import { listLogsByGuard } from "../../storage/repositories/logs";
 import { getActiveArmouryLog } from "../../storage/repositories/armoury";
 import type { Guard, PayStatement, Site, GuardCommendation } from "../../types/domain";
 import { GuardLookupInput } from "../common/GuardLookupInput";
+import { PatrolCheckIn } from "../checkin/PatrolCheckIn";
 import { getGuardShiftStatement } from "../../lib/roster";
 import { getOpsManagerPhone, isOpsManagerPhoneConfigured } from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
@@ -34,6 +35,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [weaponRounds, setWeaponRounds] = useState<number | null>(null);
   const [streakShifts, setStreakShifts] = useState<number>(0);
   const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
+  const [showCheckIn, setShowCheckIn] = useState(false);
 
   // Load guards on mount
   useEffect(() => {
@@ -363,6 +365,48 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               </p>
             </div>
           )}
+
+          {/* Gate Check-In Flow */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
+                <span>QR</span> Gate Check-In
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCheckIn((prev) => !prev)}
+                className="rounded-xl bg-navy-950 text-white px-3 py-2 text-xs font-semibold min-h-[44px]"
+              >
+                {showCheckIn ? "Hide Check-In" : "Start Gate Check-In"}
+              </button>
+            </div>
+            {!showCheckIn ? (
+              <p className="text-xs text-slate-600">
+                Scan your post QR code (or choose your site) to record a shift check-in directly.
+              </p>
+            ) : (
+              <PatrolCheckIn
+                embedded
+                presetGuard={selectedGuard}
+                presetPinVerified={true}
+                presetSiteId={assignedSite?.id ?? null}
+                onSaved={() => {
+                  if (!selectedGuard) return;
+                  listLogsByGuard(selectedGuard.id).then((logs) => {
+                    const byDate = logs
+                      .map((l) => ({ date: l.timestampUtc.slice(0, 10), status: l.status }))
+                      .sort((a, b) => b.date.localeCompare(a.date));
+                    let streak = 0;
+                    for (const entry of byDate) {
+                      if (entry.status === "ALL_CLEAR") streak += 1;
+                      else break;
+                    }
+                    setStreakShifts(streak);
+                  }).catch(() => {});
+                }}
+              />
+            )}
+          </div>
 
           {/* 1. My Assigned Post Today & Post Orders */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">

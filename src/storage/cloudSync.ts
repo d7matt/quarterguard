@@ -354,7 +354,7 @@ async function pullEvents(companyId: string, result: SyncAllResult) {
         ? { lat: row.lat, lng: row.lng, accuracyMeters: row.accuracy_meters ?? undefined, capturedAt: row.device_timestamp_utc }
         : undefined,
       notes: row.notes ?? undefined,
-      source: "QR",
+      source: (row.fraud_flags ?? []).includes("MANUAL_LOCATION") ? "MANUAL_SITE" : "QR",
       kind: row.kind,
       deviceId: row.device_id,
       schemaVersion: 1,

@@ -141,6 +141,7 @@ export interface Guard {
   policeVettingStatus?: 'VERIFIED' | 'PENDING' | 'EXPIRED';
   vettingExpiryDate?: string;
   nssfNumber?: string;
+  trainingCompleted?: boolean;
   issuedKit?: string[];
   /** Offboarding / gear clearance (V4 Wave 1). */
   offboardedAt?: string;
@@ -355,6 +356,7 @@ export interface GuardInput {
   policeVettingStatus?: 'VERIFIED' | 'PENDING' | 'EXPIRED';
   vettingExpiryDate?: string;
   nssfNumber?: string;
+  trainingCompleted?: boolean;
   issuedKit?: string[];
 }
 

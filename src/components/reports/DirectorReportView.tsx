@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { MorningReportData } from "../../lib/reports";
 import { formatDirectorReportForWhatsApp } from "../../lib/reports";
+import { exportDirectorReportPdf } from "../../lib/pdfExport";
 import { BrandMark } from "../BrandMark";
 import { EmptyState } from "../EmptyState";
 
@@ -55,12 +56,17 @@ export function DirectorReportView({
     }
   };
 
-  const printPdf = () => {
-    window.print();
+  const printPdf = async () => {
+    await exportDirectorReportPdf(report);
   };
 
   const empty = report.summary.totalCheckIns === 0;
-  const dateStr = new Date(report.periodStartUtc).toLocaleDateString();
+  const dateStr = report.periodType === "today"
+    ? new Date(report.generatedAtUtc).toLocaleDateString()
+    : new Date(report.periodStartUtc).toLocaleDateString();
+  const reportTitle = report.periodType === "today"
+    ? `Today's Operations & Patrol Summary — ${dateStr}`
+    : `Zamu Night Summary — ${dateStr}`;
   const statusText = report.isProvisional ? "PROVISIONAL" : "FINAL";
   const verifiedPosts = report.siteSummaries.filter((s) => s.logged > 0).length;
   const totalPosts = report.siteSummaries.length;
@@ -133,7 +139,7 @@ export function DirectorReportView({
 
         {/* Exact 5-line summary block */}
         <div className="rounded-2xl bg-slate-900 text-slate-100 p-4 font-mono text-xs space-y-1.5 shadow-inner">
-          <p className="font-semibold text-emerald-400">Zamu Night Summary — {dateStr} ({statusText} | {report.summary.totalLogged}/{report.summary.totalExpected} logs)</p>
+          <p className="font-semibold text-emerald-400">{reportTitle} ({statusText} | {report.summary.totalLogged}/{report.summary.totalExpected} logs)</p>
           <p>VERIFIED: {verifiedPosts}/{totalPosts} posts | MISSED: {totalMissed} | PARTIAL: {partialCount}</p>
           <p>FLAGS: {report.unverifiedScansCount} unverified scans</p>
           <p>LOG PROBLEMS: {report.logGapsCount} gaps / {report.quarantinedCount} quarantined</p>
