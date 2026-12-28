@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { checkProactiveReminders } from "../../lib/clientReminders";
-import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site, FacilityCheck } from "../../types/domain";
+import type { PublishedClientEvent, ClientContract, ClientInvoice, ClientNotification, ClientTicket, ExtraGuardRequest, GuardCommendation, GuardSpecialization, Guard, Site, FacilityCheck, RapidResponseDispatch } from "../../types/domain";
 import { listPublishedEvents, listNotifications, acknowledgeNotification } from "../../storage/repositories/publishedEvents";
 import { listClientContracts, listClientInvoices, listSites } from "../../storage/dataService";
 import { listClientTickets, saveClientTicket } from "../../storage/repositories/tickets";
@@ -8,7 +8,9 @@ import { listExtraGuardRequests, createExtraGuardRequest } from "../../storage/r
 import { listGuardCommendations, createGuardCommendation } from "../../storage/repositories/commendations";
 import { listGuards } from "../../storage/repositories/guards";
 import { listClientFacilityChecks } from "../../storage/repositories/facilityChecks";
+import { getDatabase } from "../../storage/db";
 import { FACILITY_CHECK_ITEMS, formatMaintenanceAlert, hasMaintenanceAlert } from "../../lib/facilityChecks";
+import { formatSlaBadgeLabel, formatTriggerSource } from "../../lib/rapidResponse";
 import { computeClientSecurityHealthScore } from "../../lib/riskRadar";
 import { signOut } from "../../lib/auth";
 import { ScreenHeader } from "../ScreenHeader";
@@ -22,6 +24,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   const [sites, setSites] = useState<Site[]>([]);
   const [activeTab, setActiveTab] = useState<"activity" | "facility" | "invoices" | "inbox" | "tickets" | "extra-guard" | "commendations">("activity");
   const [facilityChecks, setFacilityChecks] = useState<FacilityCheck[]>([]);
+  const [rapidDispatches, setRapidDispatches] = useState<RapidResponseDispatch[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [extraRequests, setExtraRequests] = useState<ExtraGuardRequest[]>([]);
   const [commendations, setCommendations] = useState<GuardCommendation[]>([]);
@@ -48,7 +51,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
   useEffect(() => {
     async function loadClientData() {
       try {
-        const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds, fChecks] = await Promise.all([
+        const [evs, cons, invs, notifs, sites, allTickets, egrs, comms, gds, fChecks, db] = await Promise.all([
           listPublishedEvents(clientId),
           listClientContracts(),
           listClientInvoices(),
@@ -59,7 +62,14 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
           listGuardCommendations(),
           listGuards(),
           listClientFacilityChecks(clientId),
+          getDatabase(),
         ]);
+
+        const allDispatches = await db.rapidResponseDispatches.toArray();
+        const publishedDispatches = allDispatches
+          .filter((d) => d.publishedToClient && d.clientId === clientId)
+          .sort((a, b) => b.alarmReceivedUtc.localeCompare(a.alarmReceivedUtc));
+        setRapidDispatches(publishedDispatches);
 
         setReminders(await checkProactiveReminders(clientId));
 
@@ -603,8 +613,53 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
       </div>
 
       {activeTab === "activity" && (
-        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
-          <h3 className="text-base font-bold text-navy-950">Verified Patrol & Incident Log</h3>
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Rapid Response &amp; Alarm SLA Proof</h3>
+            {rapidDispatches.length === 0 ? (
+              <p className="text-sm text-slate-500 italic">No published rapid response dispatches yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {rapidDispatches.map((d) => {
+                  const slaBadge = formatSlaBadgeLabel(d);
+                  return (
+                    <div key={d.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5">
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <span className="font-bold text-sm text-navy-950">
+                          {d.siteName || siteNames[d.siteId ?? ""] || "Site"} · {d.vehicleCallsign}
+                        </span>
+                        {slaBadge && (
+                          <span
+                            className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                              d.slaMet
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-800"
+                            }`}
+                          >
+                            {slaBadge}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {formatTriggerSource(d.triggerSource)} · Trigger: {new Date(d.alarmReceivedUtc).toLocaleString()}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Arrived: {d.arrivedOnSceneUtc ? new Date(d.arrivedOnSceneUtc).toLocaleString() : "Pending"} · Duration: {d.responseMinutes != null ? `${d.responseMinutes} min` : "—"}
+                      </p>
+                      {d.sceneOutcome && (
+                        <p className="text-xs text-slate-700 bg-white rounded-xl border border-slate-100 p-2.5">
+                          {d.sceneOutcome}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Verified Patrol & Incident Log</h3>
           {events.length === 0 ? (
             <p className="text-sm text-slate-500 italic">No published events for your account yet.</p>
           ) : (
@@ -638,6 +693,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
               ))}
             </div>
           )}
+          </div>
         </div>
       )}
 

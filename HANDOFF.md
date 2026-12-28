@@ -128,3 +128,23 @@
    - Bumped version to `4.5.0` (`versionCode 450`, `versionName "4.5.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
    - Added `src/lib/v45Hq.test.ts` (4 tests) verifying SaaS MRR & pulse calculations, pilot adoption classification, strict hiding of HQ Console routes for non-admin users, and director invite SQL generation.
    - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (24 test files, 200 tests passing), `npm run build` (built in 1.19s), and `npx cap sync` (synced in 0.339s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
+## V4.6.0 Rapid Response SLA & K9 Registry Summary
+1. **Data Types, Dexie Schema & Bidirectional Cloud Sync (`src/types/domain.ts`, `src/storage/db.ts`, `src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`):**
+   - Added `RapidResponseDispatch` (`RapidResponseTriggerSource`, `RapidResponseStatus`) and `K9Unit` (`K9VetClearanceStatus`) domain types with zero hardcoded sample rows.
+   - Bumped Dexie `DB_VERSION` to `14`, adding `rapidResponseDispatches` and `k9Units` tables.
+   - Added exact Postgres snake_case mappers `toRemoteRapidResponse`, `fromRemoteRapidResponse`, `toRemoteK9Unit`, and `fromRemoteK9Unit` in `src/storage/cloudMapping.ts`.
+   - Added bidirectional push/pull sync for `rapid_response_dispatches` (including published pull inside `pullForClient`) and `k9_units` inside `syncAll()`, handling missing remote tables non-fatally.
+2. **Rapid Response & Alarm Dispatch SLA Tracker (`src/lib/rapidResponse.ts`, `src/components/dispatch/RapidResponseBoard.tsx`, `src/components/client/ClientPortal.tsx`):**
+   - Added pure `computeResponseSla` and `formatSlaBadgeLabel` helpers in `src/lib/rapidResponse.ts` (`Math.max(1, Math.round((arrivedMs - receivedMs) / 60000))`).
+   - Built `RapidResponseBoard.tsx` with new alarm/SOS dispatch form, 1-tap **Mark Vehicle Dispatched**, 1-tap **Mark Arrived on Scene** (live `SLA MET` / `SLA BREACH` badges), **Resolve & Close** modal with `Publish SLA Proof to Client Portal` toggle and automatic `DigitalOccurrenceBook` entry creation, plus honest sync status (`Saved on phone` / `Sent · HH:MM`).
+   - Added **Rapid Response & Alarm SLA Proof** section in `ClientPortal.tsx` showing trigger time, arrival time, duration, and SLA badge for published client dispatches.
+3. **K9 Dog Registry, Vet Clearance Gate & Handler Pair Logs (`src/lib/k9.ts`, `src/components/k9/K9RegistryManager.tsx`, `src/components/roster/DeploymentRoster.tsx`):**
+   - Added pure `checkK9DeploymentEligibility` helper blocking `EXPIRED`, `MEDICAL_HOLD`, or past `rabiesExpiryDate` dogs with the clear warning banner (`🚫 K9 Ineligible — Rabies/Vet Clearance Expired or Medical Hold`).
+   - Built `K9RegistryManager.tsx` to register/edit K9 units, assign handlers (filtered to active `GUARD` records) and sites, display vet clearance badges (`CLEARED`, `DUE_SOON`, `EXPIRED`, `MEDICAL_HOLD`), and log 1-tap **Kennel Feeding & Health Check** entries synced via `syncAll()`.
+   - Integrated `checkK9DeploymentEligibility` into `DeploymentRoster.tsx` for both active K9 handler/site rows and standby replacement selection.
+4. **Navigation Wiring, Version Bump, Unit Tests & Verification:**
+   - Wired `rapid-response` and `k9-registry` routes into `src/brand.ts`, `src/App.tsx` (with hardware & on-screen Back button support), `src/components/dashboard/Dashboard.tsx`, `src/components/common/CommandCenterDrawer.tsx`, and `PeopleScreen`.
+   - Bumped version to `4.6.0` (`versionCode 460`, `versionName "4.6.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added `src/lib/v46.test.ts` (10 tests) covering SLA calculations, K9 vet-clearance blocking/allowance, and Postgres snake_case cloud mapping round-trips.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (25 test files, 210 tests passing), `npm run build` (built in 1.95s), and `npx cap sync` (synced in 0.5s; non-fatal sandbox `EPERM` on `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).

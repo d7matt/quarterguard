@@ -56,6 +56,26 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
 
         <button
           onClick={() => {
+            if (onNavigate) onNavigate("rapid-response");
+            onClose();
+          }}
+          className="w-full py-3 rounded-2xl bg-rose-600 text-white font-semibold text-sm shadow-md hover:bg-rose-700 flex items-center justify-center gap-2"
+        >
+          <span>🚨</span> Rapid Response &amp; Alarm Dispatch
+        </button>
+
+        <button
+          onClick={() => {
+            if (onNavigate) onNavigate("k9-registry");
+            onClose();
+          }}
+          className="w-full py-3 rounded-2xl bg-amber-600 text-white font-semibold text-sm shadow-md hover:bg-amber-700 flex items-center justify-center gap-2"
+        >
+          <span>🐕</span> K9 Dog Registry &amp; Vet Clearance
+        </button>
+
+        <button
+          onClick={() => {
             if (onNavigate) onNavigate("gate-log");
             onClose();
           }}

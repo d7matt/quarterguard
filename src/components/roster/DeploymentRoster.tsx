@@ -5,10 +5,12 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import type { RosterAssignment, Site, Guard } from "../../types/domain";
+import type { RosterAssignment, Site, Guard, K9Unit } from "../../types/domain";
 import { listSites } from "../../storage/repositories/sites";
 import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
+import { getDatabase } from "../../storage/db";
+import { checkK9DeploymentEligibility } from "../../lib/k9";
 import { generateRosterForDate, assignStandbyReplacement, checkParadeStatus, checkFatigueRisk, checkDeploymentEligibility } from "../../lib/roster";
 import { logAuditEvent } from "../../lib/audit";
 import { GuardLookupInput } from "../common/GuardLookupInput";
@@ -17,11 +19,13 @@ export function DeploymentRoster() {
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [rosters, setRosters] = useState<RosterAssignment[]>([]);
+  const [k9Units, setK9Units] = useState<K9Unit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [standbyReplacementGuardId, setStandbyReplacementGuardId] = useState<string | null>(null);
   const [fatigueWarning, setFatigueWarning] = useState<string | null>(null);
+  const [k9Warning, setK9Warning] = useState<string | null>(null);
   // Compliance override state (V4 Wave 1): a guard whose vetting is expired/pending
   // can only be assigned via an explicit Manager Compliance Override with a reason.
   const [pendingOverrideGuardId, setPendingOverrideGuardId] = useState<string | null>(null);
@@ -36,6 +40,8 @@ export function DeploymentRoster() {
       setLoading(true);
       const sList = await listSites();
       const gList = await listGuards();
+      const db = await getDatabase();
+      const dogsList = await db.k9Units.toArray();
       let rList = await listRosterAssignments();
 
       if (rList.length === 0) {
@@ -44,6 +50,7 @@ export function DeploymentRoster() {
 
       setSites(sList);
       setGuards(gList);
+      setK9Units(dogsList);
       setRosters(rList);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load roster data.");
@@ -72,10 +79,21 @@ export function DeploymentRoster() {
     setRosterIdToOverride(null);
     setOverrideReason("");
     setFatigueWarning(null);
+    setK9Warning(null);
     if (guardId) {
       const risk = await checkFatigueRisk(guardId, todayStr, 'NIGHT');
       if (risk.warning) {
         setFatigueWarning("⚠️ Fatigue Alert: Guard worked the preceding 12-hour shift. Assigning here will result in 24h+ continuous duty.");
+      }
+      const selectedGuard = guards.find((g) => g.id === guardId);
+      if (selectedGuard?.specialization === 'K9_HANDLER') {
+        const pairedDog = k9Units.find((d) => d.isActive && d.assignedHandlerId === guardId);
+        if (pairedDog) {
+          const check = checkK9DeploymentEligibility(pairedDog, todayStr);
+          if (!check.eligible) {
+            setK9Warning(`${check.reason} (${pairedDog.dogCode} · ${pairedDog.dogName})`);
+          }
+        }
       }
     }
   }
@@ -186,6 +204,7 @@ export function DeploymentRoster() {
       {error && <div className="p-4 rounded-2xl bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
       {successMsg && <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-700 text-sm font-medium">{successMsg}</div>}
       {fatigueWarning && <div className="p-4 rounded-2xl bg-amber-50 text-amber-700 text-sm font-bold border border-amber-200">{fatigueWarning}</div>}
+      {k9Warning && <div className="p-4 rounded-2xl bg-rose-50 text-rose-800 text-sm font-bold border border-rose-200">{k9Warning}</div>}
 
       {pendingOverrideGuardId && (
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
@@ -314,6 +333,19 @@ export function DeploymentRoster() {
                               ⚠️ Requires {site.requiredSpecialization}
                             </div>
                           )}
+                          {(assignedGuard.specialization === 'K9_HANDLER' || site.requiredSpecialization === 'K9_HANDLER') && (() => {
+                            const pairedDog = k9Units.find(
+                              (d) => d.isActive && (d.assignedHandlerId === assignedGuard.id || d.assignedSiteId === site.id),
+                            );
+                            if (!pairedDog) return null;
+                            const k9Check = checkK9DeploymentEligibility(pairedDog, todayStr);
+                            if (k9Check.eligible) return null;
+                            return (
+                              <div className="text-[10px] text-rose-700 font-bold bg-rose-50 border border-rose-200 p-1 mt-1 rounded">
+                                {k9Check.reason} ({pairedDog.dogCode})
+                              </div>
+                            );
+                          })()}
                         </>
                       ) : 'Unassigned'}
                     </td>

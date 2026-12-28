@@ -22,6 +22,8 @@ import { AddGuardForm } from "./components/people/AddGuardForm";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
 import { VisitorGateLog } from "./components/gate/VisitorGateLog";
 import { DigitalOccurrenceBook } from "./components/ob/DigitalOccurrenceBook";
+import { RapidResponseBoard } from "./components/dispatch/RapidResponseBoard";
+import { K9RegistryManager } from "./components/k9/K9RegistryManager";
 import { SiteList } from "./components/sites/SiteList";
 import { SiteForm } from "./components/sites/SiteForm";
 import { QrView } from "./components/sites/QrView";
@@ -74,10 +76,21 @@ function IncidentsScreen({ onDone }: { onDone: () => void }) {
   return <IncidentReportForm sites={sites} onSaved={onDone} onCancel={onDone} />;
 }
 
-function PeopleScreen() {
+function PeopleScreen({ onOpenK9 }: { onOpenK9: () => void }) {
   const [added, setAdded] = useState(0); // reloads the list after adding someone
   return (
     <>
+      <button
+        type="button"
+        onClick={onOpenK9}
+        className="w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left flex items-center justify-between hover:bg-amber-100 transition"
+      >
+        <div>
+          <p className="text-sm font-bold text-amber-950">🐕 K9 Dog Registry &amp; Vet Clearance</p>
+          <p className="text-xs text-amber-800">Manage K9 handler pairs, rabies expiry gates &amp; feeding logs</p>
+        </div>
+        <span className="text-xs font-bold text-amber-900">Open →</span>
+      </button>
       <AddGuardForm onAdded={() => setAdded((n) => n + 1)} />
       <PeopleManager key={added} />
     </>
@@ -318,7 +331,13 @@ export default function App() {
       screen = <IncidentsScreen onDone={() => handleNavigate("dashboard")} />;
       break;
     case "people":
-      screen = <PeopleScreen />;
+      screen = <PeopleScreen onOpenK9={() => handleNavigate("k9-registry")} />;
+      break;
+    case "rapid-response":
+      screen = <RapidResponseBoard onBack={goBack} />;
+      break;
+    case "k9-registry":
+      screen = <K9RegistryManager onBack={goBack} />;
       break;
     case "armoury":
       screen = <ArmouryLedger />;

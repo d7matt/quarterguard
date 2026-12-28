@@ -343,6 +343,18 @@ async function pullForClient(clientId: string, result: SyncAllResult) {
   } catch {
     // Non-fatal: facility_checks table may not exist in older schemas.
   }
+
+  // V4.6.0: Pull published rapid response dispatches for the client portal (non-fatal if table not yet created).
+  try {
+    const now = nowIso();
+    for (const r of await fetchAll("rapid_response_dispatches", "client_id", clientId)) {
+      if (!r.published_to_client) continue;
+      await db.rapidResponseDispatches.put(map.fromRemoteRapidResponse(r, now));
+      result.pulled += 1;
+    }
+  } catch {
+    // Non-fatal: rapid_response_dispatches table may not exist in older schemas.
+  }
 }
 
 async function pullEvents(companyId: string, result: SyncAllResult) {
@@ -619,6 +631,70 @@ async function runSync(): Promise<SyncAllResult> {
       }
     } catch {
       // Non-fatal: facility_checks table may not exist in older schemas.
+    }
+
+    // V4.6.0: Bidirectional sync for public.rapid_response_dispatches (non-fatal if table not yet created).
+    try {
+      const now = nowIso();
+      const localDispatches = await db.rapidResponseDispatches.toArray();
+      const unsyncedDispatches = localDispatches.filter((d) => d.syncedAtUtc == null);
+      if (unsyncedDispatches.length > 0) {
+        const failed = await upsertRows(
+          "rapid_response_dispatches",
+          unsyncedDispatches.map((d) => map.toRemoteRapidResponse(d, companyId)),
+          { onConflict: "id" },
+        );
+        for (const d of unsyncedDispatches) {
+          if (!failed.has(d.id)) {
+            await db.rapidResponseDispatches.update(d.id, { syncedAtUtc: now });
+            result.pushed += 1;
+          }
+        }
+      }
+
+      const remoteDispatches = await fetchAll("rapid_response_dispatches", "company_id", companyId);
+      for (const row of remoteDispatches) {
+        const existing = await db.rapidResponseDispatches.get(row.id);
+        if (existing && existing.syncedAtUtc == null && later(existing.updatedAtUtc, row.updated_at_utc)) {
+          continue;
+        }
+        await db.rapidResponseDispatches.put(map.fromRemoteRapidResponse(row, now));
+        result.pulled += 1;
+      }
+    } catch {
+      // Non-fatal: rapid_response_dispatches table may not exist in older schemas.
+    }
+
+    // V4.6.0: Bidirectional sync for public.k9_units (non-fatal if table not yet created).
+    try {
+      const now = nowIso();
+      const localK9 = await db.k9Units.toArray();
+      const unsyncedK9 = localK9.filter((k) => k.syncedAtUtc == null);
+      if (unsyncedK9.length > 0) {
+        const failed = await upsertRows(
+          "k9_units",
+          unsyncedK9.map((k) => map.toRemoteK9Unit(k, companyId)),
+          { onConflict: "id" },
+        );
+        for (const k of unsyncedK9) {
+          if (!failed.has(k.id)) {
+            await db.k9Units.update(k.id, { syncedAtUtc: now });
+            result.pushed += 1;
+          }
+        }
+      }
+
+      const remoteK9 = await fetchAll("k9_units", "company_id", companyId);
+      for (const row of remoteK9) {
+        const existing = await db.k9Units.get(row.id);
+        if (existing && existing.syncedAtUtc == null && later(existing.updatedAtUtc, row.updated_at_utc)) {
+          continue;
+        }
+        await db.k9Units.put(map.fromRemoteK9Unit(row, now));
+        result.pulled += 1;
+      }
+    } catch {
+      // Non-fatal: k9_units table may not exist in older schemas.
     }
   }
 

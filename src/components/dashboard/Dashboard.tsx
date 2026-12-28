@@ -140,6 +140,8 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     { title: "Zamu — Sites & Gate QRs", subtitle: "Sites, QR codes", badge: `${activeSites.length} active`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "sites-qr", icon: "sites" },
     { title: "Patrol Check-In & Handover", subtitle: "QR scan / PIN", badge: "QR Scan / PIN", badgeClass: "bg-emerald-50 text-emerald-900", tab: "checkin", icon: "checkin" },
     { title: "Incidents", subtitle: "Reports & exceptions", badge: `${incidents.length} open`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "incidents", icon: "incidents" },
+    { title: "Rapid Response", subtitle: "Alarm & SOS SLA", badge: "Live SLA", badgeClass: "bg-rose-50 text-rose-800", tab: "rapid-response", icon: "ops" },
+    { title: "K9 Dog Registry", subtitle: "Vet clearance & feed", badge: "K9 Units", badgeClass: "bg-amber-50 text-amber-900", tab: "k9-registry", icon: "shield" },
     { title: "People & Kit", subtitle: "Staff & vetting", badge: `${incompleteVetting} incomplete`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "people", icon: "people" },
     ...(PILOT_HIDE_ARMOURY ? [] : [{ title: "Armoury", subtitle: "Weapons ledger", badge: `${weaponsOut} issued`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "armoury" as TabId, icon: "armoury" }]),
   ];

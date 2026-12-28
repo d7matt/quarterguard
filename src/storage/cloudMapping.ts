@@ -4,7 +4,7 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit,
 } from "../types/domain";
 
 type Row = Record<string, any>;
@@ -341,5 +341,91 @@ export const facilityCheckFromRow = (r: Row, syncedAtUtc: string): FacilityCheck
   maintenanceNote: r.maintenance_note ?? "",
   publishedToClient: Boolean(r.published_to_client),
   checkedAtUtc: r.checked_at_utc,
+  syncedAtUtc,
+});
+
+export const toRemoteRapidResponse = (d: RapidResponseDispatch, companyId: string): Row => ({
+  id: d.id,
+  company_id: companyId,
+  region_id: uuidOrNull(d.regionId),
+  zone_id: uuidOrNull(d.zoneId),
+  site_id: uuidOrNull(d.siteId),
+  site_name: d.siteName,
+  client_id: uuidOrNull(d.clientId),
+  trigger_source: d.triggerSource,
+  vehicle_callsign: d.vehicleCallsign,
+  crew_leader_name: d.crewLeaderName,
+  alarm_received_utc: d.alarmReceivedUtc,
+  dispatched_utc: d.dispatchedUtc ?? null,
+  arrived_on_scene_utc: d.arrivedOnSceneUtc ?? null,
+  resolved_utc: d.resolvedUtc ?? null,
+  target_sla_minutes: d.targetSlaMinutes,
+  response_minutes: d.responseMinutes ?? null,
+  sla_met: d.slaMet ?? null,
+  status: d.status,
+  scene_outcome: d.sceneOutcome ?? null,
+  published_to_client: d.publishedToClient,
+  updated_at_utc: d.updatedAtUtc,
+});
+
+export const fromRemoteRapidResponse = (r: Row, syncedAtUtc?: string): RapidResponseDispatch => ({
+  id: r.id,
+  companyId: r.company_id ?? "",
+  regionId: opt(r.region_id),
+  zoneId: opt(r.zone_id),
+  siteId: opt(r.site_id),
+  siteName: r.site_name ?? "",
+  clientId: opt(r.client_id),
+  triggerSource: r.trigger_source,
+  vehicleCallsign: r.vehicle_callsign ?? "",
+  crewLeaderName: r.crew_leader_name ?? "",
+  alarmReceivedUtc: r.alarm_received_utc,
+  dispatchedUtc: opt(r.dispatched_utc),
+  arrivedOnSceneUtc: opt(r.arrived_on_scene_utc),
+  resolvedUtc: opt(r.resolved_utc),
+  targetSlaMinutes: typeof r.target_sla_minutes === "number" ? r.target_sla_minutes : 15,
+  responseMinutes: typeof r.response_minutes === "number" ? r.response_minutes : undefined,
+  slaMet: typeof r.sla_met === "boolean" ? r.sla_met : undefined,
+  status: r.status,
+  sceneOutcome: opt(r.scene_outcome),
+  publishedToClient: Boolean(r.published_to_client),
+  updatedAtUtc: r.updated_at_utc ?? r.alarm_received_utc,
+  syncedAtUtc,
+});
+
+export const toRemoteK9Unit = (k: K9Unit, companyId: string): Row => ({
+  id: k.id,
+  company_id: companyId,
+  region_id: uuidOrNull(k.regionId),
+  zone_id: uuidOrNull(k.zoneId),
+  dog_code: k.dogCode,
+  dog_name: k.dogName,
+  breed: k.breed,
+  assigned_handler_id: uuidOrNull(k.assignedHandlerId),
+  assigned_site_id: uuidOrNull(k.assignedSiteId),
+  rabies_expiry_date: k.rabiesExpiryDate,
+  vet_clearance_status: k.vetClearanceStatus,
+  last_fed_at_utc: k.lastFedAtUtc ?? null,
+  kennel_notes: k.kennelNotes ?? null,
+  is_active: k.isActive,
+  updated_at_utc: k.updatedAtUtc,
+});
+
+export const fromRemoteK9Unit = (r: Row, syncedAtUtc?: string): K9Unit => ({
+  id: r.id,
+  companyId: r.company_id ?? "",
+  regionId: opt(r.region_id),
+  zoneId: opt(r.zone_id),
+  dogCode: r.dog_code ?? "",
+  dogName: r.dog_name ?? "",
+  breed: r.breed ?? "",
+  assignedHandlerId: opt(r.assigned_handler_id),
+  assignedSiteId: opt(r.assigned_site_id),
+  rabiesExpiryDate: r.rabies_expiry_date ?? "",
+  vetClearanceStatus: r.vet_clearance_status,
+  lastFedAtUtc: opt(r.last_fed_at_utc),
+  kennelNotes: opt(r.kennel_notes),
+  isActive: Boolean(r.is_active),
+  updatedAtUtc: r.updated_at_utc,
   syncedAtUtc,
 });

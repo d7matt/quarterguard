@@ -675,3 +675,68 @@ export interface PlatformAnnouncement {
   active: boolean;
   createdAtUtc: string;
 }
+
+/** V4.6.0 Rapid Response & Alarm Dispatch SLA Tracker types. */
+export type RapidResponseTriggerSource =
+  | 'ALARM_SIGNAL'
+  | 'GUARD_SOS'
+  | 'CLIENT_CALL'
+  | 'SUPERVISOR_ESCALATION';
+
+export type RapidResponseStatus =
+  | 'ALARM_RECEIVED'
+  | 'DISPATCHED'
+  | 'ON_SCENE'
+  | 'RESOLVED'
+  | 'FALSE_ALARM';
+
+export interface RapidResponseDispatch {
+  id: string;
+  companyId: string;
+  regionId?: string;
+  zoneId?: string;
+  siteId?: string;
+  siteName: string;
+  clientId?: string;
+  triggerSource: RapidResponseTriggerSource;
+  vehicleCallsign: string;
+  crewLeaderName: string;
+  alarmReceivedUtc: string;
+  dispatchedUtc?: string;
+  arrivedOnSceneUtc?: string;
+  resolvedUtc?: string;
+  targetSlaMinutes: number;
+  responseMinutes?: number;
+  slaMet?: boolean;
+  status: RapidResponseStatus;
+  sceneOutcome?: string;
+  publishedToClient: boolean;
+  updatedAtUtc: string;
+  syncedAtUtc?: string;
+}
+
+/** V4.6.0 K9 Dog Registry & Vet Clearance Gate types. */
+export type K9VetClearanceStatus =
+  | 'CLEARED'
+  | 'DUE_SOON'
+  | 'EXPIRED'
+  | 'MEDICAL_HOLD';
+
+export interface K9Unit {
+  id: string;
+  companyId: string;
+  regionId?: string;
+  zoneId?: string;
+  dogCode: string;
+  dogName: string;
+  breed: string;
+  assignedHandlerId?: string;
+  assignedSiteId?: string;
+  rabiesExpiryDate: string; // YYYY-MM-DD
+  vetClearanceStatus: K9VetClearanceStatus;
+  lastFedAtUtc?: string;
+  kennelNotes?: string;
+  isActive: boolean;
+  updatedAtUtc: string;
+  syncedAtUtc?: string;
+}
