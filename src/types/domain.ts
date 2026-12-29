@@ -452,6 +452,7 @@ export interface StructuredIncident {
   lat: number | null;
   lng: number | null;
   category: IncidentCategory;
+  severity?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
   summary: string;
   actionTaken: string;
   clientNotified: boolean;
@@ -486,6 +487,7 @@ export interface IncidentInput {
   lat: number | null;
   lng: number | null;
   category: IncidentCategory;
+  severity?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
   summary: string;
   actionTaken: string;
   clientNotified: boolean;

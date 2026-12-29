@@ -1,5 +1,30 @@
 ﻿# HANDOFF.md
 
+## V4.9.5 Release Summary (Final Security, Offline PIN, SOS & Sync Hardening)
+1. **Fix Badge Verification Domain (`src/lib/guardBadge.ts`, `src/lib/v492.test.ts` — C2):**
+   - Set `DEFAULT_PUBLIC_VERIFY_BASE_URL` (and exported alias `DEFAULT_VERIFY_BASE_URL`) to `"https://quarterguard.vercel.app"`.
+   - Updated `getGuardBadgeBaseUrl()` to return `"https://quarterguard.vercel.app"` whenever `window.location.origin` is localhost, `capacitor://`, `http://`, or equals `"https://vercel.app"`.
+2. **Cache Per-Device Offline PIN Verifier (`src/lib/auth.ts` — C3):**
+   - After `verifyGuardPinOnlineOrLocal(guard, pin)` succeeds online via `supabase.rpc('verify_guard_pin', ...)`, computed a fresh local PBKDF2-SHA256 verifier (`hashGuardPin(pin)`) and saved `pinHash` + `pinSalt` into local Dexie `guards` for that guard without clearing `syncedAtUtc` or downloading secrets from the server.
+   - Updated the offline fallback to check Dexie `db.guards.get(guard.id)` if the in-memory guard object lacks a cached verifier.
+3. **Revocation Wipe on Empty Membership & Audit Wipe Key (`src/lib/auth.ts`, `src/storage/cloudSync.ts`, `src/storage/db.ts` — H1, M8):**
+   - Treated a successful `user_memberships` query returning 0 rows (`!error && (!data || data.length === 0)`) as account revocation in both `verifyAndRestoreSession()` and `syncAll()`, immediately wiping local data and signing out.
+   - Removed `"askaripulse:auditEvents"` from `localStorage` inside `wipeLocalCompanyData()`.
+4. **Remove Vendor Support Number From SOS & Add Direct Guard SOS + Sign Out (`src/lib/whatsapp.ts`, `src/components/common/CommandCenterDrawer.tsx`, `src/components/reports/MorningReport.tsx`, `src/components/guard/GuardPortal.tsx` — H3, H8):**
+   - Removed `+256 762 900 282` from every SOS / Control Room dialer path and `getWhatsAppNumberForRole()`. Added `getControlRoomDialNumber()` to dial only the company's configured `dutyOfficerPhone`, or fall back to `"999"` emergency services if unconfigured.
+   - Labeled `+256 762 900 282` strictly as `"QuarterGuard Software Support"`.
+   - Added a prominent Hold-to-SOS Emergency button directly on the first screen of `GuardPortal.tsx` (before selecting a name or entering a PIN) and added a real Sign Out button calling `signOut()`.
+5. **Guard Upload Paths, Outbox Overwrite Protection & Sync Status (`src/storage/cloudSync.ts`, `src/storage/cloudMapping.ts`, `src/types/domain.ts`, `src/components/dashboard/Dashboard.tsx`, `src/components/ScreenHeader.tsx` — H4, H5, M3, M4, M6):**
+   - Allowed `GUARD` accounts to upload `visitor_logs` (plain `.insert()`), `pay_statements` acknowledgments (`acknowledged_at_utc`), and `audit_logs` (plain `.insert()`).
+   - Protected unsent local Dexie rows (`!old.syncedAtUtc`) from being overwritten during cloud downloads in `syncTable()`, `sites (guard RPC)`, `armoury_logs`, `pay_statements`, and `visitor_logs`.
+   - Added optional `severity` (defaulting to `"MEDIUM"`) and preserved existing `client_safe_summary` on incident re-uploads (M3).
+   - Stopped overwriting `lastVerifiedServerUtc` with local device time if `get_server_time` fails (M4), and surfaced `visitor_logs`, `audit_logs`, and `get_server_time` errors in `result.errors` (M6).
+   - Updated `Dashboard.tsx` and `ScreenHeader.tsx` to display `"Offline — Not yet synced"` (never green `"✓ SYNCED"`) when `lastSyncUtc` is missing or offline.
+6. **Version Bump & Verification:**
+   - Bumped version to `4.9.5` (`versionCode 495`, `versionName "4.9.5"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Updated `src/App.signIn.test.tsx` (returning active membership row from mock `user_memberships`) and `src/storage/cloudSync.multiDevice.test.ts` (asserting preserved `client_safe_summary` and `severity: "MEDIUM"`).
+   - Verified `npx tsc --noEmit`, `npx vitest run`, `npm run build`, and `npx cap sync`.
+
 ## V4.9.4 Release Summary (Final Release Candidate Fixes)
 1. **Badge Verification Domain (`src/lib/guardBadge.ts` — PENDING live URL confirmation):**
    - `DEFAULT_PUBLIC_VERIFY_BASE_URL` remains `"https://vercel.app"` because the prompt's replacement domain was redacted to `https://vercel.app` (`"never https://vercel.app"`). Ready to swap to the exact live Vercel subdomain once confirmed.

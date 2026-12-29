@@ -297,6 +297,7 @@ export async function wipeLocalCompanyData(): Promise<void> {
   const db = await initDatabase();
   await Promise.all(db.tables.map((t) => t.clear()));
   if (typeof localStorage !== "undefined") {
+    localStorage.removeItem("askaripulse:auditEvents");
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);

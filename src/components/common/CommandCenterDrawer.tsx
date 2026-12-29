@@ -1,6 +1,13 @@
 import { useState, useEffect } from "react";
 import { getAuthContext } from "../../lib/auth";
-import { getWhatsAppNumberForRole, sendWhatsAppAlert, getOpsManagerPhone } from "../../lib/whatsapp";
+import {
+  getControlRoomDialNumber,
+  getOpsManagerPhone,
+  getWhatsAppNumberForRole,
+  QUARTERGUARD_SOFTWARE_SUPPORT_LABEL,
+  QUARTERGUARD_SOFTWARE_SUPPORT_PHONE,
+  sendWhatsAppAlert,
+} from "../../lib/whatsapp";
 
 export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate?: (tab: any) => void }) {
   const [gps, setGps] = useState<string>("");
@@ -144,17 +151,17 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         </button>
 
         <a
-          href="tel:+256762900282"
+          href={`tel:${getControlRoomDialNumber()}`}
           className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-sm hover:bg-navy-900 flex items-center justify-center gap-2"
         >
-          <span>📞</span> Call Control Room
+          <span>📞</span> {getOpsManagerPhone() ? "Call Control Room" : "Call Emergency Services (999)"}
         </a>
 
         <a
-          href="tel:+256762900282"
+          href={`tel:${QUARTERGUARD_SOFTWARE_SUPPORT_PHONE}`}
           className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
         >
-          <span>🛠️</span> QuarterGuard Technical Support (+256 762 900 282)
+          <span>🛠️</span> {QUARTERGUARD_SOFTWARE_SUPPORT_LABEL} (+256 762 900 282)
         </a>
 
         <button

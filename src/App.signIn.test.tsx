@@ -7,13 +7,19 @@ import App from "./App";
 // A real sign-in through the screen. Nothing is pre-filled in localStorage.
 vi.mock("./lib/supabase", () => {
   const listeners: Array<(e: string, s: null) => void> = [];
+  const activeMembership = {
+    company_id: "11111111-1111-4111-8111-111111111111",
+    role: "DIRECTOR",
+    is_active: true,
+  };
   const query = (table: string) => {
     const q: any = {
       eq: () => q,
       order: () => q,
-      range: async () => ({ data: [], error: null }),
-      single: async () => ({ data: { company_id: "11111111-1111-4111-8111-111111111111", role: "DIRECTOR" }, error: null }),
-      then: (done: any) => done({ data: table === "user_memberships" ? null : [], error: null }),
+      range: async () => ({ data: table === "user_memberships" ? [activeMembership] : [], error: null }),
+      maybeSingle: async () => ({ data: table === "user_memberships" ? activeMembership : null, error: null }),
+      single: async () => ({ data: activeMembership, error: null }),
+      then: (done: any) => done({ data: table === "user_memberships" ? activeMembership : [], error: null }),
     };
     return q;
   };

@@ -176,7 +176,7 @@ describe("V4.9.3 Pre-Release Security & Domain Fixes", () => {
     expect(batch.airtelCsv).toContain("'-001");
   });
 
-  it("defaults guard badge verification URL to https://vercel.app on local, native, http, and bare vercel.app origins", () => {
+  it("defaults guard badge verification URL to https://quarterguard.vercel.app on local, native, http, and bare vercel.app origins", () => {
     const originalWindow = (globalThis as any).window;
     const cases = [
       { protocol: "http:", hostname: "localhost", origin: "http://localhost:5173" },
@@ -188,8 +188,9 @@ describe("V4.9.3 Pre-Release Security & Domain Fixes", () => {
       for (const loc of cases) {
         (globalThis as any).window = { location: loc };
         expect(getGuardBadgeBaseUrl()).toBe(DEFAULT_PUBLIC_VERIFY_BASE_URL);
+        expect(DEFAULT_PUBLIC_VERIFY_BASE_URL).toBe("https://quarterguard.vercel.app");
         expect(buildGuardVerificationUrl("guard-123", getGuardBadgeBaseUrl())).toBe(
-          "https://vercel.app/?verifyGuard=guard-123",
+          "https://quarterguard.vercel.app/?verifyGuard=guard-123",
         );
       }
       (globalThis as any).window = {

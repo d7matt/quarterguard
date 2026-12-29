@@ -8,7 +8,8 @@
 import { brand } from "../brand";
 import type { Guard } from "../types/domain";
 
-export const DEFAULT_PUBLIC_VERIFY_BASE_URL = "https://vercel.app";
+export const DEFAULT_PUBLIC_VERIFY_BASE_URL = "https://quarterguard.vercel.app";
+export const DEFAULT_VERIFY_BASE_URL = DEFAULT_PUBLIC_VERIFY_BASE_URL;
 
 export interface GuardBadgePublicPayload {
   guardId: string;
@@ -47,8 +48,8 @@ export function formatSpecialization(spec?: string | null): string {
 
 /**
  * Returns the public origin for QR badge URLs. Uses the live HTTPS origin on
- * web deployments, and falls back to https://vercel.app on localhost, native
- * Capacitor builds, non-HTTPS origins, or the bare vercel.app root.
+ * web deployments, and falls back to https://quarterguard.vercel.app on localhost,
+ * native Capacitor builds, non-HTTPS origins, or the bare https://vercel.app root.
  */
 export function getGuardBadgeBaseUrl(): string {
   if (typeof window !== "undefined" && window.location) {
@@ -61,7 +62,10 @@ export function getGuardBadgeBaseUrl(): string {
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
       hostname.endsWith(".local");
-    const isBareVercelRoot = hostname === "vercel.app" || hostname === "www.vercel.app";
+    const isBareVercelRoot =
+      origin === "https://vercel.app" ||
+      hostname === "vercel.app" ||
+      hostname === "www.vercel.app";
     if (!isLocalOrNative && !isBareVercelRoot) return origin;
   }
   return DEFAULT_PUBLIC_VERIFY_BASE_URL;

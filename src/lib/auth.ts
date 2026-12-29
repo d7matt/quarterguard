@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
-import { verifyPinHash } from "./pin";
-import { countUnsentLocalRecords, wipeLocalCompanyData } from "../storage/db";
+import { hashGuardPin, verifyPinHash } from "./pin";
+import { countUnsentLocalRecords, initDatabase, wipeLocalCompanyData } from "../storage/db";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
@@ -320,16 +320,32 @@ export async function requestPasswordReset(email: string): Promise<{ ok: boolean
   return { ok: true, message: `Password reset link sent to ${trimmed}. Check your inbox.` };
 }
 
+async function cacheLocalGuardPinVerifier(guardId: string, pin: string): Promise<void> {
+  try {
+    const { pinSalt, pinHash } = await hashGuardPin(pin);
+    const db = await initDatabase();
+    const existing = await db.guards.get(guardId);
+    if (existing) {
+      await db.guards.update(guardId, { pinSalt, pinHash });
+    }
+  } catch {
+    // Best-effort offline verifier cache; online verification already succeeded.
+  }
+}
+
 /**
  * Verify a guard's 4-digit PIN online via `supabase.rpc('verify_guard_pin')`
- * or fall back to local PBKDF2 only when offline on a newly created unsynced guard
- * (or in local demo mode).
- * Parses `{ ok: true }` vs `{ ok: false, reason }` (and boolean fallback).
+ * or fall back to a per-device cached local PBKDF2-SHA256 verifier when offline
+ * (or in local demo mode / unsynced newly-created local guard).
+ * When online verification succeeds, refreshes the local PBKDF2-SHA256 verifier
+ * in Dexie without ever downloading secrets from the server.
  */
 export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Promise<boolean> {
   if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
   const online = typeof navigator === "undefined" || navigator.onLine !== false;
-  const hasLocalHash = Boolean(guard.pinSalt && guard.pinHash);
+  let localSalt = guard.pinSalt ?? "";
+  let localHash = guard.pinHash ?? "";
+  let hasLocalHash = Boolean(localSalt && localHash);
   const isUnsyncedLocalGuard = !guard.syncedAtUtc;
 
   if (online && supabase && isSupabaseAuthenticated()) {
@@ -339,13 +355,18 @@ export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Pr
         p_pin: pin,
       });
       if (!error && data !== null && data !== undefined) {
-        if (typeof data === "boolean") return data;
-        if (typeof data === "object") {
+        let verified = false;
+        if (typeof data === "boolean") {
+          verified = data;
+        } else if (typeof data === "object") {
           const obj = data as { ok?: boolean; valid?: boolean; verified?: boolean; reason?: string };
-          if (obj.ok === true || obj.valid === true || obj.verified === true) return true;
-          if (obj.ok === false || obj.valid === false || obj.verified === false) return false;
+          if (obj.ok === true || obj.valid === true || obj.verified === true) verified = true;
+          else if (obj.ok === false || obj.valid === false || obj.verified === false) verified = false;
         }
-        return false;
+        if (verified) {
+          await cacheLocalGuardPinVerifier(guard.id, pin);
+        }
+        return verified;
       }
       // Never fall back locally if the server explicitly rejects/locks out the attempt.
       const msg = String(error?.message ?? "").toLowerCase();
@@ -360,9 +381,24 @@ export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Pr
     }
   }
 
+  // If offline and the caller passed a stale guard object, check Dexie for the cached verifier.
+  if (!hasLocalHash) {
+    try {
+      const db = await initDatabase();
+      const stored = await db.guards.get(guard.id);
+      if (stored?.pinSalt && stored?.pinHash) {
+        localSalt = stored.pinSalt;
+        localHash = stored.pinHash;
+        hasLocalHash = true;
+      }
+    } catch {
+      // Ignore Dexie read failure.
+    }
+  }
+
   // Offline / local demo / unsynced locally-created guard fallback (PBKDF2 only).
   if (hasLocalHash && (!online || !isSupabaseAuthenticated() || isUnsyncedLocalGuard)) {
-    return verifyPinHash(pin, guard.pinSalt ?? "", guard.pinHash ?? "");
+    return verifyPinHash(pin, localSalt, localHash);
   }
   return false;
 }
@@ -398,25 +434,27 @@ export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
       .eq("user_id", user.id)
       .maybeSingle();
 
-    // H10: Only revoke/sign out when user_memberships returns an explicit inactive/missing row —
-    // never on a network error, timeout, or transient server error.
+    // H1: Because RLS hides is_active = false rows from user_memberships, a successful query
+    // returning 0 rows means the membership was revoked or removed. Wipe local company data
+    // and sign out immediately. Never revoke on a network error/timeout (mError).
     if (mError) {
       return getAuthContext();
     }
-    if (!m || (m as { is_active?: boolean }).is_active !== true) {
-      clearCloudAuthContext();
-      listeners.forEach((notify) => notify(null));
+    const row = Array.isArray(m) ? m[0] : m;
+    if (!row || (Array.isArray(m) && m.length === 0) || (row as { is_active?: boolean }).is_active !== true) {
+      await wipeLocalCompanyData();
+      await signOut({ skipFlush: true, isRevocation: true });
       return null;
     }
 
-    const isAdmin = Boolean(m.is_platform_admin);
+    const isAdmin = Boolean(row.is_platform_admin);
     const membership: Membership = {
-      companyId: m.company_id,
-      role: m.role as Role,
-      regionId: m.region_id,
-      zoneId: m.zone_id,
-      clientId: m.client_id,
-      canPatrol: m.can_patrol,
+      companyId: row.company_id,
+      role: row.role as Role,
+      regionId: row.region_id,
+      zoneId: row.zone_id,
+      clientId: row.client_id,
+      canPatrol: row.can_patrol,
       isPlatformAdmin: isAdmin,
     };
 

@@ -11,7 +11,19 @@ const PHONE_KEY = "zamu_ops_manager_phone";
 const PHONE_KEY_2 = "zamu_command_center_phone_2";
 const PHONE_KEY_3 = "zamu_command_center_phone_3";
 const CLIENT_DESK_PHONE_KEY = "zamu_client_desk_phone";
-const QUARTERGUARD_SUPPORT = "256762900282";
+export const QUARTERGUARD_SOFTWARE_SUPPORT_PHONE = "+256762900282";
+export const QUARTERGUARD_SOFTWARE_SUPPORT_LABEL = "QuarterGuard Software Support";
+export const EMERGENCY_FALLBACK_PHONE = "999";
+
+/**
+ * Returns the company's configured Duty Officer / Control Room phone number,
+ * or falls back to "999" emergency services if unconfigured. Never returns the
+ * QuarterGuard vendor support number.
+ */
+export function getControlRoomDialNumber(): string {
+  const dutyOfficer = normalizePhone(getOpsManagerPhone());
+  return dutyOfficer || EMERGENCY_FALLBACK_PHONE;
+}
 
 /** Company client support desk phone number (pulled from companies.client_desk_phone). */
 export function getClientDeskPhone(): string {
@@ -253,17 +265,12 @@ export function isUserCcOnAlert(
 }
 
 /**
- * Routes WhatsApp number based on user role:
- * - Directors -> QuarterGuard Support (+256 762 900 282)
- * - Clients -> Operations Desk (Command Center #1)
- * - Guards / Supervisors / Managers -> Company Command Center #1 (Primary)
+ * Routes Control Room / SOS WhatsApp number strictly to the company's
+ * configured Command Center #1 (Duty Officer) phone. Never returns the
+ * QuarterGuard vendor software support number.
  */
-export function getWhatsAppNumberForRole(role?: string): string {
-  const custom = getOpsManagerPhone();
-  if (role === "DIRECTOR") {
-    return QUARTERGUARD_SUPPORT;
-  }
-  return custom;
+export function getWhatsAppNumberForRole(_role?: string): string {
+  return getOpsManagerPhone();
 }
 
 interface WhatsAppAlertContext {

@@ -174,8 +174,9 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
     .filter(Boolean)
     .join("\n\nAction taken: "),
   reported_by_id: i.reportedById ?? userId,
-  // Stays empty until someone approves a client-safe wording.
-  client_safe_summary: null,
+  severity: i.severity ?? "MEDIUM",
+  // M3: Preserve any existing approved client-safe summary on re-upload.
+  client_safe_summary: i.clientSafeSummary?.trim() ? i.clientSafeSummary : null,
   photo_url: i.photoUrl ?? null,
   updated_at: i.updatedAt ?? i.createdAt ?? i.occurredAtUtc,
 });
@@ -189,6 +190,7 @@ export const incidentFromRow = (r: Row): StructuredIncident => {
     lat: typeof r.lat === "number" ? r.lat : null,
     lng: typeof r.lng === "number" ? r.lng : null,
     category: r.category,
+    severity: opt(r.severity),
     summary,
     actionTaken,
     photoUrl: opt(r.photo_url),

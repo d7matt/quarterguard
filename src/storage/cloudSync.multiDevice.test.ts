@@ -78,7 +78,8 @@ describe("sync against the real database schema", () => {
       expect(h.fake.data[t], t).toHaveLength(1);
     }
     expect(h.fake.data.guards[0]).toMatchObject({ full_name: "Nakato", force_number: "GP-1", is_active: true });
-    expect(h.fake.data.incidents[0].client_safe_summary).toBeNull();
+    expect(h.fake.data.incidents[0].client_safe_summary).toBe("x");
+    expect(h.fake.data.incidents[0].severity).toBe("MEDIUM");
   });
 
   it("gives a second phone the same site, guard, PIN and check-in", async () => {

@@ -8,6 +8,7 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import { PatrolCheckIn } from "../checkin/PatrolCheckIn";
 import { getGuardShiftStatement } from "../../lib/roster";
 import {
+  getControlRoomDialNumber,
   getOpsManagerPhone,
   isOpsManagerPhoneConfigured,
   resolveEscalationRouting,
@@ -25,7 +26,7 @@ import {
 } from "../../lib/welfare";
 import { formatKampalaDate } from "../../lib/time";
 import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
-import { verifyGuardPin } from "../../lib/auth";
+import { isSupabaseAuthenticated, signOut, verifyGuardPin } from "../../lib/auth";
 import {
   CAREER_LADDER,
   MICRO_DRILLS,
@@ -280,11 +281,69 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
     setSosTimer(null);
   };
 
+  const startDirectEmergencySos = () => {
+    const timer = window.setTimeout(async () => {
+      setSosActive(true);
+      const targetPhone = escalationPlan.primaryPhone || getControlRoomDialNumber();
+      if (targetPhone === "999") {
+        window.location.href = "tel:999";
+        return;
+      }
+      let gpsStr = "GPS unavailable — check last site";
+      try {
+        const { Geolocation } = await import("@capacitor/geolocation");
+        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
+        if (pos?.coords) {
+          gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        }
+      } catch {
+        // Fallback to tel dialer if GPS fails
+      }
+      const body = buildAlertPayload("SOS", gpsStr);
+      setLastSosBody(body);
+      window.location.href = `sms:${targetPhone}?body=${encodeURIComponent(body)}`;
+    }, 3000);
+    setSosTimer(timer as any);
+  };
+
+  const handlePortalSignOut = async () => {
+    const res = await signOut();
+    if (!res.ok) {
+      setError(`Cannot sign out yet: ${res.unsentCount ?? 1} unsent record(s) waiting to sync.`);
+      return;
+    }
+    onExit();
+  };
+
   const sosDisabled = !isOpsManagerPhoneConfigured() && !dutyOfficer?.phone;
 
   if (!authenticated) {
+    const directDial = escalationPlan.primaryPhone || getControlRoomDialNumber();
     return (
       <div className="max-w-md mx-auto p-5 sm:p-6 space-y-5 bg-white rounded-3xl border border-slate-200 shadow-sm mt-6 sm:mt-10">
+        {/* H8: Direct Hold-to-SOS Emergency button accessible immediately before PIN login */}
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-center space-y-2.5">
+          <p className="text-xs font-bold uppercase tracking-wider text-rose-900">Emergency Hold-to-SOS</p>
+          <button
+            type="button"
+            onMouseDown={startDirectEmergencySos}
+            onMouseUp={cancelSos}
+            onMouseLeave={cancelSos}
+            onTouchStart={startDirectEmergencySos}
+            onTouchEnd={cancelSos}
+            className={`w-full min-h-[56px] rounded-2xl font-black text-base tracking-wide text-white shadow-sm transition ${
+              sosTimer ? "bg-rose-700 scale-[0.99]" : "bg-rose-600 hover:bg-rose-700"
+            }`}
+          >
+            {sosTimer ? "HOLD 3 SECONDS FOR SOS…" : `🚨 HOLD TO SOS (${directDial === "999" ? "999 Emergency" : "Control Room"})`}
+          </button>
+          <p className="text-[11px] text-rose-800">
+            {directDial === "999"
+              ? "Hold 3 seconds to dial 999 Emergency Services immediately."
+              : `Hold 3 seconds to alert Control Room (${directDial}).`}
+          </p>
+        </div>
+
         <div className="text-center space-y-1.5">
           <h2 className="text-xl font-bold text-navy-950">Guard PIN Portal</h2>
           <p className="text-sm text-slate-600">Select your name and enter your 4-digit PIN to access your post orders, notices, and attendance.</p>
@@ -328,13 +387,24 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onExit}
-          className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-sm font-semibold text-navy-950 hover:bg-slate-100"
-        >
-          &larr; Back to Staff Sign-In
-        </button>
+        <div className="space-y-2 pt-1">
+          {isSupabaseAuthenticated() && (
+            <button
+              type="button"
+              onClick={() => void handlePortalSignOut()}
+              className="w-full min-h-[48px] rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-center text-sm font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              Sign Out
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onExit}
+            className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-sm font-semibold text-navy-950 hover:bg-slate-100"
+          >
+            &larr; Back to Staff Sign-In
+          </button>
+        </div>
       </div>
     );
   }

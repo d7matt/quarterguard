@@ -5,6 +5,11 @@ import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs, listRosterAssignments } from "../../storage/dataService";
 import { listIncidents } from "../../storage/repositories/incidents";
 import { listAllPayStatements } from "../../storage/repositories/payStatements";
+import {
+  getControlRoomDialNumber,
+  QUARTERGUARD_SOFTWARE_SUPPORT_LABEL,
+  QUARTERGUARD_SOFTWARE_SUPPORT_PHONE,
+} from "../../lib/whatsapp";
 import { getAuthContext } from "../../lib/auth";
 import { buildMobileMoneyDisbursementBatches, exportMobileMoneyCsv } from "../../lib/momoExport";
 import { ScreenHeader } from "../ScreenHeader";
@@ -114,10 +119,10 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
           <p className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</p>
           <p className="text-2xl font-mono font-bold text-red-400">{(unpaidBalance ?? 0).toLocaleString()} UGX</p>
-          <p className="mt-4 text-lg font-bold">QuarterGuard: +256 762 900 282</p>
+          <p className="mt-4 text-sm font-semibold text-slate-200">{QUARTERGUARD_SOFTWARE_SUPPORT_LABEL}: +256 762 900 282</p>
         </div>
         <button
-          onClick={() => window.location.href = "tel:+256762900282"}
+          onClick={() => window.location.href = `tel:${getControlRoomDialNumber()}`}
           className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
         >
           Emergency SOS Only
@@ -144,10 +149,10 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
           </p>
         </div>
         <button
-          onClick={() => window.location.href = "tel:+256762900282"}
+          onClick={() => window.location.href = `tel:${QUARTERGUARD_SOFTWARE_SUPPORT_PHONE}`}
           className="w-full max-w-sm py-3 bg-amber-600 hover:bg-amber-700 rounded-xl font-bold text-lg transition-colors mb-4"
         >
-          Contact Support
+          Contact {QUARTERGUARD_SOFTWARE_SUPPORT_LABEL}
         </button>
       </div>
     );

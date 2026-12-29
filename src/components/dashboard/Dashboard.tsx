@@ -43,6 +43,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const [signingOut, setSigningOut] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [unsentCount, setUnsentCount] = useState(0);
+  const [lastSyncAtUtc, setLastSyncAtUtc] = useState<string | null>(null);
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
@@ -95,7 +96,10 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     setLoading(false);
 
     void getSyncStatus()
-      .then((status) => setUnsentCount(status.queued))
+      .then((status) => {
+        setUnsentCount(status.queued);
+        setLastSyncAtUtc(status.lastSyncAtUtc);
+      })
       .catch(() => {});
 
     if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
@@ -249,6 +253,10 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
             {unsentCount > 0 ? (
               <span className="shrink-0 text-xs font-bold bg-amber-500/20 text-amber-200 px-3 py-1 rounded-full border border-amber-400/40">
                 {unsentCount} unsent
+              </span>
+            ) : !lastSyncAtUtc || (typeof navigator !== "undefined" && navigator.onLine === false) ? (
+              <span className="shrink-0 text-xs font-bold bg-slate-700/60 text-slate-200 px-3 py-1 rounded-full border border-slate-500/40">
+                Offline — Not yet synced
               </span>
             ) : (
               <span className="shrink-0 text-xs font-bold bg-emerald-600/30 text-emerald-200 px-3 py-1 rounded-full border border-emerald-400/40">

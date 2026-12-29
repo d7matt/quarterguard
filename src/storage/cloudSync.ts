@@ -359,10 +359,10 @@ async function syncTable(t: TableSync, companyId: string, role: string, result: 
     const outgoing = items.filter((i) => {
       const row = remote.get(i[key]);
       if (!row) return true; // Newly created offline
-      // Only upload existing server rows if modified locally since the last server pull
+      // Only upload existing server rows if unsent locally (!i.syncedAtUtc) or modified since the last server pull
       // AND allowed to win under the table's conflict rule.
       const localTs = i.updatedAt ?? i.updatedAtUtc ?? i.createdAt;
-      const modifiedSincePull = !lastPullAt || (Boolean(localTs) && later(localTs, lastPullAt));
+      const modifiedSincePull = !i.syncedAtUtc || !lastPullAt || (Boolean(localTs) && later(localTs, lastPullAt));
       if (!modifiedSincePull) return false;
       return t.localWins?.(i, row) ?? false;
     });
@@ -383,6 +383,8 @@ async function syncTable(t: TableSync, companyId: string, role: string, result: 
   for (const row of rows) {
     if (sent.has(row.id)) continue;
     const old = mine.get(row.id);
+    // H5: Never overwrite local Dexie rows with unsent edits (!old.syncedAtUtc) during cloud download.
+    if (old && !old.syncedAtUtc) continue;
     // Server Postgres now() / updated_at always wins on conflict for existing server rows.
     await t.local.put({ ...t.fromRow(row, old), syncedAtUtc: nowPull });
     result.pulled += 1;
@@ -687,7 +689,8 @@ async function runSync(): Promise<SyncAllResult> {
   }
   await writeMeta(OWNER_KEY, companyId);
 
-  // H3: Re-check user_memberships.is_active during syncAll(); revoke immediately if deactivated.
+  // H1: Re-check user_memberships.is_active during syncAll(). Because RLS hides is_active = false rows,
+  // a successful query returning 0 rows means the account is revoked — wipe local data and sign out immediately.
   if (ctx?.userId && supabase) {
     try {
       const { data: membershipRow, error: memErr } = await supabase
@@ -701,7 +704,8 @@ async function runSync(): Promise<SyncAllResult> {
         .eq("user_id", ctx.userId)
         .range(0, 0);
       const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
-      if (!memErr && row && (row as { is_active?: boolean }).is_active === false) {
+      const isEmpty = !membershipRow || (Array.isArray(membershipRow) && membershipRow.length === 0) || !row;
+      if (!memErr && (isEmpty || (row as { is_active?: boolean }).is_active === false)) {
         await signOut({ skipFlush: true, isRevocation: true });
         throw new Error("Access Revoked — Contact HQ Admin");
       }
@@ -739,7 +743,9 @@ async function runSync(): Promise<SyncAllResult> {
         const now = nowIso();
         const existingById = new Map((await db.sites.toArray()).map((s) => [s.id, s]));
         for (const row of rows) {
-          const old = existingById.get(row.id);
+          const old = existingById.get(row.id) as any;
+          // H5: Never overwrite local Dexie rows with unsent edits.
+          if (old && !old.syncedAtUtc) continue;
           await db.sites.put({ ...map.siteFromRow(row, old), syncedAtUtc: now } as any);
           result.pulled += 1;
         }
@@ -832,7 +838,10 @@ async function runSync(): Promise<SyncAllResult> {
       const mine = new Map(localLogs.map((a) => [a.id, a]));
       for (const row of remoteRows) {
         if (sent.has(row.id)) continue;
-        await db.armouryLogs.put({ ...map.armouryFromRow(row, mine.get(row.id)), syncedAtUtc: now } as any);
+        const old = mine.get(row.id) as any;
+        // H5: Never overwrite local Dexie rows with unsent edits.
+        if (old && !old.syncedAtUtc) continue;
+        await db.armouryLogs.put({ ...map.armouryFromRow(row, old), syncedAtUtc: now } as any);
         result.pulled += 1;
       }
     });
@@ -843,12 +852,54 @@ async function runSync(): Promise<SyncAllResult> {
         await db.payStatements.put({ ...p, id: createId(), updatedAt: p.updatedAt ?? nowIso(), syncedAtUtc: undefined });
       }
     }
-    await table({ table: "pay_statements", local: db.payStatements, write: PAY_WRITERS,
-      localWins: (p, row) => {
-        if (p.updatedAt && later(p.updatedAt, row.updated_at)) return true;
-        return !!p.acknowledgedAtUtc && !row.acknowledged_at_utc && (!row.updated_at || !later(row.updated_at, p.acknowledgedAtUtc));
-      },
-      toRow: (p) => map.payToRow(p, companyId), fromRow: map.payFromRow });
+    // H4: Allow GUARD accounts to upload pay_statements acknowledgments (acknowledged_at_utc).
+    if (role === "GUARD") {
+      await step("pay_statements acknowledgments (GUARD)", async () => {
+        const remoteRows = await fetchAll("pay_statements", "company_id", companyId);
+        const remoteById = new Map(remoteRows.map((r) => [r.id, r]));
+        const localPays = await db.payStatements.toArray();
+        const now = nowIso();
+        const tableApi = supabase!.from("pay_statements") as any;
+        for (const p of localPays) {
+          if (!p.acknowledgedAtUtc || p.syncedAtUtc) continue;
+          const remote = remoteById.get(p.id);
+          if (!remote || remote.acknowledged_at_utc) continue;
+          let err: any = null;
+          try {
+            if (typeof tableApi.update === "function") {
+              err = (await tableApi.update({
+                acknowledged_at_utc: p.acknowledgedAtUtc,
+                updated_at: p.updatedAt ?? p.acknowledgedAtUtc,
+              }).eq("id", p.id))?.error ?? null;
+            } else {
+              err = (await tableApi.upsert([map.payToRow(p, companyId)], { onConflict: "id" }))?.error ?? null;
+            }
+          } catch (e) {
+            err = e;
+          }
+          if (!err) {
+            await db.payStatements.update(p.id, { syncedAtUtc: now });
+            result.pushed += 1;
+          } else {
+            result.errors.push(`pay_statements: ${err.message || String(err)}`);
+          }
+        }
+        const mine = new Map(localPays.map((p) => [p.id, p]));
+        for (const row of remoteRows) {
+          const old = mine.get(row.id);
+          if (old && !old.syncedAtUtc) continue;
+          await db.payStatements.put({ ...map.payFromRow(row, old), syncedAtUtc: now });
+          result.pulled += 1;
+        }
+      });
+    } else {
+      await table({ table: "pay_statements", local: db.payStatements, write: PAY_WRITERS,
+        localWins: (p, row) => {
+          if (p.updatedAt && later(p.updatedAt, row.updated_at)) return true;
+          return !!p.acknowledgedAtUtc && !row.acknowledged_at_utc && (!row.updated_at || !later(row.updated_at, p.acknowledgedAtUtc));
+        },
+        toRow: (p) => map.payToRow(p, companyId), fromRow: map.payFromRow });
+    }
     await table({ table: "leave_requests", local: db.leaveRequests, write: LEAVE_WRITERS,
       localWins: (l, row) => l.status !== "PENDING" && row.status === "PENDING",
       toRow: (l) => map.leaveToRow(l, companyId),
@@ -856,45 +907,100 @@ async function runSync(): Promise<SyncAllResult> {
         row.status !== "PENDING" ? map.leaveFromRow(row, old) : old && old.status !== "PENDING" ? old : map.leaveFromRow(row, old) });
     await step("client_tickets", () => syncTickets(companyId, role, null, result));
 
-    // H2: Sync visitor_logs and audit_logs (non-fatal if tables do not exist in older schemas).
-    try {
-      await syncTable({
-        table: "visitor_logs",
-        local: db.visitorLogs,
-        write: FIELD_STAFF,
-        localWins: (v: any, row: any) =>
-          later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.signed_out_utc ?? row.signed_in_utc),
-        toRow: (v) => map.visitorLogToRow(v, companyId, ctx!.userId),
-        fromRow: map.visitorLogFromRow,
-      }, companyId, role, result, lastPullAt);
-    } catch {
-      // Non-fatal: visitor_logs table may not exist in older schemas.
-    }
+    // H4, M6: Sync visitor_logs (GUARD uses plain .insert()) and surface errors clearly.
+    await step("visitor_logs", async () => {
+      if (role === "GUARD") {
+        const unsyncedVisitors = (await db.visitorLogs.toArray()).filter((v: any) => !v.syncedAtUtc);
+        const now = nowIso();
+        const tableApi = supabase!.from("visitor_logs") as any;
+        for (const v of unsyncedVisitors) {
+          const payload = map.visitorLogToRow(v, companyId, ctx!.userId);
+          let err: any = null;
+          try {
+            if (typeof tableApi.insert === "function") {
+              err = (await tableApi.insert(payload))?.error ?? null;
+            } else {
+              err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+            }
+          } catch (e) {
+            err = e;
+          }
+          if (!err || err.code === "23505") {
+            await db.visitorLogs.put({ ...v, syncedAtUtc: now } as any);
+            result.pushed += 1;
+          } else {
+            result.errors.push(`visitor_logs: ${err.message || String(err)}`);
+          }
+        }
+        const remoteRows = await fetchAll("visitor_logs", "company_id", companyId);
+        const mine = new Map((await db.visitorLogs.toArray()).map((v) => [v.id, v]));
+        for (const row of remoteRows) {
+          const old = mine.get(row.id) as any;
+          if (old && !old.syncedAtUtc) continue;
+          await db.visitorLogs.put({ ...map.visitorLogFromRow(row, old), syncedAtUtc: now } as any);
+          result.pulled += 1;
+        }
+      } else {
+        await syncTable({
+          table: "visitor_logs",
+          local: db.visitorLogs,
+          write: FIELD_STAFF,
+          localWins: (v: any, row: any) =>
+            later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.signed_out_utc ?? row.signed_in_utc),
+          toRow: (v) => map.visitorLogToRow(v, companyId, ctx!.userId),
+          fromRow: map.visitorLogFromRow,
+        }, companyId, role, result, lastPullAt);
+      }
+    });
 
-    try {
+    // H4, M6: Sync audit_logs (GUARD uses plain .insert()) and surface errors clearly.
+    await step("audit_logs", async () => {
       const localAudits = listAuditEvents();
       const unsyncedAudits = localAudits.filter((e) => e.syncedAtUtc == null || e.syncedAtUtc === "");
-      if (unsyncedAudits.length > 0 && FIELD_STAFF.includes(role)) {
-        const now = nowIso();
-        const actorCtx = { actorId: ctx?.userId ?? null, actorName: ctx?.email ?? null, actorRole: role };
-        const failed = await upsertRows(
+      if (unsyncedAudits.length === 0) return;
+      if (!FIELD_STAFF.includes(role) && role !== "GUARD") return;
+      const now = nowIso();
+      const actorCtx = { actorId: ctx?.userId ?? null, actorName: ctx?.email ?? null, actorRole: role };
+      const failed = new Map<string, string>();
+      if (role === "GUARD") {
+        const tableApi = supabase!.from("audit_logs") as any;
+        for (const e of unsyncedAudits) {
+          const payload = map.auditLogToRow(e, companyId, actorCtx);
+          let err: any = null;
+          try {
+            if (typeof tableApi.insert === "function") {
+              err = (await tableApi.insert(payload))?.error ?? null;
+            } else {
+              err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+            }
+          } catch (ex) {
+            err = ex;
+          }
+          if (err && err.code !== "23505") {
+            failed.set(e.id, err.message || String(err));
+          }
+        }
+      } else {
+        const upsertFailed = await upsertRows(
           "audit_logs",
           unsyncedAudits.map((e) => map.auditLogToRow(e, companyId, actorCtx)),
           { onConflict: "id", ignoreDuplicates: true },
         );
-        if (typeof localStorage !== "undefined") {
-          const updated = localAudits.map((e) =>
-            unsyncedAudits.some((u) => u.id === e.id) && !failed.has(e.id)
-              ? { ...e, syncedAtUtc: now }
-              : e,
-          );
-          localStorage.setItem("askaripulse:auditEvents", JSON.stringify(updated));
-        }
-        result.pushed += unsyncedAudits.length - failed.size;
+        upsertFailed.forEach((msg, id) => failed.set(id, msg));
       }
-    } catch {
-      // Non-fatal: audit_logs table may not exist in older schemas.
-    }
+      if (typeof localStorage !== "undefined") {
+        const updated = localAudits.map((e) =>
+          unsyncedAudits.some((u) => u.id === e.id) && !failed.has(e.id)
+            ? { ...e, syncedAtUtc: now }
+            : e,
+        );
+        localStorage.setItem("askaripulse:auditEvents", JSON.stringify(updated));
+      }
+      result.pushed += unsyncedAudits.length - failed.size;
+      if (failed.size > 0) {
+        result.errors.push(`audit_logs: ${failed.size} not uploaded (${[...failed.values()][0]})`);
+      }
+    });
 
     // V4.7.0 Pass B: Push supervisor-approved published_client_events & client_notifications from staff devices.
     if (FIELD_STAFF.includes(role)) {
@@ -1294,16 +1400,19 @@ async function runSync(): Promise<SyncAllResult> {
     // Non-fatal: company_subscriptions table may not exist in older schemas.
   }
 
-  // V4.2.0: Update lastVerifiedServerUtc with the real server timestamp.
-  try {
-    const { data: timeData, error: timeError } = await supabase!.rpc("get_server_time");
-    if (!timeError && timeData) {
-      await writeMeta(DB_SERVER_TIME_KEY, timeData);
-    } else {
-      await writeMeta(DB_SERVER_TIME_KEY, nowIso());
+  // V4.2.0 / M4: Update lastVerifiedServerUtc only with a real server timestamp.
+  // Never overwrite it with local device time if get_server_time fails.
+  if (typeof supabase!.rpc === "function") {
+    try {
+      const { data: timeData, error: timeError } = await supabase!.rpc("get_server_time");
+      if (!timeError && timeData) {
+        await writeMeta(DB_SERVER_TIME_KEY, String(timeData));
+      } else if (timeError) {
+        result.errors.push(`get_server_time: ${timeError.message || String(timeError)}`);
+      }
+    } catch (e: any) {
+      result.errors.push(`get_server_time: ${e?.message ?? e}`);
     }
-  } catch {
-    await writeMeta(DB_SERVER_TIME_KEY, nowIso());
   }
 
   if (!result.errors.length) await writeMeta(DB_SYNC_KEY, nowIso());
