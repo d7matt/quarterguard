@@ -3,6 +3,7 @@ import { listSites, listGuards, resetAll, seedExecutiveDemo } from "../../storag
 import { isSupabaseAuthenticated } from "../../lib/auth";
 import { listPinnedDevices, pinDeviceKey, parseApEnrol, exportAskariSetup, serializeAskariSetup, generateDeviceKeypair, loadDeviceMetadata, saveDeviceMetadata, deserializeAskariSetup } from "../../lib/enrolment";
 import { shiftExportFilename } from "../../lib/shiftExport";
+import { shareOrDownloadText } from "../../lib/exportImport";
 import { mergeShiftFiles } from "../../lib/shiftMerge";
 import { genesisHash } from "../../lib/hash";
 import { renderQrDataUrl } from "../../lib/qr";
@@ -33,15 +34,9 @@ export function DeviceSync() {
     })();
   }, []);
 
-  function handleExportSetup() {
+  async function handleExportSetup() {
     const data = exportAskariSetup(companyName, companyId, sites, guards);
-    const blob = new Blob([serializeAskariSetup(data)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "zamu_setup.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    await shareOrDownloadText("zamu_setup.json", serializeAskariSetup(data), "application/json", "Export Setup JSON");
   }
 
   async function handlePinKey() {
@@ -107,13 +102,12 @@ export function DeviceSync() {
     const { buildShiftExport } = await import("../../lib/shiftExport");
     const file = await buildShiftExport(events, deviceMeta.deviceId, deviceMeta.companyId, new Date().toISOString().slice(0, 10), await genesisHash(deviceMeta.companyId, deviceMeta.deviceId), privateKey);
     const json = JSON.stringify(file, null, 2);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = shiftExportFilename(deviceMeta.deviceId, new Date().toISOString().slice(0, 10));
-    a.click();
-    URL.revokeObjectURL(url);
+    await shareOrDownloadText(
+      shiftExportFilename(deviceMeta.deviceId, new Date().toISOString().slice(0, 10)),
+      json,
+      "application/json",
+      "Share Night Log",
+    );
   }
 
   return (

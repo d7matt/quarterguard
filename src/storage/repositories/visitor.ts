@@ -50,7 +50,14 @@ export async function signOutVisitor(id: string): Promise<VisitorLog | undefined
   const db = await getDatabase();
   const existing = await db.visitorLogs.get(id);
   if (!existing) return undefined;
-  const updated: VisitorLog = { ...existing, timeOutUtc: nowIso(), overstayFlagged: false };
+  const now = nowIso();
+  const updated: VisitorLog = {
+    ...existing,
+    timeOutUtc: now,
+    overstayFlagged: false,
+    updatedAt: now,
+    syncedAtUtc: undefined,
+  };
   await db.visitorLogs.put(updated);
   return updated;
 }

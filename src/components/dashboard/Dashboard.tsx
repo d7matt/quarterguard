@@ -3,6 +3,7 @@ import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
 import { useEffect, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions, getDatabase } from "../../storage/dataService";
 import { exportAskariSetup, serializeAskariSetup } from "../../lib/enrolment";
+import { shareOrDownloadText } from "../../lib/exportImport";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest, PlatformAnnouncement } from "../../types/domain";
 import type { TabId } from "../../brand";
@@ -456,13 +457,8 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
                     k9Units: await db.k9Units.toArray(),
                     visitorLogs: await db.visitorLogs.toArray(),
                   };
-                  const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: "application/json" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `zamu-backup-${new Date().toISOString().slice(0, 10)}.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
+                  const fileName = `zamu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  await shareOrDownloadText(fileName, JSON.stringify(fullBackup, null, 2), "application/json", "Export Backup JSON");
                   setBackupNotice("Local backup JSON exported.");
                 } catch {
                   setBackupNotice("Could not export backup JSON.");

@@ -233,6 +233,7 @@ export async function pushWelfareEvents(companyId: string): Promise<number> {
     device_timestamp_utc: e.occurredAtUtc,
     fraud_flags: [],
     verification_status: "UNVERIFIED",
+    source: "MANUAL_SITE",
     status: e.status,
   })));
   let pushed = 0;

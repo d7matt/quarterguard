@@ -206,6 +206,21 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
 
       {activeTab === "director" ? (
         <div className="space-y-4">
+          <DirectorReportView
+            report={report}
+            client={client}
+            setClient={setClient}
+            siteId={siteId}
+            setSiteId={setSiteId}
+            periodType={periodType}
+            setPeriodType={setPeriodType}
+            customStart={customStart}
+            setCustomStart={setCustomStart}
+            customEnd={customEnd}
+            setCustomEnd={setCustomEnd}
+            clients={clients}
+            sites={sites}
+          />
           {canExportMomo && (
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -222,7 +237,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
                     <select
                       value={momoMonthKey || payMonths[0] || ""}
                       onChange={(e) => setMomoMonthKey(e.target.value)}
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-navy-950"
+                      className="min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-navy-950"
                       aria-label="Payroll month"
                     >
                       {payMonths.map((m) => (
@@ -262,7 +277,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
                         `Zamu_MTN_MoMo_${(momoBatch.monthKey || "batch").replace(/\s+/g, "_")}.csv`,
                       )
                     }
-                    className="rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
+                    className="min-h-[48px] rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
                   >
                     Export MTN CSV
                   </button>
@@ -285,7 +300,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
                         `Zamu_Airtel_Money_${(momoBatch.monthKey || "batch").replace(/\s+/g, "_")}.csv`,
                       )
                     }
-                    className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
+                    className="min-h-[48px] rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
                   >
                     Export Airtel CSV
                   </button>
@@ -309,21 +324,6 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
             </div>
           )}
           <SiteProfitabilityCard sites={sites} rosters={rosters} />
-          <DirectorReportView
-            report={report}
-            client={client}
-            setClient={setClient}
-            siteId={siteId}
-            setSiteId={setSiteId}
-            periodType={periodType}
-            setPeriodType={setPeriodType}
-            customStart={customStart}
-            setCustomStart={setCustomStart}
-            customEnd={customEnd}
-            setCustomEnd={setCustomEnd}
-            clients={clients}
-            sites={sites}
-          />
         </div>
       ) : activeTab === "client" ? (
         <ClientReportView

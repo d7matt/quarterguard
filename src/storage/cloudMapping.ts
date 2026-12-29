@@ -51,8 +51,8 @@ export const siteFromRow = (r: Row, old?: Site): Site => ({
   name: r.name,
   clientName: r.client_name,
   areaZone: r.area,
-  gateCode: r.gate_code,
-  gateQrPayload: `AP1|${r.gate_code}`,
+  gateCode: opt(r.gate_code) ?? old?.gateCode ?? "",
+  gateQrPayload: r.gate_code ? `AP1|${r.gate_code}` : old?.gateQrPayload ?? "",
   lat: r.lat,
   lng: r.lng,
   geofenceRadiusMeters: r.geofence_radius_meters,
@@ -177,13 +177,15 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
   severity: i.severity ?? "MEDIUM",
   // M3: Preserve any existing approved client-safe summary on re-upload.
   client_safe_summary: i.clientSafeSummary?.trim() ? i.clientSafeSummary : null,
-  photo_url: i.photoUrl ?? null,
+  photo_url: i.photoPath ?? i.photoUrl ?? null,
   updated_at: i.updatedAt ?? i.createdAt ?? i.occurredAtUtc,
 });
 
-export const incidentFromRow = (r: Row): StructuredIncident => {
+export const incidentFromRow = (r: Row, old?: StructuredIncident): StructuredIncident => {
   const [summary, actionTaken = ""] = String(r.internal_notes ?? "").split("\n\nAction taken: ");
+  const remotePhoto = opt(r.photo_url);
   return {
+    ...old,
     incidentId: r.id,
     siteId: r.site_id,
     occurredAtUtc: r.occurred_at_utc,
@@ -193,9 +195,11 @@ export const incidentFromRow = (r: Row): StructuredIncident => {
     severity: opt(r.severity),
     summary,
     actionTaken,
-    photoUrl: opt(r.photo_url),
-    clientNotified: false,
-    clientSafeSummary: r.client_safe_summary ?? "",
+    photoDataUrl: old?.photoDataUrl,
+    photoPath: remotePhoto ?? old?.photoPath,
+    photoUrl: remotePhoto ?? old?.photoUrl,
+    clientNotified: old?.clientNotified ?? false,
+    clientSafeSummary: r.client_safe_summary ?? old?.clientSafeSummary ?? "",
     schemaVersion: 1,
     createdAt: r.occurred_at_utc,
     updatedAt: r.updated_at ?? r.occurred_at_utc,
@@ -625,6 +629,101 @@ export const k9UnitToRow = toRemoteK9Unit;
 export const k9UnitFromRow = fromRemoteK9Unit;
 export const rapidResponseToRow = toRemoteRapidResponse;
 export const rapidResponseFromRow = fromRemoteRapidResponse;
+
+export const eventToRow = (
+  l: {
+    id: string;
+    siteId: string;
+    deviceId?: string;
+    sequenceNumber?: number;
+    prevEventHash?: string;
+    eventHash?: string;
+    kind?: string;
+    guardId: string;
+    timestampUtc: string;
+    gps?: { lat: number; lng: number; accuracyMeters?: number };
+    verificationStatus?: string;
+    fraudFlags?: string[];
+    status: string;
+    inspection?: unknown;
+    notes?: string;
+    source?: string;
+  },
+  ctx: {
+    companyId: string;
+    regionId?: string | null;
+    zoneId?: string | null;
+    clientId?: string | null;
+    deviceId: string;
+  },
+): Row => ({
+  event_id: l.id,
+  company_id: ctx.companyId,
+  region_id: ctx.regionId ?? null,
+  zone_id: ctx.zoneId ?? null,
+  client_id: ctx.clientId ?? null,
+  site_id: l.siteId,
+  device_id: l.deviceId && l.deviceId !== "dev-1" ? l.deviceId : ctx.deviceId,
+  sequence_number: l.sequenceNumber ?? 0,
+  prev_event_hash: l.prevEventHash ?? "",
+  event_hash: l.eventHash ?? "",
+  kind: l.kind ?? "SCAN",
+  scanned_by_id: l.guardId,
+  guard_on_post_id: uuidOrNull(l.guardId),
+  device_timestamp_utc: l.timestampUtc,
+  lat: l.gps?.lat ?? null,
+  lng: l.gps?.lng ?? null,
+  accuracy_meters: l.gps?.accuracyMeters ?? null,
+  distance_from_site_meters: null,
+  verification_status: l.verificationStatus ?? "UNVERIFIED",
+  fraud_flags: l.fraudFlags ?? [],
+  status: l.status,
+  inspection: l.inspection ?? null,
+  notes: l.notes ?? "",
+  source: l.source ?? "MANUAL_SITE",
+  // Internal notes are never copied into the client summary.
+  client_safe_summary: null,
+});
+
+export const eventFromRow = (row: Row, syncedAtUtc: string): Row => {
+  const hasGps = row.lat != null && row.lng != null;
+  const derivedSource = (row.fraud_flags ?? []).includes("FALLBACK_PHONE_CALL")
+    ? "FALLBACK_PHONE"
+    : (row.fraud_flags ?? []).includes("MANUAL_LOCATION")
+      ? "MANUAL_SITE"
+      : "QR";
+  return {
+    id: row.event_id,
+    siteId: row.site_id,
+    guardId: row.scanned_by_id,
+    timestampUtc: row.device_timestamp_utc,
+    status: row.status,
+    locationMethod: hasGps ? "GPS" : "MANUAL",
+    gps: hasGps
+      ? {
+          lat: row.lat,
+          lng: row.lng,
+          accuracyMeters: row.accuracy_meters ?? undefined,
+          capturedAt: row.device_timestamp_utc,
+        }
+      : undefined,
+    notes: row.notes ?? undefined,
+    source: row.source ?? derivedSource,
+    kind: row.kind,
+    deviceId: row.device_id,
+    schemaVersion: 1,
+    createdAt: row.device_timestamp_utc,
+    inspection: row.inspection ?? undefined,
+    verificationStatus: row.verification_status,
+    fraudFlags: row.fraud_flags ?? [],
+    sequenceNumber: row.sequence_number,
+    prevEventHash: row.prev_event_hash,
+    eventHash: row.event_hash,
+    syncedAtUtc,
+    retryCount: 0,
+    lastSyncError: null,
+  };
+};
 
 export const subscriptionFromRow = (r: Row, fallbackCompanyId: string): CompanySubscription => ({
   id: r.id ?? fallbackCompanyId,

@@ -17,7 +17,7 @@ export function ScreenHeader({ title, description }: HeaderProps) {
         .then((s) => {
           if (!active) return;
           if (!isOnline() || !s.lastSyncAtUtc) {
-            setSyncLabel({ text: "Offline — Not yet synced", ok: false });
+            setSyncLabel({ text: "Offline — Not synced", ok: false });
           } else if (s.queued > 0) {
             setSyncLabel({ text: `${s.queued} unsent`, ok: false });
           } else {
@@ -25,7 +25,7 @@ export function ScreenHeader({ title, description }: HeaderProps) {
           }
         })
         .catch(() => {
-          if (active) setSyncLabel({ text: "Offline — Not yet synced", ok: false });
+          if (active) setSyncLabel({ text: "Offline — Not synced", ok: false });
         });
     };
     refresh();
@@ -47,7 +47,7 @@ export function ScreenHeader({ title, description }: HeaderProps) {
         <div className="flex items-center gap-2">
           {syncLabel && (
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
                 syncLabel.ok
                   ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                   : "bg-amber-50 text-amber-900 border-amber-200"

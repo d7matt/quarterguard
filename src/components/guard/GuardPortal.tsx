@@ -27,6 +27,8 @@ import {
 import { formatKampalaDate } from "../../lib/time";
 import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
 import { isSupabaseAuthenticated, signOut, verifyGuardPin } from "../../lib/auth";
+import { supabase } from "../../lib/supabase";
+import { isOnline } from "../../storage/cloudSync";
 import {
   CAREER_LADDER,
   MICRO_DRILLS,
@@ -50,6 +52,9 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [statement, setStatement] = useState<any>(null);
   const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
+  const [ackPinByStmt, setAckPinByStmt] = useState<Record<string, string>>({});
+  const [ackErrorByStmt, setAckErrorByStmt] = useState<Record<string, string>>({});
+  const [ackBusyId, setAckBusyId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"HOME" | "PAY" | "ATTENDANCE" | "CAREER">("HOME");
   // Career & Training micro-drill state (V4.4.0)
   const [completedDrillIds, setCompletedDrillIds] = useState<string[]>([]);
@@ -488,6 +493,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               onMouseLeave={cancelSos}
               onTouchStart={startSos}
               onTouchEnd={cancelSos}
+              onTouchCancel={cancelSos}
               disabled={sosDisabled}
               className={`w-32 h-32 mx-auto rounded-full border-8 flex items-center justify-center transition-all ${
                 sosTimer ? 'bg-rose-600 border-rose-400 scale-110' : 'bg-rose-500 border-rose-200'
@@ -1065,18 +1071,75 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                 </div>
 
                 {!s.acknowledgedAtUtc && (
-                  <button
-                    onClick={async () => {
-                      const pin = prompt("Please enter your 4-digit PIN to acknowledge this statement:");
-                      if (pin && pin.length === 4) {
-                        await acknowledgePayStatement(s.id, new Date().toISOString());
-                        listPayStatements(selectedGuard!.id).then(setPayStatements);
-                      }
-                    }}
-                    className="w-full py-2 bg-navy-900 text-white rounded-lg font-bold text-xs shadow-sm"
-                  >
-                    Acknowledge with 4-Digit PIN
-                  </button>
+                  <div className="space-y-2 pt-1">
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        aria-label={`4-digit PIN to acknowledge ${s.monthLabel} payslip`}
+                        value={ackPinByStmt[s.id] ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value.replace(/\D/g, "").slice(0, 4);
+                          setAckPinByStmt((prev) => ({ ...prev, [s.id]: v }));
+                          setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "" }));
+                        }}
+                        placeholder="4-digit PIN"
+                        className="w-32 min-h-[48px] rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-mono text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={ackBusyId === s.id || (ackPinByStmt[s.id] ?? "").length !== 4}
+                        onClick={async () => {
+                          const pin = (ackPinByStmt[s.id] ?? "").trim();
+                          if (!/^\d{4}$/.test(pin)) {
+                            setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "Enter your 4-digit PIN." }));
+                            return;
+                          }
+                          setAckBusyId(s.id);
+                          setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "" }));
+                          try {
+                            const now = new Date().toISOString();
+                            if (supabase && isSupabaseAuthenticated() && isOnline()) {
+                              const { data, error: rpcErr } = await supabase.rpc("acknowledge_pay_statement", {
+                                p_statement_id: s.id,
+                                p_pin: pin,
+                              });
+                              const ok = !rpcErr && (data === true || (data && typeof data === "object" && (data as any).ok === true));
+                              if (!ok) {
+                                const msg = rpcErr?.message || (data as any)?.error || "Wrong PIN — acknowledgement rejected.";
+                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: msg }));
+                                return;
+                              }
+                              const ackTime = (data && typeof data === "object" && (data as any).acknowledged_at_utc) || now;
+                              await acknowledgePayStatement(s.id, ackTime, now);
+                            } else {
+                              if (!selectedGuard) {
+                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "Guard profile not loaded." }));
+                                return;
+                              }
+                              const pinOk = await verifyGuardPin(selectedGuard, pin);
+                              if (!pinOk) {
+                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "Wrong PIN — acknowledgement rejected." }));
+                                return;
+                              }
+                              await acknowledgePayStatement(s.id, now, undefined);
+                            }
+                            setAckPinByStmt((prev) => ({ ...prev, [s.id]: "" }));
+                            listPayStatements(selectedGuard!.id).then(setPayStatements);
+                          } finally {
+                            setAckBusyId(null);
+                          }
+                        }}
+                        className="flex-1 min-h-[48px] py-2 bg-navy-900 text-white rounded-xl font-bold text-xs shadow-sm disabled:opacity-50"
+                      >
+                        {ackBusyId === s.id ? "Verifying…" : "Acknowledge Payslip"}
+                      </button>
+                    </div>
+                    {ackErrorByStmt[s.id] && (
+                      <p className="text-xs text-red-700 font-medium">{ackErrorByStmt[s.id]}</p>
+                    )}
+                  </div>
                 )}
               </div>
             ))

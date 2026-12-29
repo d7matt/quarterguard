@@ -246,24 +246,28 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Visitor / Driver Name</label>
+              <label htmlFor="visitor-name" className="block text-xs font-semibold text-slate-700 mb-1">Visitor / Driver Name</label>
               <input
+                id="visitor-name"
+                aria-label="Visitor / Driver Name"
                 type="text"
                 value={visitorName}
                 onChange={(e) => setVisitorName(e.target.value)}
                 placeholder="e.g. John Ssebagala"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">ID Number / Plate</label>
+              <label htmlFor="visitor-id-plate" className="block text-xs font-semibold text-slate-700 mb-1">ID Number / Plate</label>
               <input
+                id="visitor-id-plate"
+                aria-label="ID Number / Plate"
                 type="text"
                 value={idNumberOrPlate}
                 onChange={(e) => setIdNumberOrPlate(e.target.value)}
                 placeholder="e.g. UBA 123A / ID 9876"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
@@ -271,25 +275,29 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Host Unit / Dept</label>
+              <label htmlFor="visitor-host-unit" className="block text-xs font-semibold text-slate-700 mb-1">Host Unit / Dept</label>
               <input
+                id="visitor-host-unit"
+                aria-label="Host Unit / Dept"
                 type="text"
                 value={hostUnitOrDept}
                 onChange={(e) => setHostUnitOrDept(e.target.value)}
                 placeholder="e.g. Block B, Flat 14 / Reception"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Host Phone (resident)</label>
-              <p className="text-[10px] text-slate-500 mb-1">Stored masked only — raw number never shown to guards.</p>
+              <label htmlFor="visitor-host-phone" className="block text-xs font-semibold text-slate-700 mb-1">Host Phone (resident)</label>
+              <p className="text-xs text-slate-600 mb-1">Stored masked only — raw number never shown to guards.</p>
               <input
+                id="visitor-host-phone"
+                aria-label="Host Phone (resident)"
                 type="tel"
                 value={hostPhoneRaw}
                 onChange={(e) => setHostPhoneRaw(e.target.value)}
                 placeholder="+256 772 123456"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>

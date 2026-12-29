@@ -63,7 +63,14 @@ export function GuardLookupInput({
   }, [valueProp]);
 
   useEffect(() => {
-    listGuards().then((g) => setGuards(g.filter((x) => x.active)));
+    const load = () => {
+      listGuards().then((g) => setGuards(g.filter((x) => x.active)));
+    };
+    load();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("zamu:sync-complete", load);
+      return () => window.removeEventListener("zamu:sync-complete", load);
+    }
   }, []);
 
   // Initialize lockout state from persisted storage for the selected guard.

@@ -1,5 +1,45 @@
+import { Capacitor } from "@capacitor/core";
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { DATA_SCHEMA_VERSION } from "../types/domain";
 import type { Site, Guard, CheckInLog } from "../types/domain";
+
+/**
+ * Shares a text/JSON/CSV file via the native Android/iOS share sheet when running
+ * inside Capacitor, and falls back to a browser download on desktop/web.
+ */
+export async function shareOrDownloadText(
+  filename: string,
+  content: string,
+  mimeType = "application/json",
+  title?: string,
+): Promise<"shared" | "downloaded"> {
+  if (Capacitor.isNativePlatform()) {
+    const saved = await Filesystem.writeFile({
+      path: filename,
+      data: content,
+      directory: Directory.Cache,
+      encoding: Encoding.UTF8,
+    });
+    await Share.share({
+      title: title ?? filename,
+      url: saved.uri,
+      dialogTitle: title ?? filename,
+    });
+    return "shared";
+  }
+
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "downloaded";
+}
 
 export interface ExportBlob {
   schemaVersion: number;

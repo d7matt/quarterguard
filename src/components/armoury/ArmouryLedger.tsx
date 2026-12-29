@@ -105,9 +105,17 @@ export function ArmouryLedger() {
       setLostError("Serial number and Police/OB case reference are both required.");
       return;
     }
-    // Find the active issued log matching this serial.
+    // M6: Derive active weapon status from the latest armoury_logs row per weaponSerial.
     const logs = await listArmouryLogs();
-    const target = logs.find(l => l.weaponSerial === lostSerial.trim() && (l.status === 'ISSUED' || l.status === 'OVERDUE'));
+    const latestMap = new Map<string, ArmouryLog>();
+    for (const entry of logs) {
+      const prev = latestMap.get(entry.weaponSerial);
+      if (!prev || new Date(entry.issuedAtUtc).getTime() >= new Date(prev.issuedAtUtc).getTime()) {
+        latestMap.set(entry.weaponSerial, entry);
+      }
+    }
+    const latest = latestMap.get(lostSerial.trim());
+    const target = latest && (latest.status === 'ISSUED' || latest.status === 'OVERDUE') ? latest : undefined;
     if (!target) {
       setLostError("No issued asset found with that serial number.");
       return;

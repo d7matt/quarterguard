@@ -6,6 +6,7 @@ import {
   serializeAskariSetup,
 } from "../../lib/enrolment";
 import { listGuards, listSites } from "../../storage/dataService";
+import { shareOrDownloadText } from "../../lib/exportImport";
 
 export function BackupRestorePanel({ compact = false }: { compact?: boolean }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -22,13 +23,12 @@ export function BackupRestorePanel({ compact = false }: { compact?: boolean }) {
       const companyName = "QuarterGuard Zamu Backup";
       const setup = exportAskariSetup(companyName, companyId, sites, guards);
       const json = serializeAskariSetup(setup);
-      const blob = new Blob([json], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `askari_setup_backup_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await shareOrDownloadText(
+        `askari_setup_backup_${new Date().toISOString().slice(0, 10)}.json`,
+        json,
+        "application/json",
+        "Export Setup Backup",
+      );
       setNotice({
         kind: "ok",
         text: `Exported ${setup.sites.length} site(s) and ${setup.guards.length} guard(s) to JSON.`,

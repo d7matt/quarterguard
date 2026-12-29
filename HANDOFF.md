@@ -1,5 +1,32 @@
 ﻿# HANDOFF.md
 
+## V4.9.6 Release Summary (Final Release Candidate)
+1. **Send & Pull `source` on `patrol_events` (`src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/lib/welfare.ts` — C1):**
+   - Added `eventToRow` and `eventFromRow` in `src/storage/cloudMapping.ts` mapping `source` (`l.source ?? "MANUAL_SITE"` on push, reading `row.source` back on pull with legacy `fraud_flags` fallback).
+   - Updated `pushUnsyncedEvents()` and `pullEvents()` in `src/storage/cloudSync.ts` to use `eventToRow` / `eventFromRow`.
+   - Included `source: "MANUAL_SITE"` on welfare rows in `pushWelfareEvents()` (`src/lib/welfare.ts`).
+2. **Guard Gate QR & Gate Code Verification Without Raw `gate_code` (`src/storage/cloudMapping.ts`, `src/components/checkin/PatrolCheckIn.tsx` — C2):**
+   - Stopped constructing `"AP1|undefined"` in `siteFromRow()` when `gate_code` is omitted by `get_guard_portal_sites()`.
+   - Added `verifyGateCodeRemotely()` / `findSiteByGateCodeOrQr()` in `PatrolCheckIn.tsx` so `handleScanned()` and `handleManualCode()` verify via `supabase.rpc('verify_site_gate_code', { p_site_id, p_code_or_qr })` across active sites when local `gateCode` is absent.
+3. **Visitor Sign-Out, Leave Approval & Client Event Sync Stamps (`src/storage/repositories/visitor.ts`, `src/storage/repositories/leave.ts`, `src/storage/cloudSync.ts`, `src/types/domain.ts` — C3, H6, H7, M7):**
+   - In `signOutVisitor()`, stamped `updatedAt: now` and cleared `syncedAtUtc: undefined`.
+   - In `updateLeaveRequest()`, stamped `updatedAt: nowIso()` and cleared `syncedAtUtc: undefined`.
+   - Stamped `syncedAtUtc` on `publishedClientEvents` and `clientNotifications` when pushed or pulled, skipped already-synced staff items, and used `ignoreDuplicates: true` on staff `client_notifications` inserts so re-uploads never overwrite client read/ack timestamps.
+4. **PIN-Checked Payslip Acknowledgement & Guard Sync Paths (`src/components/guard/GuardPortal.tsx`, `src/storage/repositories/payStatements.ts`, `src/storage/cloudSync.ts`, `src/components/common/GuardLookupInput.tsx` — H1, H2, H3, M1, M2):**
+   - Replaced the unverified `prompt()` in `GuardPortal.tsx` with an inline 4-digit PIN input calling `supabase.rpc('acknowledge_pay_statement', { p_statement_id, p_pin })` when online (rejecting wrong PINs) and saving local `acknowledgedAtUtc` + `syncedAtUtc` only when `{ ok: true }` returns. Offline falls back to `verifyGuardPin()`.
+   - Confirmed `GUARD` sessions pull `roster_assignments` and upload `audit_logs` via plain `.insert()`, and verified an active `supabase.auth.getSession()` token before treating an empty `user_memberships` response as revocation (M2).
+   - Dispatched `"zamu:sync-complete"` at the end of `runSync()` and listened in `GuardLookupInput.tsx` to reload active guards automatically (M1).
+5. **Incident Photo Object Path & Signed-on-View URLs (`src/lib/incidentMedia.ts`, `src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/components/checkin/IncidentReportForm.tsx`, `src/types/domain.ts` — H5):**
+   - Changed `uploadIncidentPhoto()` to return the durable storage object path (`companyId/incidentId.ext`) instead of a 1-hour expiring signed URL, and added `getIncidentPhotoSignedUrl(photoPath, 3600)` for viewing.
+   - Mapped `photoPath` / `photoUrl` in `incidentToRow()` / `incidentFromRow()` while preserving local `photoDataUrl` until cloud upload succeeds, and queued offline photos for upload during `syncAll()`.
+6. **Native Export Share Sheet, Armoury Latest Status & Mobile UI Polish (`src/lib/exportImport.ts`, `src/components/dashboard/Dashboard.tsx`, `src/components/checkin/IncidentReportForm.tsx`, `src/components/sites/BackupRestorePanel.tsx`, `src/components/sync/DeviceSync.tsx`, `src/components/armoury/ArmouryLedger.tsx`, `src/components/guard/GuardPortal.tsx`, `src/components/gate/VisitorGateLog.tsx`, `src/components/ScreenHeader.tsx`, `src/components/reports/MorningReport.tsx` — M3, M6, M8):**
+   - Added `shareOrDownloadText()` using `@capacitor/filesystem` + `@capacitor/share` on native Android/iOS and wired it into Backup JSON, Investigation Packet, and Setup/Shift exports.
+   - Updated `handleReportLostStolen()` in `ArmouryLedger.tsx` to derive active weapon status from the latest `armoury_logs` row per `weaponSerial`.
+   - Added `onTouchCancel={cancelSos}` to Hold-to-SOS on `GuardPortal.tsx`, programmatic `<label htmlFor>` / `aria-label` + `min-h-[48px]` to all 4 inputs on `VisitorGateLog.tsx`, `"Offline — Not synced"` with `text-xs` in `ScreenHeader.tsx`, and placed `<DirectorReportView>` (Last Night's Exceptions) before Payout Export on `MorningReport.tsx`.
+7. **Version Bump & Verification:**
+   - Bumped version to `4.9.6` (`versionCode 496`, `versionName "4.9.6"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit`, `npx vitest run` (30 test files / 246 tests passed), `npm run build`, and `npx cap sync`.
+
 ## V4.9.5 Release Summary (Final Security, Offline PIN, SOS & Sync Hardening)
 1. **Fix Badge Verification Domain (`src/lib/guardBadge.ts`, `src/lib/v492.test.ts` — C2):**
    - Set `DEFAULT_PUBLIC_VERIFY_BASE_URL` (and exported alias `DEFAULT_VERIFY_BASE_URL`) to `"https://quarterguard.vercel.app"`.

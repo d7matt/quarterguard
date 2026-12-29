@@ -21,11 +21,15 @@ export async function savePayStatement(statement: PayStatement): Promise<void> {
   });
 }
 
-export async function acknowledgePayStatement(id: string, timestampUtc: string): Promise<void> {
+export async function acknowledgePayStatement(
+  id: string,
+  timestampUtc: string,
+  syncedAtUtc?: string,
+): Promise<void> {
   const db = await getDatabase();
   await db.payStatements.update(id, {
     acknowledgedAtUtc: timestampUtc,
     updatedAt: timestampUtc,
-    syncedAtUtc: undefined,
+    syncedAtUtc,
   });
 }

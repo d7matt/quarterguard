@@ -21,6 +21,7 @@ import {
   clearPinAttempts,
 } from "../../lib/pin";
 import { isOnline, syncNow } from "../../storage/cloudSync";
+import { supabase } from "../../lib/supabase";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { logAuditEvent } from "../../lib/audit";
 import { recordClockIn } from "../../lib/roster";
@@ -245,7 +246,48 @@ export function PatrolCheckIn({
     }
   }
 
-  function handleScanned(payload: string) {
+  async function verifyGateCodeRemotely(siteId: string, codeOrQr: string): Promise<boolean> {
+    if (!supabase || !isSupabaseAuthenticated() || !isOnline()) return false;
+    try {
+      const { data, error } = await supabase.rpc("verify_site_gate_code", {
+        p_site_id: siteId,
+        p_code_or_qr: codeOrQr,
+      });
+      if (error) return false;
+      if (typeof data === "boolean") return data;
+      if (data && typeof data === "object") {
+        return Boolean((data as any).ok ?? (data as any).valid ?? (data as any).verified ?? (data as any).match);
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  async function findSiteByGateCodeOrQr(codeOrQr: string, rawCode: string): Promise<Site | undefined> {
+    const localMatch = sites.find((s) => s.gateCode && s.gateCode === rawCode);
+    if (localMatch) return localMatch;
+
+    const sitesWithoutCode = sites.filter((s) => !s.gateCode);
+    if (sitesWithoutCode.length === 0) return undefined;
+
+    if (selectedSiteId) {
+      const current = sitesWithoutCode.find((s) => s.id === selectedSiteId);
+      if (current && (await verifyGateCodeRemotely(current.id, codeOrQr))) {
+        return current;
+      }
+    }
+
+    for (const candidate of sitesWithoutCode) {
+      if (candidate.id === selectedSiteId) continue;
+      if (await verifyGateCodeRemotely(candidate.id, codeOrQr)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
+  async function handleScanned(payload: string) {
     const code = payload.startsWith("AP1|") ? payload.slice(4) : payload;
 
     // If a site is already selected, a scanned code may be a checkpoint QR for
@@ -259,7 +301,7 @@ export function PatrolCheckIn({
       }
     }
 
-    const site = sites.find((s) => s.gateCode === code);
+    const site = await findSiteByGateCodeOrQr(payload, code);
     if (!site) {
       setCameraError("Unknown QR code. Try manual entry.");
       return;
@@ -321,8 +363,13 @@ export function PatrolCheckIn({
     setStep("confirm");
   }
 
-  function handleManualCode() {
-    const site = sites.find((s) => s.gateCode === manualCode.trim());
+  async function handleManualCode() {
+    const trimmed = manualCode.trim();
+    if (!trimmed) {
+      setCameraError("Enter a gate code.");
+      return;
+    }
+    const site = await findSiteByGateCodeOrQr(trimmed, trimmed);
     if (!site) {
       setCameraError("Gate code not found.");
       return;

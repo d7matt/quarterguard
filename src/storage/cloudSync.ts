@@ -29,6 +29,7 @@ import * as map from "./cloudMapping";
 import { getDeviceId } from "../lib/deviceId";
 import { createId } from "../lib/id";
 import { setOpsManagerPhone, setClientDeskPhone } from "../lib/whatsapp";
+import { uploadIncidentPhoto } from "../lib/incidentMedia";
 import { pushWelfareEvents, saveRemoteWelfare, isWelfareRow } from "../lib/welfare";
 import type { CheckInLog } from "../types/domain";
 
@@ -191,33 +192,15 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
   const unsynced = (await listLogs()).filter((l) => l.syncedAtUtc == null);
   if (unsynced.length === 0) return { pushed: 0, failed: 0 };
 
-  const rows = unsynced.map((l: CheckInLog & Record<string, any>) => ({
-    event_id: l.id,
-    company_id: m.companyId,
-    region_id: m.regionId,
-    zone_id: m.zoneId,
-    client_id: m.clientId,
-    site_id: l.siteId,
-    device_id: l.deviceId && l.deviceId !== "dev-1" ? l.deviceId : getDeviceId(),
-    sequence_number: l.sequenceNumber ?? 0,
-    prev_event_hash: l.prevEventHash ?? "",
-    event_hash: l.eventHash ?? "",
-    kind: l.kind ?? "SCAN",
-    scanned_by_id: l.guardId,
-    guard_on_post_id: map.uuidOrNull(l.guardId),
-    device_timestamp_utc: l.timestampUtc,
-    lat: l.gps?.lat ?? null,
-    lng: l.gps?.lng ?? null,
-    accuracy_meters: l.gps?.accuracyMeters ?? null,
-    distance_from_site_meters: null,
-    verification_status: l.verificationStatus ?? "UNVERIFIED",
-    fraud_flags: l.fraudFlags ?? [],
-    status: l.status,
-    inspection: l.inspection ?? null,
-    notes: l.notes ?? "",
-    // Internal notes are never copied into the client summary.
-    client_safe_summary: null,
-  }));
+  const rows = unsynced.map((l: CheckInLog & Record<string, any>) =>
+    map.eventToRow(l, {
+      companyId: m.companyId,
+      regionId: m.regionId,
+      zoneId: m.zoneId,
+      clientId: m.clientId,
+      deviceId: getDeviceId(),
+    }),
+  );
 
   const failed = new Map<string, string>();
   if (m.role === "GUARD") {
@@ -587,6 +570,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       category: r.event_kind,
       inspectionSummary: r.action_taken ?? undefined,
       verificationStatus: r.verification_status ?? undefined,
+      syncedAtUtc: now,
     });
     result.pulled += 1;
   }
@@ -599,6 +583,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       createdAtUtc: r.created_at,
       status: r.read_at ? "READ" : "UNREAD",
       acknowledgedAtUtc: r.acknowledged_at ?? undefined,
+      syncedAtUtc: now,
     });
     result.pulled += 1;
   }
@@ -636,37 +621,7 @@ async function pullEvents(companyId: string, result: SyncAllResult) {
     }
     // Events never change, so never overwrite the copy that has the local extras.
     if (await db.logs.get(row.event_id)) continue;
-    const hasGps = row.lat != null && row.lng != null;
-    await db.logs.put({
-      id: row.event_id,
-      siteId: row.site_id,
-      guardId: row.scanned_by_id,
-      timestampUtc: row.device_timestamp_utc,
-      status: row.status,
-      locationMethod: hasGps ? "GPS" : "MANUAL",
-      gps: hasGps
-        ? { lat: row.lat, lng: row.lng, accuracyMeters: row.accuracy_meters ?? undefined, capturedAt: row.device_timestamp_utc }
-        : undefined,
-      notes: row.notes ?? undefined,
-      source: (row.fraud_flags ?? []).includes("FALLBACK_PHONE_CALL")
-        ? "FALLBACK_PHONE"
-        : (row.fraud_flags ?? []).includes("MANUAL_LOCATION")
-          ? "MANUAL_SITE"
-          : "QR",
-      kind: row.kind,
-      deviceId: row.device_id,
-      schemaVersion: 1,
-      createdAt: row.device_timestamp_utc,
-      inspection: row.inspection ?? undefined,
-      verificationStatus: row.verification_status,
-      fraudFlags: row.fraud_flags ?? [],
-      sequenceNumber: row.sequence_number,
-      prevEventHash: row.prev_event_hash,
-      eventHash: row.event_hash,
-      syncedAtUtc: now,
-      retryCount: 0,
-      lastSyncError: null,
-    } as any);
+    await db.logs.put(map.eventFromRow(row, now) as any);
     result.pulled += 1;
   }
 }
@@ -691,23 +646,31 @@ async function runSync(): Promise<SyncAllResult> {
 
   // H1: Re-check user_memberships.is_active during syncAll(). Because RLS hides is_active = false rows,
   // a successful query returning 0 rows means the account is revoked — wipe local data and sign out immediately.
+  // M2: Verify an active Supabase auth session token first so an expired token is never mistaken for revocation.
   if (ctx?.userId && supabase) {
     try {
-      const { data: membershipRow, error: memErr } = await supabase
-        .from("user_memberships")
-        .select("is_active")
-        .eq("user_id", ctx.userId)
-        .eq("company_id", companyId)
-        .maybeSingle?.() ?? await supabase
-        .from("user_memberships")
-        .select("is_active")
-        .eq("user_id", ctx.userId)
-        .range(0, 0);
-      const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
-      const isEmpty = !membershipRow || (Array.isArray(membershipRow) && membershipRow.length === 0) || !row;
-      if (!memErr && (isEmpty || (row as { is_active?: boolean }).is_active === false)) {
-        await signOut({ skipFlush: true, isRevocation: true });
-        throw new Error("Access Revoked — Contact HQ Admin");
+      let hasActiveSession = true;
+      if (typeof supabase.auth?.getSession === "function") {
+        const { data: sessionData } = await supabase.auth.getSession();
+        hasActiveSession = Boolean(sessionData?.session?.access_token);
+      }
+      if (hasActiveSession) {
+        const { data: membershipRow, error: memErr } = await supabase
+          .from("user_memberships")
+          .select("is_active")
+          .eq("user_id", ctx.userId)
+          .eq("company_id", companyId)
+          .maybeSingle?.() ?? await supabase
+          .from("user_memberships")
+          .select("is_active")
+          .eq("user_id", ctx.userId)
+          .range(0, 0);
+        const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
+        const isEmpty = !membershipRow || (Array.isArray(membershipRow) && membershipRow.length === 0) || !row;
+        if (!memErr && (isEmpty || (row as { is_active?: boolean }).is_active === false)) {
+          await signOut({ skipFlush: true, isRevocation: true });
+          throw new Error("Access Revoked — Contact HQ Admin");
+        }
       }
     } catch (e: any) {
       if (e?.message?.includes("Access Revoked")) throw e;
@@ -776,7 +739,15 @@ async function runSync(): Promise<SyncAllResult> {
         const now = nowIso();
         const tableApi = supabase!.from("incidents") as any;
         for (const inc of unsyncedIncidents) {
-          const payload = map.incidentToRow(inc, companyId, ctx!.userId);
+          let currentInc = inc;
+          if (currentInc.photoDataUrl && !currentInc.photoPath) {
+            const uploadedPath = await uploadIncidentPhoto(currentInc.photoDataUrl, currentInc.incidentId);
+            if (uploadedPath) {
+              currentInc = { ...currentInc, photoPath: uploadedPath, photoUrl: uploadedPath };
+              await db.incidents.put(currentInc);
+            }
+          }
+          const payload = map.incidentToRow(currentInc, companyId, ctx!.userId);
           let err: any = null;
           try {
             if (typeof tableApi.insert === "function") {
@@ -788,7 +759,7 @@ async function runSync(): Promise<SyncAllResult> {
             err = e;
           }
           if (!err || err.code === "23505") {
-            await db.incidents.put({ ...inc, syncedAtUtc: now });
+            await db.incidents.put({ ...currentInc, syncedAtUtc: now });
             result.pushed += 1;
           } else {
             result.errors.push(`incidents: ${err.message || String(err)}`);
@@ -796,11 +767,27 @@ async function runSync(): Promise<SyncAllResult> {
         }
       });
     } else {
+      // H5: Upload queued offline incident photos before pushing incident rows; preserve local photoDataUrl until upload succeeds.
+      const pendingIncidents = await db.incidents.toArray();
+      for (const inc of pendingIncidents) {
+        if (inc.photoDataUrl && !inc.photoPath) {
+          const uploadedPath = await uploadIncidentPhoto(inc.photoDataUrl, inc.incidentId);
+          if (uploadedPath) {
+            await db.incidents.put({
+              ...inc,
+              photoPath: uploadedPath,
+              photoUrl: uploadedPath,
+              updatedAt: nowIso(),
+              syncedAtUtc: undefined,
+            });
+          }
+        }
+      }
       await table({ table: "incidents", local: db.incidents, key: "incidentId", write: FIELD_STAFF,
         localWins: (i: any, row: any) => later(i.updatedAt ?? i.createdAt, row.updated_at),
         toRow: (i) => map.incidentToRow(i, companyId, ctx!.userId),
         fromRow: (row, old) =>
-          old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row) });
+          old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row, old) });
     }
     // H4: armoury_logs is append-only — insert new return/status log rows rather than updating existing rows.
     await step("armoury_logs", async () => {
@@ -1008,14 +995,19 @@ async function runSync(): Promise<SyncAllResult> {
         const localEvents = await db.publishedClientEvents.toArray();
         const sitesById = new Map((await db.sites.toArray()).map((s) => [s.id, s]));
         const outgoing: Record<string, any>[] = [];
+        const sentIds: Array<{ id: string; item: any }> = [];
+        const now = nowIso();
         for (const ev of localEvents) {
+          if (ev.syncedAtUtc) continue;
           const validClientId = map.uuidOrNull(ev.clientId);
           if (!validClientId) continue;
           let eventId = ev.id;
+          let currentEv = ev;
           if (!map.uuidOrNull(eventId)) {
             const newId = createId();
             await db.publishedClientEvents.delete(ev.id);
-            await db.publishedClientEvents.put({ ...ev, id: newId });
+            currentEv = { ...ev, id: newId };
+            await db.publishedClientEvents.put(currentEv);
             eventId = newId;
           }
           outgoing.push({
@@ -1031,12 +1023,18 @@ async function runSync(): Promise<SyncAllResult> {
             action_taken: ev.inspectionSummary ?? null,
             approved_by: ctx!.userId,
           });
+          sentIds.push({ id: eventId, item: currentEv });
         }
         if (outgoing.length > 0) {
           const failed = await upsertRows("published_client_events", outgoing, {
             onConflict: "id",
             ignoreDuplicates: true,
           });
+          for (const entry of sentIds) {
+            if (!failed.has(entry.id)) {
+              await db.publishedClientEvents.put({ ...entry.item, syncedAtUtc: now });
+            }
+          }
           result.pushed += outgoing.length - failed.size;
           if (failed.size) result.errors.push(`published_client_events: ${[...failed.values()][0]}`);
         }
@@ -1045,14 +1043,19 @@ async function runSync(): Promise<SyncAllResult> {
       await step("client_notifications", async () => {
         const localNotifs = await db.clientNotifications.toArray();
         const outgoing: Record<string, any>[] = [];
+        const sentIds: Array<{ id: string; item: any }> = [];
+        const now = nowIso();
         for (const n of localNotifs) {
+          if (n.syncedAtUtc) continue;
           const validClientId = map.uuidOrNull(n.clientId);
           if (!validClientId) continue;
           let notifId = n.id;
+          let currentN = n;
           if (!map.uuidOrNull(notifId)) {
             const newId = createId();
             await db.clientNotifications.delete(n.id);
-            await db.clientNotifications.put({ ...n, id: newId });
+            currentN = { ...n, id: newId };
+            await db.clientNotifications.put(currentN);
             notifId = newId;
           }
           outgoing.push({
@@ -1063,15 +1066,23 @@ async function runSync(): Promise<SyncAllResult> {
             title: n.title,
             body: n.message,
             requires_ack: true,
-            read_at: n.status === "READ" ? n.acknowledgedAtUtc ?? nowIso() : null,
+            read_at: n.status === "READ" ? n.acknowledgedAtUtc ?? now : null,
             acknowledged_at: n.acknowledgedAtUtc ?? null,
             created_at: n.createdAtUtc,
           });
+          sentIds.push({ id: notifId, item: currentN });
         }
         if (outgoing.length > 0) {
+          // M7: ignoreDuplicates prevents re-uploads from overwriting client read/ack timestamps.
           const failed = await upsertRows("client_notifications", outgoing, {
             onConflict: "id",
+            ignoreDuplicates: true,
           });
+          for (const entry of sentIds) {
+            if (!failed.has(entry.id)) {
+              await db.clientNotifications.put({ ...entry.item, syncedAtUtc: now });
+            }
+          }
           result.pushed += outgoing.length - failed.size;
           if (failed.size) result.errors.push(`client_notifications: ${[...failed.values()][0]}`);
         }
@@ -1417,6 +1428,9 @@ async function runSync(): Promise<SyncAllResult> {
 
   if (!result.errors.length) await writeMeta(DB_SYNC_KEY, nowIso());
   else console.warn("Sync finished with problems:", result.errors);
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("zamu:sync-complete"));
+  }
   return result;
 }
 

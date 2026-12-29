@@ -205,6 +205,7 @@ export interface PublishedClientEvent {
   category?: string; // For incidents
   inspectionSummary?: string; // Sanitized inspection info
   verificationStatus?: string;
+  syncedAtUtc?: string | null;
 }
 
 export interface ClientNotification {
@@ -215,6 +216,7 @@ export interface ClientNotification {
   createdAtUtc: string;
   status: 'UNREAD' | 'READ';
   acknowledgedAtUtc?: string;
+  syncedAtUtc?: string | null;
 }
 
 export interface CompanySubscription {
@@ -318,6 +320,7 @@ export interface VisitorLog {
   approvedByHost: boolean;
   overstayFlagged?: boolean;
   updatedAt?: string;
+  syncedAtUtc?: string | null;
 }
 
 /** Masks a resident phone for routine guard views: first 3 digits + **** + last 3 digits. */
@@ -458,6 +461,7 @@ export interface StructuredIncident {
   clientNotified: boolean;
   policeObRef?: string;
   photoDataUrl?: string;
+  photoPath?: string;
   photoUrl?: string;
   tags?: string[];
   clientSafeSummary: string;
@@ -493,6 +497,7 @@ export interface IncidentInput {
   clientNotified: boolean;
   policeObRef?: string;
   photoDataUrl?: string;
+  photoPath?: string;
   photoUrl?: string;
   tags?: string[];
   clientSafeSummary?: string;
@@ -550,6 +555,8 @@ export interface LeaveRequest {
   medicalPassPhotoDataUrl?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewedBy?: string;
+  updatedAt?: string;
+  syncedAtUtc?: string | null;
 }
 
 export interface ClientTicket {

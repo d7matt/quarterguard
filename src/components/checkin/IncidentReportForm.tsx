@@ -10,6 +10,7 @@ import { listSites, getDatabase } from "../../storage/dataService";
 import { createIncident, updateIncident } from "../../storage/repositories/incidents";
 import { getAuthContext } from "../../lib/auth";
 import { uploadIncidentPhoto } from "../../lib/incidentMedia";
+import { shareOrDownloadText } from "../../lib/exportImport";
 import {
   isCriticalException,
   getOpsManagerPhone,
@@ -145,10 +146,11 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
       });
       // H12: Upload incident photo to Supabase Storage (non-fatal if offline/unauthenticated).
       if (photoDataUrl) {
-        const uploadedUrl = await uploadIncidentPhoto(photoDataUrl, created.incidentId);
-        if (uploadedUrl) {
-          await updateIncident(created.incidentId, { photoUrl: uploadedUrl });
-          created.photoUrl = uploadedUrl;
+        const uploadedPath = await uploadIncidentPhoto(photoDataUrl, created.incidentId);
+        if (uploadedPath) {
+          await updateIncident(created.incidentId, { photoPath: uploadedPath, photoUrl: uploadedPath });
+          created.photoPath = uploadedPath;
+          created.photoUrl = uploadedPath;
         }
       }
       setSuccess(true);
@@ -204,15 +206,12 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     lines.push("_Zamu (by QuarterGuard) — Internal investigation packet._");
 
     const text = lines.join("\n");
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Investigation_Packet_${incident.incidentId}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void shareOrDownloadText(
+      `Investigation_Packet_${incident.incidentId}.txt`,
+      text,
+      "text/plain",
+      "Investigation Packet",
+    );
     setExportPacket(false);
   }
 

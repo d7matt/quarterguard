@@ -46,12 +46,33 @@ export async function uploadIncidentPhoto(
       .from(INCIDENT_PHOTOS_BUCKET)
       .upload(path, blob, { contentType: blob.type, upsert: true });
     if (error) return undefined;
+    // H5: Store the durable storage object path (never a 1-hour expiring signed URL).
+    return path;
+  } catch {
+    return undefined;
+  }
+}
 
-    const { data, error: signErr } = await supabase.storage
+/**
+ * Generates a fresh short-lived signed URL when viewing an incident photo.
+ * If given a data URL or full http(s) URL, returns it directly.
+ */
+export async function getIncidentPhotoSignedUrl(
+  photoPath: string | undefined,
+  expiresInSeconds = 3600,
+): Promise<string | undefined> {
+  if (!photoPath) return undefined;
+  if (photoPath.startsWith("data:") || /^https?:\/\//i.test(photoPath)) {
+    return photoPath;
+  }
+  if (!supabase || !isSupabaseAuthenticated()) return undefined;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return undefined;
+  try {
+    const { data, error } = await supabase.storage
       .from(INCIDENT_PHOTOS_BUCKET)
-      .createSignedUrl(path, 3600);
-    if (signErr) return path;
-    return data?.signedUrl || path;
+      .createSignedUrl(photoPath, expiresInSeconds);
+    if (error) return undefined;
+    return data?.signedUrl || undefined;
   } catch {
     return undefined;
   }
