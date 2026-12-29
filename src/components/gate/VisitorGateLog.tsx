@@ -216,9 +216,10 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Target Site</label>
               <select
+                aria-label="Target Site"
                 value={selectedSiteId}
                 onChange={(e) => setSelectedSiteId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <option value="">Select Site…</option>
                 {sites.map((s) => (
@@ -231,9 +232,10 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Visit Type</label>
               <select
+                aria-label="Visit Type"
                 value={visitType}
                 onChange={(e) => setVisitType(e.target.value as VisitType)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[48px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {Object.entries(VISIT_TYPE_LABEL).map(([key, label]) => (
                   <option key={key} value={key as VisitType}>{label}</option>
@@ -308,7 +310,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-xl bg-navy-950 text-white px-5 py-3 text-sm font-semibold hover:bg-navy-800 transition shadow-sm disabled:opacity-50"
+            className="w-full min-h-[48px] rounded-xl bg-navy-950 text-white px-5 py-3 text-sm font-semibold hover:bg-navy-800 transition shadow-sm disabled:opacity-50"
           >
             {saving ? "Checking In…" : "Check In Visitor / Delivery"}
           </button>
@@ -366,7 +368,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleSignOut(v)}
-                      className="rounded-xl bg-emerald-600 text-white px-3 py-2 text-xs font-semibold hover:bg-emerald-700 transition shadow-sm"
+                      className="min-h-[48px] rounded-xl bg-emerald-600 text-white px-3 py-2 text-xs font-semibold hover:bg-emerald-700 transition shadow-sm"
                       title="Sign out visitor"
                     >
                       Sign Out
@@ -374,7 +376,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                     {overstayed && (
                       <button
                         onClick={() => handleDismissAlert(v.id)}
-                        className="rounded-xl bg-slate-200 text-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-300 transition"
+                        className="min-h-[48px] rounded-xl bg-slate-200 text-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-300 transition"
                         title="Dismiss alert"
                       >
                         Dismiss

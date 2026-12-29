@@ -331,7 +331,7 @@ async function fetchAll(table: string, column: string, value: string, idColumn =
 }
 
 const GUARD_SYNC_COLUMNS =
-  "id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, personal_phone, is_active, updated_at";
+  "id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, standby_available, issued_kit, personal_phone, is_active, updated_at";
 
 const later = (a?: string | null, b?: string | null) => new Date(a ?? 0).getTime() > new Date(b ?? 0).getTime();
 
@@ -584,6 +584,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       notes: r.client_summary,
       category: r.event_kind,
       inspectionSummary: r.action_taken ?? undefined,
+      verificationStatus: r.verification_status ?? undefined,
     });
     result.pulled += 1;
   }
@@ -729,8 +730,24 @@ async function runSync(): Promise<SyncAllResult> {
     const newer = (item: any, row: any) => later(item.updatedAt, row.updated_at);
 
     // Sites and guards go first: events, rosters and the rest refer to them.
-    await table({ table: "sites", local: db.sites, write: FIELD_STAFF, localWins: newer,
-      toRow: (s) => map.siteToRow(s, companyId), fromRow: map.siteFromRow });
+    if (role === "GUARD") {
+      // H2: Guards load active sites via RPC without requiring direct sites table access.
+      await step("sites (guard RPC)", async () => {
+        const { data, error } = await supabase!.rpc("get_guard_portal_sites");
+        if (error) throw error;
+        const rows = Array.isArray(data) ? data : [];
+        const now = nowIso();
+        const existingById = new Map((await db.sites.toArray()).map((s) => [s.id, s]));
+        for (const row of rows) {
+          const old = existingById.get(row.id);
+          await db.sites.put({ ...map.siteFromRow(row, old), syncedAtUtc: now } as any);
+          result.pulled += 1;
+        }
+      });
+    } else {
+      await table({ table: "sites", local: db.sites, write: FIELD_STAFF, localWins: newer,
+        toRow: (s) => map.siteToRow(s, companyId), fromRow: map.siteFromRow });
+    }
     await table({ table: "guards", local: db.guards, columns: GUARD_SYNC_COLUMNS, write: FIELD_STAFF, localWins: newer,
       toRow: (g) => map.guardToRow(g, companyId), fromRow: map.guardFromRow });
 
@@ -779,9 +796,46 @@ async function runSync(): Promise<SyncAllResult> {
         fromRow: (row, old) =>
           old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row) });
     }
-    await table({ table: "armoury_logs", local: db.armouryLogs, write: FIELD_STAFF,
-      localWins: (a, row) => !!a.returnedAtUtc && !row.returned_at_utc && (!row.updated_at || !later(row.updated_at, a.returnedAtUtc)),
-      toRow: (a) => map.armouryToRow(a, companyId), fromRow: map.armouryFromRow });
+    // H4: armoury_logs is append-only — insert new return/status log rows rather than updating existing rows.
+    await step("armoury_logs", async () => {
+      const remoteRows = await fetchAll("armoury_logs", "company_id", companyId);
+      const remoteIds = new Set(remoteRows.map((r) => r.id));
+      const localLogs = await db.armouryLogs.toArray();
+      const sent = new Set<string>();
+      const now = nowIso();
+
+      if (FIELD_STAFF.includes(role)) {
+        const newLogs = localLogs.filter((a) => !remoteIds.has(a.id));
+        const tableApi = supabase!.from("armoury_logs") as any;
+        for (const log of newLogs) {
+          const payload = map.armouryToRow(log, companyId);
+          let err: any = null;
+          try {
+            if (typeof tableApi.insert === "function") {
+              err = (await tableApi.insert(payload))?.error ?? null;
+            } else {
+              err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+            }
+          } catch (e) {
+            err = e;
+          }
+          if (!err || err.code === "23505") {
+            sent.add(log.id);
+            await db.armouryLogs.put({ ...log, syncedAtUtc: now } as any);
+            result.pushed += 1;
+          } else {
+            result.errors.push(`armoury_logs: ${err.message || String(err)}`);
+          }
+        }
+      }
+
+      const mine = new Map(localLogs.map((a) => [a.id, a]));
+      for (const row of remoteRows) {
+        if (sent.has(row.id)) continue;
+        await db.armouryLogs.put({ ...map.armouryFromRow(row, mine.get(row.id)), syncedAtUtc: now } as any);
+        result.pulled += 1;
+      }
+    });
     // Migrate legacy local pay-* IDs to valid UUID v4 before uploading pay_statements.
     for (const p of await db.payStatements.toArray()) {
       if (p.id.startsWith("pay-")) {
@@ -866,7 +920,7 @@ async function runSync(): Promise<SyncAllResult> {
             site_name: sitesById.get(ev.siteId)?.name ?? ev.siteId,
             occurred_at_utc: ev.timestampUtc,
             event_kind: ev.status,
-            verification_status: "VERIFIED",
+            verification_status: ev.verificationStatus ?? "UNVERIFIED",
             client_summary: ev.notes,
             action_taken: ev.inspectionSummary ?? null,
             approved_by: ctx!.userId,
@@ -1110,15 +1164,39 @@ async function runSync(): Promise<SyncAllResult> {
       const now = nowIso();
       const unsyncedChecks = (await listFacilityChecks()).filter((c) => c.syncedAtUtc == null);
       if (unsyncedChecks.length > 0) {
-        const failed = await upsertRows(
-          "facility_checks",
-          unsyncedChecks.map((c) => map.facilityCheckToRow(c, companyId)),
-          { onConflict: "id" },
-        );
-        for (const c of unsyncedChecks) {
-          if (!failed.has(c.id)) {
-            await db.facilityChecks.update(c.id, { syncedAtUtc: now });
-            result.pushed += 1;
+        if (role === "GUARD") {
+          // H5: GUARD uploads use plain .insert() (23505 duplicate = synced) and enforce published_to_client: false.
+          const tableApi = supabase!.from("facility_checks") as any;
+          for (const c of unsyncedChecks) {
+            const payload = { ...map.facilityCheckToRow(c, companyId), published_to_client: false };
+            let err: any = null;
+            try {
+              if (typeof tableApi.insert === "function") {
+                err = (await tableApi.insert(payload))?.error ?? null;
+              } else {
+                err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+              }
+            } catch (e) {
+              err = e;
+            }
+            if (!err || err.code === "23505") {
+              await db.facilityChecks.update(c.id, { syncedAtUtc: now, publishedToClient: false });
+              result.pushed += 1;
+            } else {
+              result.errors.push(`facility_checks: ${err.message || String(err)}`);
+            }
+          }
+        } else {
+          const failed = await upsertRows(
+            "facility_checks",
+            unsyncedChecks.map((c) => map.facilityCheckToRow(c, companyId)),
+            { onConflict: "id" },
+          );
+          for (const c of unsyncedChecks) {
+            if (!failed.has(c.id)) {
+              await db.facilityChecks.update(c.id, { syncedAtUtc: now });
+              result.pushed += 1;
+            }
           }
         }
       }

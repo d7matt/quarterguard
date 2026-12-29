@@ -296,4 +296,14 @@ export async function countUnsentLocalRecords(): Promise<number> {
 export async function wipeLocalCompanyData(): Promise<void> {
   const db = await initDatabase();
   await Promise.all(db.tables.map((t) => t.clear()));
+  if (typeof localStorage !== "undefined") {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("zamu_audit_")) keysToRemove.push(k);
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  }
 }

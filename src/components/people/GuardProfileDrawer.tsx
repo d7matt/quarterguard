@@ -90,6 +90,15 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
     }
   }, [guard, tab]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open || !guard) return null;
 
   const vettingExpiry = guard.vettingExpiryDate ? new Date(guard.vettingExpiryDate) : null;
@@ -109,7 +118,13 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
       : "text-emerald-600";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${guard.name} profile`}
+    >
       <div
         className="w-full max-w-2xl bg-white rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}

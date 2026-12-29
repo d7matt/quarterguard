@@ -36,14 +36,32 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
     return () => { isMounted = false; };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const phone = getWhatsAppNumberForRole(role as any);
   const msg = `🚨 *QuarterGuard V3.2 Command Desk*\n• Role: ${role}\n• User: ${ctx?.email ?? "Demo"}\n• Site: ${ctx?.membership?.zoneId ?? "N/A"}\n• GPS: ${gps || "capturing..."}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command Center"
+    >
+      <div
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-navy-950">Command Center</h3>
           <button

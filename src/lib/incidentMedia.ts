@@ -47,8 +47,11 @@ export async function uploadIncidentPhoto(
       .upload(path, blob, { contentType: blob.type, upsert: true });
     if (error) return undefined;
 
-    const { data } = supabase.storage.from(INCIDENT_PHOTOS_BUCKET).getPublicUrl(path);
-    return data?.publicUrl || path;
+    const { data, error: signErr } = await supabase.storage
+      .from(INCIDENT_PHOTOS_BUCKET)
+      .createSignedUrl(path, 3600);
+    if (signErr) return path;
+    return data?.signedUrl || path;
   } catch {
     return undefined;
   }

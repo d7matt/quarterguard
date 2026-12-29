@@ -568,6 +568,10 @@
     "type": "timestamp with time zone",
     "required": false
    },
+   "photo_url": {
+    "type": "text",
+    "required": false
+   },
    "lng": {
     "type": "double precision",
     "required": false

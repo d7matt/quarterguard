@@ -460,7 +460,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
                   setBackupNotice("Could not export backup JSON.");
                 }
               }}
-              className="rounded-xl bg-amber-700 px-3 py-2 text-xs font-bold text-white min-h-[40px]"
+              className="rounded-xl bg-amber-700 px-3 py-2 text-xs font-bold text-white min-h-[48px]"
             >
               Export Local Backup JSON
             </button>
@@ -477,7 +477,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
                   setSignOutBlockedCount(null);
                 }
               }}
-              className="rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-900 min-h-[40px]"
+              className="rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-900 min-h-[48px]"
             >
               Retry Sync &amp; Sign Out
             </button>
@@ -500,7 +500,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
               setSignOutBlockedCount(null);
             }
           }}
-          className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[44px] disabled:opacity-60"
+          className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[48px] disabled:opacity-60"
         >
           {signingOut ? "Syncing before Sign Out…" : "Sign Out"}
         </button>

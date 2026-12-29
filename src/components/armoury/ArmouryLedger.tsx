@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listGuards } from "../../storage/repositories/guards";
 import { listSites } from "../../storage/repositories/sites";
-import { createArmouryLog, listArmouryLogs, updateArmouryLog } from "../../storage/repositories/armoury";
+import { createArmouryLog, listArmouryLogs } from "../../storage/repositories/armoury";
 import type { Guard, Site, ArmouryLog } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { nowIso } from "../../lib/id";
@@ -71,11 +71,20 @@ export function ArmouryLedger() {
 
   async function handleReturn(log: ArmouryLog, returnedRounds: number) {
     const status = returnedRounds === log.roundsIssued ? 'RETURNED' : 'DISCREPANCY';
-    await updateArmouryLog(log.id, {
+    await createArmouryLog({
+      guardId: log.guardId,
+      siteId: log.siteId,
+      weaponSerial: log.weaponSerial,
+      roundsIssued: log.roundsIssued,
+      issuedAtUtc: nowIso(),
       roundsReturned: returnedRounds,
       returnedAtUtc: nowIso(),
       status,
-      notes: status === 'DISCREPANCY' ? `Returned ${returnedRounds} instead of ${log.roundsIssued}` : undefined
+      assetLocked: log.assetLocked,
+      policeCaseRef: log.policeCaseRef,
+      notes: status === 'DISCREPANCY'
+        ? `Returned ${returnedRounds} instead of ${log.roundsIssued} (ref ${log.id})`
+        : `Returned in full (ref ${log.id})`,
     });
     loadData();
   }
@@ -106,11 +115,17 @@ export function ArmouryLedger() {
     try {
       setReportingLost(true);
       setLostError(null);
-      await updateArmouryLog(target.id, {
+      await createArmouryLog({
+        guardId: target.guardId,
+        siteId: target.siteId,
+        weaponSerial: target.weaponSerial,
+        roundsIssued: target.roundsIssued,
+        issuedAtUtc: nowIso(),
+        status: target.status,
         assetLocked: true,
         policeCaseRef: policeCaseRef.trim(),
         conditionPhotoDataUrl: lostConditionPhoto,
-        notes: `REPORTED LOST/STOLEN — Police/OB Case: ${policeCaseRef.trim()}. Serial locked.`,
+        notes: `REPORTED LOST/STOLEN — Police/OB Case: ${policeCaseRef.trim()}. Serial locked. (ref ${target.id})`,
       });
       setLostSuccess(true);
       loadData();
@@ -127,15 +142,25 @@ export function ArmouryLedger() {
     }
   }
 
-  const activeLogs = logs.filter(l => l.status === 'ISSUED' || l.status === 'OVERDUE').map(log => {
-    // Auto-flag OVERDUE if past 07:00 local time
-    const now = new Date();
-    const isPast0700 = now.getHours() >= 7;
-    if (log.status === 'ISSUED' && isPast0700) {
-      return { ...log, status: 'OVERDUE' as const };
+  // Append-only ledger: only the latest row per weaponSerial determines whether it is currently out.
+  const latestBySerial = new Map<string, ArmouryLog>();
+  for (const log of logs) {
+    const prev = latestBySerial.get(log.weaponSerial);
+    if (!prev || new Date(log.issuedAtUtc).getTime() >= new Date(prev.issuedAtUtc).getTime()) {
+      latestBySerial.set(log.weaponSerial, log);
     }
-    return log;
-  });
+  }
+  const activeLogs = Array.from(latestBySerial.values())
+    .filter(l => l.status === 'ISSUED' || l.status === 'OVERDUE')
+    .map(log => {
+      // Auto-flag OVERDUE if past 07:00 local time
+      const now = new Date();
+      const isPast0700 = now.getHours() >= 7;
+      if (log.status === 'ISSUED' && isPast0700) {
+        return { ...log, status: 'OVERDUE' as const };
+      }
+      return log;
+    });
 
   return (
     <div className="space-y-8">

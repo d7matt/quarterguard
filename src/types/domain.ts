@@ -204,6 +204,7 @@ export interface PublishedClientEvent {
   notes: string;
   category?: string; // For incidents
   inspectionSummary?: string; // Sanitized inspection info
+  verificationStatus?: string;
 }
 
 export interface ClientNotification {

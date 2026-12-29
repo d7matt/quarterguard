@@ -117,9 +117,10 @@ export function DigitalOccurrenceBook({ initialSiteId }: DigitalOccurrenceBookPr
               Site Logbook
             </label>
             <select
+              aria-label="Site Logbook"
               value={selectedSiteId}
               onChange={(e) => setSelectedSiteId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-navy-950"
+              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-navy-950"
             >
               {sites.length === 0 && <option value="">No sites available</option>}
               {sites.map((s) => (
@@ -168,9 +169,10 @@ export function DigitalOccurrenceBook({ initialSiteId }: DigitalOccurrenceBookPr
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Entry Type</label>
             <select
+              aria-label="Entry Type"
               value={entryType}
               onChange={(e) => setEntryType(e.target.value as OccurrenceBookEntryType)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               {ENTRY_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>

@@ -548,7 +548,9 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
           <p className="text-xs font-bold text-slate-500 uppercase">Active Sites & Contracts</p>
           <p className="text-2xl font-black text-navy-950 mt-1">{contracts.length}</p>
-          <p className="text-xs text-emerald-600 font-semibold mt-0.5">Services Active</p>
+          <p className={`text-xs font-semibold mt-0.5 ${contracts.length === 0 ? "text-slate-500" : "text-emerald-600"}`}>
+            {contracts.length === 0 ? "No sites linked yet" : "Services Active"}
+          </p>
         </div>
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
           <p className="text-xs font-bold text-slate-500 uppercase">Published Verified Events</p>

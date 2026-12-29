@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getAuthContext, setLocalRole, signOut, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role, activateDemoSandbox } from "../../lib/auth";
 import { CloudLoginModal } from "./CloudLoginModal";
 import { GuardPortal } from "../guard/GuardPortal";
@@ -10,10 +10,18 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
   const ctx = getAuthContext();
   const supabaseAuth = isSupabaseAuthenticated();
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   if (mode === "cloud") {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Staff Cloud Sign In">
+        <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl">
           <CloudLoginModal onClose={() => { setMode("menu"); onClose(); }} />
         </div>
       </div>
@@ -22,7 +30,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
 
   if (mode === "guard") {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Guard Portal">
         <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl my-8">
           <GuardPortal onExit={() => { setMode("menu"); onClose(); }} />
         </div>
@@ -39,7 +47,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
       return null;
     }
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Select Demo Role">
         <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-4">
           <h3 className="text-lg font-bold text-navy-950">Select Demo Role</h3>
           <p className="text-xs text-slate-500">Demo Sandbox only — available while not signed into Supabase.</p>
@@ -77,7 +85,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Sign In and Role Management">
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-5">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-navy-950">Sign In &amp; Role Management</h3>

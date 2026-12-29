@@ -42,6 +42,8 @@ const LOCAL_CLOUD_AUTH_COMPANY = "zamu_cloud_auth_company";
 const LOCAL_CLOUD_AUTH_CLIENT = "zamu_cloud_auth_client";
 const LOCAL_CLOUD_AUTH_REGION = "zamu_cloud_auth_region";
 const LOCAL_CLOUD_AUTH_ZONE = "zamu_cloud_auth_zone";
+const LOCAL_CLOUD_AUTH_REGIONS = "zamu_cloud_auth_regions";
+const LOCAL_CLOUD_AUTH_ZONES = "zamu_cloud_auth_zones";
 const LOCAL_CLOUD_AUTH_EMAIL = "zamu_cloud_auth_email";
 const LOCAL_CLOUD_AUTH_PLATFORM_ADMIN = "zamu_cloud_auth_platform_admin";
 
@@ -72,15 +74,24 @@ export function getAuthContext(): AuthContext | null {
         clientId: localStorage.getItem(LOCAL_CLOUD_AUTH_CLIENT) || null,
         isPlatformAdmin: false,
       },
-      regions: [
-        { id: "reg-kampala", name: "Kampala Central" },
-        { id: "reg-ent", name: "Entebbe / Wakiso" },
-      ],
-      zones: [
-        { id: "zn-ntinda", regionId: "reg-kampala", name: "Ntinda / Nakawa" },
-        { id: "zn-kololo", regionId: "reg-kampala", name: "Kololo / Nakasero" },
-        { id: "zn-namanve", regionId: "reg-ent", name: "Namanve Industrial" },
-      ],
+      regions: (() => {
+        try {
+          const saved = localStorage.getItem(LOCAL_CLOUD_AUTH_REGIONS);
+          if (saved) return JSON.parse(saved) as { id: string; name: string }[];
+        } catch {
+          // ignore malformed cache
+        }
+        return [];
+      })(),
+      zones: (() => {
+        try {
+          const saved = localStorage.getItem(LOCAL_CLOUD_AUTH_ZONES);
+          if (saved) return JSON.parse(saved) as { id: string; regionId: string; name: string }[];
+        } catch {
+          // ignore malformed cache
+        }
+        return [];
+      })(),
       isSupabaseAuthenticated: true,
       isPlatformAdmin: false,
     };
@@ -149,6 +160,8 @@ export function clearCloudAuthContext() {
   localStorage.removeItem(LOCAL_CLOUD_AUTH_CLIENT);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_REGION);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONE);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_REGIONS);
+  localStorage.removeItem(LOCAL_CLOUD_AUTH_ZONES);
   localStorage.removeItem(LOCAL_CLOUD_AUTH_PLATFORM_ADMIN);
   current = null;
 }
@@ -431,6 +444,8 @@ export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, context.email);
       localStorage.setItem(LOCAL_CLOUD_AUTH_USER, user.id);
+      localStorage.setItem(LOCAL_CLOUD_AUTH_REGIONS, JSON.stringify(context.regions));
+      localStorage.setItem(LOCAL_CLOUD_AUTH_ZONES, JSON.stringify(context.zones));
     }
     current = context;
     listeners.forEach((notify) => notify(context));

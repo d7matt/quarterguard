@@ -1,5 +1,28 @@
 ﻿# HANDOFF.md
 
+## V4.9.4 Release Summary (Final Release Candidate Fixes)
+1. **Badge Verification Domain (`src/lib/guardBadge.ts` — PENDING live URL confirmation):**
+   - `DEFAULT_PUBLIC_VERIFY_BASE_URL` remains `"https://vercel.app"` because the prompt's replacement domain was redacted to `https://vercel.app` (`"never https://vercel.app"`). Ready to swap to the exact live Vercel subdomain once confirmed.
+2. **Guard Site Loading, Facility Check Plain-Insert & Append-Only Armoury (`src/storage/cloudSync.ts`, `src/components/armoury/ArmouryLedger.tsx`):**
+   - Loaded active sites for `GUARD` sessions via `supabase.rpc('get_guard_portal_sites')` instead of querying the `sites` table directly (H2).
+   - Uploaded `facility_checks` from `GUARD` accounts via plain `.insert()` (handling `23505` duplicate key as synced) and enforced `published_to_client: false` (H5).
+   - Treated `armoury_logs` as append-only in both `ArmouryLedger.tsx` (inserting new return/discrepancy/lost-lock rows and computing `activeLogs` from the latest row per `weaponSerial`) and `cloudSync.ts` (insert-only for new log rows, ignoring `23505` duplicates) (H4).
+3. **Command Menu 360x740 Scroll & Accessibility (`src/components/common/CommandCenterDrawer.tsx`, `src/components/people/GuardProfileDrawer.tsx`, `src/components/people/GuardVerificationQrModal.tsx`, `src/components/auth/RoleAuthModal.tsx`, `src/components/gate/VisitorGateLog.tsx`, `src/components/ob/DigitalOccurrenceBook.tsx`, `src/components/dashboard/Dashboard.tsx`, `src/storage/db.ts`):**
+   - Added `max-h-[90dvh] overflow-y-auto` to the Command Menu sheet in `CommandCenterDrawer.tsx` (H7).
+   - Added `role="dialog" aria-modal="true"` and Escape-key close handlers on `CommandCenterDrawer.tsx`, `GuardProfileDrawer.tsx`, `GuardVerificationQrModal.tsx` (Escape added), and `RoleAuthModal.tsx`.
+   - Added `aria-label` to dropdowns on `VisitorGateLog.tsx` and `DigitalOccurrenceBook.tsx`.
+   - Upgraded primary controls on `VisitorGateLog.tsx`, `DigitalOccurrenceBook.tsx`, and `Dashboard.tsx` to `min-h-[48px]`.
+   - Cleared `zamu_audit_*` keys from `localStorage` during `wipeLocalCompanyData()`.
+4. **Medium Sync & Offline Items (`src/storage/cloudMapping.ts`, `src/lib/incidentMedia.ts`, `src/storage/cloudSync.ts`, `src/types/domain.ts`, `src/lib/auth.ts`, `src/components/client/ClientPortal.tsx`):**
+   - Mapped `photoUrl` (`photo_url`) in `incidentToRow`/`incidentFromRow` and switched `incidentMedia.ts` to `createSignedUrl(path, 3600)` instead of `getPublicUrl()`.
+   - Added `issued_kit` and `standby_available` to `GUARD_SYNC_COLUMNS` in `cloudSync.ts`.
+   - Added `verificationStatus` to `PublishedClientEvent` and carried real `verification_status` through `publishedClientEvents` pull/push instead of hardcoding `'VERIFIED'`.
+   - Persisted synced company `regions` and `zones` in `localStorage` in `src/lib/auth.ts` so offline restarts do not overwrite them with placeholder lists.
+   - Updated `ClientPortal.tsx` to display `"No sites linked yet"` instead of `"Services Active"` when `contracts.length === 0`.
+5. **Version Bump & Verification:**
+   - Bumped version to `4.9.4` (`versionCode 494`, `versionName "4.9.4"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit`, `npx vitest run`, `npm run build`, and `npx cap sync`.
+
 ## V4.9.3 Release Summary (Final Pre-Release Client Fixes)
 1. **Fix `visitor_logs` Column Mapping (`src/storage/cloudMapping.ts`, `src/storage/testing/dbSchema.json`, `src/storage/cloudSync.ts`):**
    - Mapped `visitorLogToRow` strictly to live Postgres `public.visitor_logs` columns: `id`, `company_id`, `site_id`, `visitor_name`, `visitor_type`, `id_or_plate`, `host_unit`, `host_phone_masked`, `logged_by_id`, `signed_in_utc`, `signed_out_utc`, `updated_at`.

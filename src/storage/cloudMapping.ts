@@ -176,6 +176,7 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
   reported_by_id: i.reportedById ?? userId,
   // Stays empty until someone approves a client-safe wording.
   client_safe_summary: null,
+  photo_url: i.photoUrl ?? null,
   updated_at: i.updatedAt ?? i.createdAt ?? i.occurredAtUtc,
 });
 
@@ -190,6 +191,7 @@ export const incidentFromRow = (r: Row): StructuredIncident => {
     category: r.category,
     summary,
     actionTaken,
+    photoUrl: opt(r.photo_url),
     clientNotified: false,
     clientSafeSummary: r.client_safe_summary ?? "",
     schemaVersion: 1,
