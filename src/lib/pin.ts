@@ -6,7 +6,10 @@
 export const PIN_PBKDF2_ITERATIONS = 100_000;
 export const PIN_PBKDF2_PREFIX = "pbkdf2_sha256$";
 export const PIN_MAX_WRONG_ATTEMPTS = 5;
-export const PIN_LOCKOUT_MS = 60 * 1000;
+export const PIN_LOCKOUT_MS = 5 * 60 * 1000;
+export const PIN_LOCKOUT_LEVEL_1_MS = 5 * 60 * 1000; // 5m
+export const PIN_LOCKOUT_LEVEL_2_MS = 30 * 60 * 1000; // 30m
+export const PIN_LOCKOUT_LEVEL_3_MS = 4 * 60 * 60 * 1000; // 4h
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -141,18 +144,39 @@ export function getPinLockoutRemainingSec(guardId: string): number {
   return Math.ceil((until - Date.now()) / 1000);
 }
 
+export function getEscalatingLockoutMs(wrongCount: number): number | null {
+  if (wrongCount >= 15) return PIN_LOCKOUT_LEVEL_3_MS;
+  if (wrongCount >= 10) return PIN_LOCKOUT_LEVEL_2_MS;
+  if (wrongCount >= PIN_MAX_WRONG_ATTEMPTS) return PIN_LOCKOUT_LEVEL_1_MS;
+  return null;
+}
+
+export function formatLockoutDuration(ms: number): string {
+  if (ms >= 60 * 60 * 1000) return `${Math.round(ms / (60 * 60 * 1000))}h`;
+  if (ms >= 60 * 1000) return `${Math.round(ms / (60 * 1000))}m`;
+  return `${Math.ceil(ms / 1000)}s`;
+}
+
 export function recordFailedPinAttempt(guardId: string): {
   wrongCount: number;
   lockedUntil: number | null;
+  lockoutMs: number | null;
 } {
   const wrongCount = getPinWrongCount(guardId) + 1;
   setPinWrongCount(guardId, wrongCount);
-  if (wrongCount >= PIN_MAX_WRONG_ATTEMPTS) {
-    const lockedUntil = Date.now() + PIN_LOCKOUT_MS;
+  const lockoutMs = getEscalatingLockoutMs(wrongCount);
+  if (lockoutMs !== null && wrongCount % PIN_MAX_WRONG_ATTEMPTS === 0) {
+    const lockedUntil = Date.now() + lockoutMs;
     setPinLockoutUntil(guardId, lockedUntil);
-    return { wrongCount, lockedUntil };
+    return { wrongCount, lockedUntil, lockoutMs };
   }
-  return { wrongCount, lockedUntil: null };
+  const existingUntil = getPinLockoutUntil(guardId);
+  if (lockoutMs !== null && existingUntil <= Date.now()) {
+    const lockedUntil = Date.now() + lockoutMs;
+    setPinLockoutUntil(guardId, lockedUntil);
+    return { wrongCount, lockedUntil, lockoutMs };
+  }
+  return { wrongCount, lockedUntil: null, lockoutMs: null };
 }
 
 export function clearPinAttempts(guardId: string): void {

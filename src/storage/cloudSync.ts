@@ -114,12 +114,15 @@ export async function countUnsynced(): Promise<number> {
 const OPTIONAL_NEW_COLUMNS = new Set([
   "specialization",
   "career_rank",
+  "parade_cutoff_local",
+  "updated_at",
+]);
+
+const PROTECTED_SCHEMA_COLUMNS = new Set([
   "monthly_rate_ugx",
   "monthly_guard_wage_cost_ugx",
   "monthly_kit_overhead_ugx",
-  "parade_cutoff_local",
   "personal_phone",
-  "updated_at",
 ]);
 
 function extractMissingColumn(err: any): string | null {
@@ -154,6 +157,11 @@ export async function upsertRows(
       }
       if (!error) return null;
       const missingCol = extractMissingColumn(error);
+      if (missingCol && PROTECTED_SCHEMA_COLUMNS.has(missingCol)) {
+        return new Error(
+          `Schema warning on ${table}: required column '${missingCol}' is missing on the server. Apply latest DB migration before syncing this field.`,
+        );
+      }
       if (missingCol && OPTIONAL_NEW_COLUMNS.has(missingCol)) {
         payload = payload.map((row) => {
           const copy = { ...row };
@@ -414,12 +422,26 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
   const db = await getDatabase();
   const now = nowIso();
 
-  // Pull the client's assigned sites so site pickers & names work on CLIENT devices.
+  // V5.0.0: Pull the client's assigned sites via get_client_portal_sites RPC (with table fallback).
   try {
-    for (const r of await fetchAll("sites", "client_id", clientId)) {
-      const existing = await db.sites.get(r.id);
-      await db.sites.put({ ...map.siteFromRow(r, existing), syncedAtUtc: now } as any);
-      result.pulled += 1;
+    let loadedViaRpc = false;
+    if (typeof (supabase as any)?.rpc === "function") {
+      const { data: rpcSites, error: rpcErr } = await (supabase as any).rpc("get_client_portal_sites");
+      if (!rpcErr && Array.isArray(rpcSites)) {
+        for (const r of rpcSites) {
+          const existing = await db.sites.get(r.id);
+          await db.sites.put({ ...map.siteFromRow(r, existing), syncedAtUtc: now } as any);
+          result.pulled += 1;
+        }
+        loadedViaRpc = true;
+      }
+    }
+    if (!loadedViaRpc) {
+      for (const r of await fetchAll("sites", "client_id", clientId)) {
+        const existing = await db.sites.get(r.id);
+        await db.sites.put({ ...map.siteFromRow(r, existing), syncedAtUtc: now } as any);
+        result.pulled += 1;
+      }
     }
   } catch {
     // Non-fatal: older schemas/RLS may restrict sites reads.
@@ -611,10 +633,76 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
   }
 }
 
+const PATROL_SEQ_CURSOR_KEY = (companyId: string) => `zamu_last_patrol_seq:${companyId}`;
+const PATROL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function readPatrolServerSeqCursor(companyId: string): number | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(PATROL_SEQ_CURSOR_KEY(companyId));
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePatrolServerSeqCursor(companyId: string, seq: number): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(PATROL_SEQ_CURSOR_KEY(companyId), String(seq));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+async function fetchPatrolEventsIncremental(companyId: string): Promise<{ rows: any[]; maxSeq: number | null }> {
+  const cursor = readPatrolServerSeqCursor(companyId);
+  const cutoffIso = new Date(Date.now() - PATROL_RETENTION_MS).toISOString();
+  const rows: any[] = [];
+  let maxSeq: number | null = cursor;
+
+  for (let from = 0; ; from += PAGE) {
+    let q: any = supabase!.from("patrol_events").select("*").eq("company_id", companyId);
+    let usedCursorOrCutoff = false;
+
+    if (cursor !== null && typeof q.gt === "function") {
+      q = q.gt("server_seq", cursor);
+      usedCursorOrCutoff = true;
+    } else if (cursor === null && typeof q.gte === "function") {
+      q = q.gte("device_timestamp_utc", cutoffIso);
+      usedCursorOrCutoff = true;
+    }
+
+    if (typeof q.order === "function") {
+      q = q.order(usedCursorOrCutoff && cursor !== null ? "server_seq" : "event_id", { ascending: true });
+    }
+
+    const { data, error } = await q.range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    if (!data?.length) break;
+
+    for (const row of data) {
+      rows.push(row);
+      const seqNum = typeof row.server_seq === "number" ? row.server_seq : Number.parseInt(String(row.server_seq ?? ""), 10);
+      if (Number.isFinite(seqNum) && (maxSeq === null || seqNum > maxSeq)) {
+        maxSeq = seqNum;
+      }
+    }
+
+    if (data.length < PAGE) break;
+  }
+
+  return { rows, maxSeq };
+}
+
 async function pullEvents(companyId: string, result: SyncAllResult) {
   const db = await getDatabase();
   const now = nowIso();
-  for (const row of await fetchAll("patrol_events", "company_id", companyId, "event_id")) {
+  const { rows, maxSeq } = await fetchPatrolEventsIncremental(companyId);
+
+  for (const row of rows) {
     if (isWelfareRow(row)) {
       await saveRemoteWelfare(row);
       continue;
@@ -623,6 +711,28 @@ async function pullEvents(companyId: string, result: SyncAllResult) {
     if (await db.logs.get(row.event_id)) continue;
     await db.logs.put(map.eventFromRow(row, now) as any);
     result.pulled += 1;
+  }
+
+  if (maxSeq !== null) {
+    writePatrolServerSeqCursor(companyId, maxSeq);
+  }
+
+  // Prune ONLY synced local patrol logs older than 30 days to keep IndexedDB fast.
+  try {
+    const cutoffMs = Date.now() - PATROL_RETENTION_MS;
+    const allLogs = await db.logs.toArray();
+    const staleSyncedIds = allLogs
+      .filter((l: any) => {
+        if (!l.syncedAtUtc) return false;
+        const ts = new Date(l.timestampUtc ?? 0).getTime();
+        return Number.isFinite(ts) && ts > 0 && ts < cutoffMs;
+      })
+      .map((l: any) => l.id);
+    if (staleSyncedIds.length > 0) {
+      await db.logs.bulkDelete(staleSyncedIds);
+    }
+  } catch {
+    // Non-fatal: skip pruning if Dexie query fails.
   }
 }
 
@@ -872,7 +982,7 @@ async function runSync(): Promise<SyncAllResult> {
         row.status !== "PENDING" ? map.leaveFromRow(row, old) : old && old.status !== "PENDING" ? old : map.leaveFromRow(row, old) });
     await step("client_tickets", () => syncTickets(companyId, role, null, result));
 
-    // H4, M6: Sync visitor_logs (GUARD uses plain .insert()) and surface errors clearly.
+    // V5.0.0: GUARD inserts unsigned-out visitors via .insert(), and updates signed-out visitors via .update().
     await step("visitor_logs", async () => {
       if (role === "GUARD") {
         const unsyncedVisitors = (await db.visitorLogs.toArray()).filter((v: any) => !v.syncedAtUtc);
@@ -880,9 +990,19 @@ async function runSync(): Promise<SyncAllResult> {
         const tableApi = supabase!.from("visitor_logs") as any;
         for (const v of unsyncedVisitors) {
           const payload = map.visitorLogToRow(v, companyId, ctx!.userId);
+          const isSignedOut = Boolean(payload.signed_out_utc);
           let err: any = null;
           try {
-            if (typeof tableApi.insert === "function") {
+            if (isSignedOut && typeof tableApi.update === "function") {
+              const updateRes = await tableApi
+                .update({
+                  signed_out_utc: payload.signed_out_utc,
+                  updated_at: payload.updated_at,
+                })
+                .eq("id", v.id)
+                .eq("company_id", companyId);
+              err = updateRes?.error ?? null;
+            } else if (typeof tableApi.insert === "function") {
               err = (await tableApi.insert(payload))?.error ?? null;
             } else {
               err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;

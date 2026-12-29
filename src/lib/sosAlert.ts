@@ -21,9 +21,11 @@ import { getDatabase } from "../storage/db";
 import { eventToRow, toRemoteRapidResponse } from "../storage/cloudMapping";
 import type { CheckInLog, Guard, RapidResponseDispatch, Site } from "../types/domain";
 
-export const SOS_GPS_TIMEOUT_MS = 3000;
+export const SOS_GPS_TIMEOUT_MS = 1000;
+export const SOS_CLOUD_TIMEOUT_MS = 5000;
 export const SOS_BANNER_UPLOADED = "EMERGENCY SOS SENT TO COMMAND HUB";
 export const SOS_BANNER_OFFLINE = "SOS QUEUED OFFLINE — OPENING SMS / 999 BACKUP";
+export const SOS_BANNER_SENDING = "SOS SAVED — SENDING TO COMMAND HUB...";
 
 const DISPATCH_ALLOWED_ROLES = new Set([
   "DIRECTOR",
@@ -41,6 +43,8 @@ export interface TriggerSosParams {
   dutyOfficerPhone?: string | null;
   /** Optional extra CC line appended to the SMS backup body. */
   ccLine?: string;
+  /** Optional callback fired when background cloud upload completes. */
+  onCloudResult?: (result: { uploaded: boolean; dispatchId: string | null; bannerMessage: string }) => void;
 }
 
 export interface TriggerSosResult {
@@ -54,6 +58,7 @@ export interface TriggerSosResult {
   lng: number | null;
   accuracyMeters: number | null;
   gpsSource: "GPS" | "SITE_FALLBACK" | "NONE";
+  cloudPromise?: Promise<{ uploaded: boolean; dispatchId: string | null; bannerMessage: string }>;
 }
 
 function isBrowserOnline(): boolean {
@@ -99,7 +104,7 @@ async function captureBestAvailableLocation(site?: Site | null): Promise<Capture
         navigator.geolocation.getCurrentPosition(
           (position) => finish(position),
           () => finish(null),
-          { enableHighAccuracy: true, timeout: SOS_GPS_TIMEOUT_MS, maximumAge: 15000 },
+          { enableHighAccuracy: false, timeout: SOS_GPS_TIMEOUT_MS, maximumAge: 60000 },
         );
       } catch {
         finish(null);
@@ -145,6 +150,27 @@ export function buildSosSmsBody(params: {
   return params.ccLine ? `${base}\n${params.ccLine}` : base;
 }
 
+async function withAbortTimeout<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work(controller.signal),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`SOS cloud request timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promise<TriggerSosResult> {
   const timestamp = nowIso();
   const eventId = createId();
@@ -154,7 +180,7 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
   const companyId = membership?.companyId ?? "comp-demo";
   const deviceId = getDeviceId();
 
-  // 1. Capture best available location (non-blocking, <= 3s timeout).
+  // 1. Capture best available location (cached/site coords immediately, max 1,000ms GPS timeout).
   const loc = await captureBestAvailableLocation(params.site);
 
   // 2. Write high-priority local Dexie PatrolEvent row (stored in db.logs for syncAll()).
@@ -165,7 +191,7 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
     ? lastLog.eventHash
     : await genesisHash(companyId, deviceId);
 
-  const siteId = params.site?.id ?? "";
+  const siteId: string | null = params.site?.id ? params.site.id : null;
   const guardId = params.guard?.id ?? params.triggeredById;
 
   const eventHash = await eventHashOf([
@@ -176,7 +202,7 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
     deviceId,
     sequenceNumber,
     prevEventHash,
-    siteId,
+    siteId ?? "",
     params.site?.revision ?? 1,
     guardId,
     timestamp,
@@ -191,9 +217,10 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
 
   const localLog: CheckInLog = {
     id: eventId,
-    siteId,
+    siteId: siteId as unknown as string,
     guardId,
     timestampUtc: timestamp,
+    deviceUploadUtc: timestamp,
     status: "EMERGENCY_SOS",
     kind: "SOS",
     locationMethod: loc.gpsSource === "GPS" ? "GPS" : "MANUAL",
@@ -222,109 +249,7 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
 
   await db.logs.add(localLog);
 
-  const canUpload =
-    Boolean(supabase) &&
-    isCloudConfigured() &&
-    isSupabaseAuthenticated() &&
-    isBrowserOnline() &&
-    Boolean(membership?.companyId);
-
-  let uploaded = false;
-
-  if (canUpload && supabase && membership) {
-    const cloudRow = eventToRow(
-      {
-        id: localLog.id,
-        siteId: localLog.siteId,
-        deviceId,
-        sequenceNumber: localLog.sequenceNumber,
-        prevEventHash: localLog.prevEventHash,
-        eventHash: localLog.eventHash,
-        kind: "SOS",
-        guardId: localLog.guardId,
-        timestampUtc: localLog.timestampUtc,
-        gps: localLog.gps,
-        verificationStatus: "UNVERIFIED",
-        fraudFlags: localLog.fraudFlags,
-        status: "EMERGENCY_SOS",
-        notes: localLog.notes,
-        source: "MANUAL_SITE",
-      },
-      {
-        companyId: membership.companyId,
-        regionId: membership.regionId,
-        zoneId: membership.zoneId,
-        clientId: membership.clientId,
-        deviceId,
-      },
-    );
-
-    try {
-      const { error } = await supabase.from("patrol_events").insert(cloudRow);
-      if (!error || error.code === "23505") {
-        uploaded = true;
-        await db.logs.update(eventId, {
-          syncedAtUtc: timestamp,
-          retryCount: 0,
-          lastSyncError: null,
-        } as any);
-      } else {
-        await db.logs.update(eventId, {
-          retryCount: 1,
-          lastSyncError: error.message || String(error),
-          syncedAtUtc: undefined,
-        } as any);
-      }
-    } catch (err) {
-      await db.logs.update(eventId, {
-        retryCount: 1,
-        lastSyncError: err instanceof Error ? err.message : String(err),
-        syncedAtUtc: undefined,
-      } as any);
-    }
-  }
-
-  // 3. Create Rapid Response Dispatch record when staff/supervisor role permits.
-  let dispatchId: string | null = null;
-  const effectiveRole = membership?.role ?? params.triggeredByRole;
-  if (DISPATCH_ALLOWED_ROLES.has(effectiveRole)) {
-    dispatchId = createId();
-    const dispatch: RapidResponseDispatch = {
-      id: dispatchId,
-      companyId,
-      regionId: params.site?.regionId ?? membership?.regionId ?? undefined,
-      zoneId: params.site?.zoneId ?? membership?.zoneId ?? undefined,
-      siteId: params.site?.id,
-      siteName: params.site?.name ?? "Emergency SOS Alert",
-      clientId: params.site?.clientId || undefined,
-      triggerSource: "SOS_PANIC",
-      vehicleCallsign: "PENDING",
-      crewLeaderName: params.guard?.name ?? "Unassigned",
-      alarmReceivedUtc: timestamp,
-      dispatchedUtc: timestamp,
-      targetSlaMinutes: 15,
-      status: "DISPATCHED",
-      sceneOutcome: "HOLD-TO-SOS PANIC TRIGGERED",
-      publishedToClient: false,
-      updatedAtUtc: timestamp,
-      syncedAtUtc: undefined,
-    };
-
-    try {
-      await db.rapidResponseDispatches.put(dispatch);
-      if (canUpload && supabase && membership) {
-        const remoteDispatch = toRemoteRapidResponse(dispatch, membership.companyId);
-        const { error } = await supabase.from("rapid_response_dispatches").insert(remoteDispatch);
-        if (!error || error.code === "23505") {
-          await db.rapidResponseDispatches.update(dispatchId, { syncedAtUtc: timestamp });
-        }
-      }
-    } catch {
-      // Non-fatal: dispatch remains queued locally in Dexie if table/network is unavailable.
-    }
-  }
-
-  // 4. Open SMS / 999 backup channel immediately after cloud dispatch.
+  // 3. Open prefilled SMS / 999 backup channel IMMEDIATELY after local save (< 100ms).
   const smsBody = buildSosSmsBody({
     site: params.site,
     guard: params.guard,
@@ -347,16 +272,173 @@ export async function triggerAutomaticSosAlert(params: TriggerSosParams): Promis
     }
   }
 
+  // Create Rapid Response Dispatch record locally before background cloud upload.
+  const effectiveRole = membership?.role ?? params.triggeredByRole;
+  let dispatchId: string | null = null;
+  let dispatch: RapidResponseDispatch | null = null;
+  if (DISPATCH_ALLOWED_ROLES.has(effectiveRole)) {
+    dispatchId = createId();
+    dispatch = {
+      id: dispatchId,
+      companyId,
+      regionId: params.site?.regionId ?? membership?.regionId ?? undefined,
+      zoneId: params.site?.zoneId ?? membership?.zoneId ?? undefined,
+      siteId: siteId ?? undefined,
+      siteName: params.site?.name ?? "Emergency SOS Alert",
+      clientId: params.site?.clientId || undefined,
+      triggerSource: "SOS_PANIC",
+      vehicleCallsign: "PENDING",
+      crewLeaderName: params.guard?.name ?? "Unassigned",
+      alarmReceivedUtc: timestamp,
+      dispatchedUtc: timestamp,
+      targetSlaMinutes: 15,
+      status: "DISPATCHED",
+      sceneOutcome: "HOLD-TO-SOS PANIC TRIGGERED",
+      publishedToClient: false,
+      updatedAtUtc: timestamp,
+      syncedAtUtc: undefined,
+    };
+    try {
+      await db.rapidResponseDispatches.put(dispatch);
+    } catch {
+      // Non-fatal: dispatch remains skipped if table unavailable.
+    }
+  }
+
+  const canUpload =
+    Boolean(supabase) &&
+    isCloudConfigured() &&
+    isSupabaseAuthenticated() &&
+    isBrowserOnline() &&
+    Boolean(membership?.companyId);
+
+  // 4. Run cloud patrol_events + rapid_response_dispatches inserts in background (5s timeout).
+  const cloudPromise = (async (): Promise<{
+    uploaded: boolean;
+    dispatchId: string | null;
+    bannerMessage: string;
+  }> => {
+    let uploaded = false;
+
+    if (canUpload && supabase && membership) {
+      const cloudRow = eventToRow(
+        {
+          id: localLog.id,
+          siteId,
+          deviceId,
+          sequenceNumber: localLog.sequenceNumber,
+          prevEventHash: localLog.prevEventHash,
+          eventHash: localLog.eventHash,
+          kind: "SOS",
+          guardId: localLog.guardId,
+          timestampUtc: localLog.timestampUtc,
+          deviceUploadUtc: timestamp,
+          gps: localLog.gps,
+          verificationStatus: "UNVERIFIED",
+          fraudFlags: localLog.fraudFlags,
+          status: "EMERGENCY_SOS",
+          notes: localLog.notes,
+          source: "MANUAL_SITE",
+        },
+        {
+          companyId: membership.companyId,
+          regionId: membership.regionId,
+          zoneId: membership.zoneId,
+          clientId: membership.clientId,
+          deviceId,
+        },
+      );
+
+      try {
+        const insertRes = await withAbortTimeout(async (signal) => {
+          const query = supabase!.from("patrol_events").insert(cloudRow);
+          if (typeof (query as any).abortSignal === "function") {
+            return await (query as any).abortSignal(signal);
+          }
+          return await query;
+        }, SOS_CLOUD_TIMEOUT_MS);
+
+        const error = insertRes?.error;
+        if (!error) {
+          uploaded = true;
+        } else if (error.code === "23505") {
+          // Verify that THIS exact SOS event row exists before confirming upload.
+          try {
+            const verifyRes = await withAbortTimeout(async (signal) => {
+              const q = supabase!
+                .from("patrol_events")
+                .select("event_id, kind, status")
+                .eq("event_id", eventId)
+                .maybeSingle();
+              if (typeof (q as any).abortSignal === "function") {
+                return await (q as any).abortSignal(signal);
+              }
+              return await q;
+            }, SOS_CLOUD_TIMEOUT_MS);
+            if (!verifyRes?.error && verifyRes?.data?.event_id === eventId) {
+              uploaded = true;
+            }
+          } catch {
+            uploaded = false;
+          }
+        }
+
+        if (uploaded) {
+          await db.logs.update(eventId, {
+            syncedAtUtc: timestamp,
+            retryCount: 0,
+            lastSyncError: null,
+          } as any);
+        } else {
+          await db.logs.update(eventId, {
+            retryCount: 1,
+            lastSyncError: error?.message || "23505 verification failed for SOS event",
+            syncedAtUtc: undefined,
+          } as any);
+        }
+      } catch (err) {
+        await db.logs.update(eventId, {
+          retryCount: 1,
+          lastSyncError: err instanceof Error ? err.message : String(err),
+          syncedAtUtc: undefined,
+        } as any);
+      }
+
+      if (dispatch && dispatchId) {
+        try {
+          const remoteDispatch = toRemoteRapidResponse(dispatch, membership.companyId);
+          const dispatchRes = await withAbortTimeout(async (signal) => {
+            const query = supabase!.from("rapid_response_dispatches").insert(remoteDispatch);
+            if (typeof (query as any).abortSignal === "function") {
+              return await (query as any).abortSignal(signal);
+            }
+            return await query;
+          }, SOS_CLOUD_TIMEOUT_MS);
+          if (!dispatchRes?.error || dispatchRes.error.code === "23505") {
+            await db.rapidResponseDispatches.update(dispatchId, { syncedAtUtc: timestamp });
+          }
+        } catch {
+          // Non-fatal: dispatch remains queued locally in Dexie.
+        }
+      }
+    }
+
+    const bannerMessage = uploaded ? SOS_BANNER_UPLOADED : SOS_BANNER_OFFLINE;
+    params.onCloudResult?.({ uploaded, dispatchId, bannerMessage });
+    return { uploaded, dispatchId, bannerMessage };
+  })();
+
   return {
     eventId,
     dispatchId,
-    uploaded,
-    bannerMessage: uploaded ? SOS_BANNER_UPLOADED : SOS_BANNER_OFFLINE,
+    uploaded: false,
+    bannerMessage: canUpload ? SOS_BANNER_SENDING : SOS_BANNER_OFFLINE,
     backupUrl,
     smsBody,
     lat: loc.lat,
     lng: loc.lng,
     accuracyMeters: loc.accuracyMeters,
     gpsSource: loc.gpsSource,
+    cloudPromise,
   };
 }

@@ -373,18 +373,46 @@ export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Pr
       if (msg.includes("lock") || msg.includes("too many") || msg.includes("attempt")) {
         return false;
       }
-      // On weak 2G/3G signal (network/timeout/fetch failure), fall back to cached local PBKDF2 verifier.
-      const isNetworkError =
-        !data &&
-        Boolean(error) &&
-        /network|fetch|timeout|timed out|offline|abort|econn/i.test(msg);
-      if (isNetworkError && hasLocalHash) {
-        return verifyPinHash(pin, localSalt, localHash);
+      // On weak 2G/3G signal (any !data && error, including Safari "Load failed" or timeout),
+      // fall back to the guard's cached local PBKDF2 verifier in Dexie.
+      if (!data && error) {
+        if (!hasLocalHash) {
+          try {
+            const db = await initDatabase();
+            const stored = await db.guards.get(guard.id);
+            if (stored?.pinSalt && stored?.pinHash) {
+              localSalt = stored.pinSalt;
+              localHash = stored.pinHash;
+              hasLocalHash = true;
+            }
+          } catch {
+            // Ignore Dexie read failure.
+          }
+        }
+        if (hasLocalHash) {
+          return verifyPinHash(pin, localSalt, localHash);
+        }
       }
-      // When online and the guard is already synced, do not bypass server error with local hash.
+      // When online and no local verifier is cached, reject.
       if (!isUnsyncedLocalGuard) return false;
     } catch {
-      // Network/RPC failure: only allow local PBKDF2 for unsynced newly-created local guards.
+      // Network/RPC failure (including Safari "Load failed" / AbortError): fall back to cached local PBKDF2 verifier.
+      if (!hasLocalHash) {
+        try {
+          const db = await initDatabase();
+          const stored = await db.guards.get(guard.id);
+          if (stored?.pinSalt && stored?.pinHash) {
+            localSalt = stored.pinSalt;
+            localHash = stored.pinHash;
+            hasLocalHash = true;
+          }
+        } catch {
+          // Ignore Dexie read failure.
+        }
+      }
+      if (hasLocalHash) {
+        return verifyPinHash(pin, localSalt, localHash);
+      }
       if (!isUnsyncedLocalGuard) return false;
     }
   }
@@ -420,9 +448,26 @@ export const verifyGuardPin = verifyGuardPinOnlineOrLocal;
  * platform-admin flags. Immediately clears stale privilege flags if the
  * session is missing, unverified, or inactive.
  */
+const LAST_ONLINE_VERIFIED_KEY = "zamu_last_online_verified_utc";
+export const OFFLINE_SESSION_MAX_MS = 72 * 60 * 60 * 1000;
+
+export function isOfflineSessionExpired(nowMs: number = Date.now()): boolean {
+  if (typeof localStorage === "undefined") return false;
+  const raw = localStorage.getItem(LAST_ONLINE_VERIFIED_KEY);
+  if (!raw) return false;
+  const lastMs = Date.parse(raw);
+  if (!Number.isFinite(lastMs)) return true;
+  return nowMs - lastMs > OFFLINE_SESSION_MAX_MS;
+}
+
 export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
   if (!supabase) return getAuthContext();
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (isOfflineSessionExpired()) {
+      clearCloudAuthContext();
+      listeners.forEach((notify) => notify(null));
+      return null;
+    }
     return getAuthContext();
   }
   try {
@@ -490,6 +535,7 @@ export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(LOCAL_CLOUD_AUTH_EMAIL, context.email);
       localStorage.setItem(LOCAL_CLOUD_AUTH_USER, user.id);
+      localStorage.setItem(LAST_ONLINE_VERIFIED_KEY, new Date().toISOString());
       localStorage.setItem(LOCAL_CLOUD_AUTH_REGIONS, JSON.stringify(context.regions));
       localStorage.setItem(LOCAL_CLOUD_AUTH_ZONES, JSON.stringify(context.zones));
     }

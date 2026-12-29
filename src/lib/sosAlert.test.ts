@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import "fake-indexeddb/auto";
 
 const insertSpy = vi.fn();
-const mockFrom = vi.fn(() => ({ insert: insertSpy }));
+const maybeSingleSpy = vi.fn();
+const selectEqSpy = vi.fn(() => ({ maybeSingle: maybeSingleSpy }));
+const selectSpy = vi.fn(() => ({ eq: selectEqSpy }));
+const mockFrom = vi.fn(() => ({ insert: insertSpy, select: selectSpy }));
 
 let mockOnline = true;
 let mockAuthenticated = true;
@@ -112,7 +115,7 @@ describe("triggerAutomaticSosAlert (V4.9.9)", () => {
     vi.useRealTimers();
   });
 
-  it("online Hold-to-SOS immediately inserts EMERGENCY_SOS into patrol_events and opens SMS backup", async () => {
+  it("online Hold-to-SOS immediately opens SMS backup, uploads EMERGENCY_SOS in background, and confirms", async () => {
     const res = await triggerAutomaticSosAlert({
       site: sampleSite,
       guard: sampleGuard,
@@ -121,10 +124,11 @@ describe("triggerAutomaticSosAlert (V4.9.9)", () => {
       dutyOfficerPhone: "+256700123456",
     });
 
-    expect(res.uploaded).toBe(true);
-    expect(res.bannerMessage).toBe(SOS_BANNER_UPLOADED);
     expect(res.backupUrl.startsWith("sms:+256700123456?body=")).toBe(true);
     expect(res.gpsSource).toBe("GPS");
+    const cloud = await res.cloudPromise;
+    expect(cloud?.uploaded).toBe(true);
+    expect(cloud?.bannerMessage).toBe(SOS_BANNER_UPLOADED);
 
     expect(mockFrom).toHaveBeenCalledWith("patrol_events");
     expect(insertSpy).toHaveBeenCalledWith(
@@ -150,6 +154,80 @@ describe("triggerAutomaticSosAlert (V4.9.9)", () => {
     expect(mockFrom).toHaveBeenCalledWith("rapid_response_dispatches");
   });
 
+  it("verifies exact event_id on 23505 collision before confirming SOS upload", async () => {
+    insertSpy.mockResolvedValueOnce({ error: { code: "23505", message: "duplicate key" } });
+    maybeSingleSpy.mockResolvedValueOnce({ data: null, error: null });
+
+    const missing = await triggerAutomaticSosAlert({
+      site: null,
+      guard: sampleGuard,
+      triggeredByRole: "GUARD",
+      triggeredById: sampleGuard.id,
+      dutyOfficerPhone: null,
+    });
+    const missingCloud = await missing.cloudPromise;
+    expect(missingCloud?.uploaded).toBe(false);
+    expect(missingCloud?.bannerMessage).toBe(SOS_BANNER_OFFLINE);
+    expect(selectSpy).toHaveBeenCalledWith("event_id, kind, status");
+    expect(selectEqSpy).toHaveBeenCalledWith("event_id", missing.eventId);
+
+    const db = await getDatabase();
+    const savedMissing = await db.logs.get(missing.eventId);
+    expect(savedMissing?.siteId).toBeNull();
+    expect(savedMissing?.deviceUploadUtc).toBeTruthy();
+    expect(savedMissing?.syncedAtUtc).toBeUndefined();
+
+    // Now simulate matching SOS row existing on server
+    insertSpy.mockResolvedValueOnce({ error: { code: "23505", message: "duplicate key" } });
+    const confirmed = await triggerAutomaticSosAlert({
+      site: null,
+      guard: sampleGuard,
+      triggeredByRole: "GUARD",
+      triggeredById: sampleGuard.id,
+      dutyOfficerPhone: null,
+    });
+    // Re-mock maybeSingle for second call before awaiting
+    maybeSingleSpy.mockResolvedValueOnce({
+      data: { event_id: confirmed.eventId, kind: "SOS", status: "EMERGENCY_SOS" },
+      error: null,
+    });
+    const confirmedCloud = await confirmed.cloudPromise;
+    expect(confirmedCloud?.uploaded).toBe(true);
+    expect(confirmedCloud?.bannerMessage).toBe(SOS_BANNER_UPLOADED);
+  });
+
+  it("applies escalating PIN lockouts (5m -> 30m -> 4h) without resetting across guard switches", async () => {
+    const { clearPinAttempts, recordFailedPinAttempt, getPinWrongCount, PIN_LOCKOUT_LEVEL_1_MS, PIN_LOCKOUT_LEVEL_2_MS, PIN_LOCKOUT_LEVEL_3_MS } = await import("./pin");
+    clearPinAttempts("g-test-1");
+    clearPinAttempts("g-test-2");
+
+    let last = { wrongCount: 0, lockedUntil: null as number | null, lockoutMs: null as number | null };
+    for (let i = 0; i < 5; i += 1) {
+      last = recordFailedPinAttempt("g-test-1");
+    }
+    expect(last.wrongCount).toBe(5);
+    expect(last.lockoutMs).toBe(PIN_LOCKOUT_LEVEL_1_MS);
+
+    // Switching to another guard does not reset g-test-1's failed attempts.
+    recordFailedPinAttempt("g-test-2");
+    expect(getPinWrongCount("g-test-1")).toBe(5);
+
+    for (let i = 0; i < 5; i += 1) {
+      last = recordFailedPinAttempt("g-test-1");
+    }
+    expect(last.wrongCount).toBe(10);
+    expect(last.lockoutMs).toBe(PIN_LOCKOUT_LEVEL_2_MS);
+
+    for (let i = 0; i < 5; i += 1) {
+      last = recordFailedPinAttempt("g-test-1");
+    }
+    expect(last.wrongCount).toBe(15);
+    expect(last.lockoutMs).toBe(PIN_LOCKOUT_LEVEL_3_MS);
+
+    clearPinAttempts("g-test-1");
+    clearPinAttempts("g-test-2");
+  });
+
   it("offline Hold-to-SOS queues EMERGENCY_SOS in Dexie with syncedAtUtc: undefined and opens 999 backup when phone missing", async () => {
     mockOnline = false;
     mockAuthenticated = false;
@@ -166,6 +244,7 @@ describe("triggerAutomaticSosAlert (V4.9.9)", () => {
     expect(res.uploaded).toBe(false);
     expect(res.bannerMessage).toBe(SOS_BANNER_OFFLINE);
     expect(res.backupUrl).toBe("tel:999");
+    await res.cloudPromise;
     expect(insertSpy).not.toHaveBeenCalled();
 
     const db = await getDatabase();

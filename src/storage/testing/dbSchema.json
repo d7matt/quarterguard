@@ -687,7 +687,7 @@
    },
    "site_id": {
     "type": "uuid",
-    "required": true
+    "required": false
    },
    "sequence_number": {
     "type": "integer",
@@ -775,7 +775,8 @@
     "SCAN",
     "HANDOVER",
     "DUTY_LOG",
-    "VOID"
+    "VOID",
+    "SOS"
    ],
    "verification_status": [
     "VERIFIED",
@@ -1076,6 +1077,14 @@
     "required": false
    },
    "monthly_rate_ugx": {
+    "type": "bigint",
+    "required": false
+   },
+   "monthly_guard_wage_cost_ugx": {
+    "type": "bigint",
+    "required": false
+   },
+   "monthly_kit_overhead_ugx": {
     "type": "bigint",
     "required": false
    },

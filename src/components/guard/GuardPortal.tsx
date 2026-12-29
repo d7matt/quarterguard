@@ -262,6 +262,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         triggeredById: selectedGuard?.id ?? "GUARD_PORTAL",
         dutyOfficerPhone: escalationPlan.primaryPhone || getOpsManagerPhone() || null,
         ccLine: escalationPlan.ccLine,
+        onCloudResult: (cloud) => setSosBanner(cloud.bannerMessage),
       });
       setLastSosBody(res.smsBody);
       setSosBanner(res.bannerMessage);
@@ -284,6 +285,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         triggeredById: selectedGuard?.id ?? "PRE_LOGIN_SOS",
         dutyOfficerPhone: escalationPlan.primaryPhone || getOpsManagerPhone() || null,
         ccLine: escalationPlan.ccLine,
+        onCloudResult: (cloud) => setSosBanner(cloud.bannerMessage),
       });
       setLastSosBody(res.smsBody);
       setSosBanner(res.bannerMessage);

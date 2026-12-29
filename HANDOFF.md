@@ -1,5 +1,34 @@
 ﻿# HANDOFF.md
 
+## V5.0.0 Release Summary (Final Production Release)
+1. **Instant Non-Blocking SOS Flow, Null `site_id`, Exact `23505` Verification & 20s Command Hub Polling (`src/lib/sosAlert.ts`, `src/storage/cloudMapping.ts`, `src/storage/testing/dbSchema.json`, `src/types/domain.ts`, `src/components/dashboard/Dashboard.tsx`, `src/components/guard/GuardPortal.tsx`):**
+   - Lowered `SOS_GPS_TIMEOUT_MS` to `1000` with cached coordinates (`maximumAge: 60000`) and instant fallback to site coordinates so GPS never delays SOS.
+   - Saved `EMERGENCY_SOS` rows with `kind: 'SOS'`, `siteId: site?.id || null` (never `""`), and `deviceUploadUtc: timestamp` in Dexie `logs`.
+   - Launched the prefilled `sms:` / `tel:999` backup immediately after local save (`< 100ms`), and moved cloud `patrol_events` + `rapid_response_dispatches` inserts into a background `cloudPromise` with a 5-second `AbortController` timeout (`SOS_CLOUD_TIMEOUT_MS = 5000`).
+   - Added `onCloudResult` callback in `GuardPortal.tsx` so the SOS banner updates live once cloud confirmation finishes.
+   - On `23505` collision during SOS upload, queried `patrol_events` by `event_id` to confirm that exact SOS row exists before showing `"EMERGENCY SOS SENT TO COMMAND HUB"`.
+   - Updated `eventToRow()` so empty/missing `siteId` maps to `null` (never `""`), and updated `dbSchema.json` so `patrol_events.site_id` is nullable (`required: false`) and `kind` accepts `'SOS'`. Also added `monthly_guard_wage_cost_ugx` and `monthly_kit_overhead_ugx` optional columns to `sites` in `dbSchema.json` to match live schema.
+   - Updated `Dashboard.tsx` to poll/sync every 20 seconds while visible on the Command Hub and persist acknowledged SOS eventIds in `localStorage` (`zamu_acknowledged_sos_ids`).
+2. **Native Android Mock-Location Detection (`android/app/src/main/java/ug/quarterguard/zamu/DeviceIntegrityPlugin.java`, `src/lib/deviceIntegrity.ts`, `src/components/checkin/PatrolCheckIn.tsx`):**
+   - Created `DeviceIntegrityPlugin.java` (registered in `MainActivity.java`) checking the latest `Location` from `LocationManager` across providers and returning `{ isMock: boolean }` via `location.isMock()` (API 31+) or `location.isFromMockProvider()` (API < 31).
+   - Added `checkMockLocation()` in `src/lib/deviceIntegrity.ts` and wired it into `PatrolCheckIn.tsx` GPS capture and `evaluateStrictVerified(...)` fraud evaluation so fake-GPS apps trigger `MOCK_LOCATION`.
+3. **Fix PIN Lockout Reset, Escalating Lockouts & Weak-Signal Fallback (`src/lib/pin.ts`, `src/types/domain.ts`, `src/components/common/GuardLookupInput.tsx`, `src/lib/auth.ts`):**
+   - Removed the automatic `clearPinAttempts(selectedId)` call in `GuardLookupInput.tsx` (lines 82–88) when selecting or switching guards. Failed attempts and lockouts now persist in both `localStorage` and Dexie `guards` (`pinFailedAttempts`, `pinLockedUntil`) and are cleared only on successful PIN verification.
+   - Implemented escalating lockouts in `src/lib/pin.ts`: `5m -> 30m -> 4h` (at 5, 10, and 15+ wrong attempts).
+   - Broadened `verifyGuardPinOnlineOrLocal()` in `src/lib/auth.ts` so any `!data && error` (or thrown RPC/fetch error, including Safari `"Load failed"` or timeout) falls back to the guard's cached local PBKDF2 verifier in Dexie (never bypassing explicit server lockout errors).
+4. **Incremental `server_seq` Patrol Cursor Sync, Guard Visitor Sign-Out Update & Client Sites RPC (`src/storage/cloudSync.ts`):**
+   - Stored `lastPatrolServerSeq` per company in `localStorage` (`zamu_last_patrol_seq:<companyId>`), fetched only `patrol_events` with `server_seq > lastPatrolServerSeq` (or last 30 days on first sync), and pruned synced local logs older than 30 days without touching unsynced outbox rows.
+   - Updated `GUARD` visitor uploads to `.insert()` unsigned-out visitors and `.update({ signed_out_utc, updated_at })` signed-out visitors matching `id` + `company_id`.
+   - Updated `pullForClient()` to load client sites via `supabase.rpc('get_client_portal_sites')` with table fallback.
+5. **72-Hour Offline Session Expiry, Schema Error Visibility & CSP (`src/lib/auth.ts`, `src/storage/cloudSync.ts`, `index.html`):**
+   - Added `zamu_last_online_verified_utc` tracking in `auth.ts` and enforced a 72-hour maximum offline window (`OFFLINE_SESSION_MAX_MS`) in `verifyAndRestoreSession()`.
+   - Removed `monthly_rate_ugx`, `monthly_guard_wage_cost_ugx`, `monthly_kit_overhead_ugx`, and `personal_phone` from `OPTIONAL_NEW_COLUMNS` in `cloudSync.ts` and added `PROTECTED_SCHEMA_COLUMNS` so missing-column errors surface a visible sync warning instead of silently stripping financial/contact fields.
+   - Added `<meta http-equiv="Content-Security-Policy" ...>` to `index.html`.
+6. **Version Bump to `5.0.0`, Tests & Verification:**
+   - Bumped version to `5.0.0` (`versionCode 500`, `versionName "5.0.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Updated/added tests in `src/lib/sosAlert.test.ts` (5/5 passed) and `src/storage/cloudSync.multiDevice.test.ts` (20/20 passed).
+   - Verified `npx tsc --noEmit` (0 errors), `npm run build` (`tsc --noEmit && vite build`, built cleanly in `1.73s`), and `npx cap sync` (finished in `0.413s`; sandboxed `EPERM` on Capacitor global `sysconfig.json` after sync finished).
+
 ## V4.9.9 Release Summary (Automatic Server-Side Hold-to-SOS Alerting)
 1. **Automatic SOS Dispatch Helper (`src/lib/sosAlert.ts`, `src/types/domain.ts`, `src/lib/rapidResponse.ts`):**
    - Added `EMERGENCY_SOS` to `CheckInStatus`, `SOS` to `PatrolEventKind`, `kind?: PatrolEventKind` to `CheckInLog`, and `SOS_PANIC` to `RapidResponseTriggerSource` (with label support in `formatTriggerSource`).

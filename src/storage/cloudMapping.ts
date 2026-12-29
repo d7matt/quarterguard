@@ -633,7 +633,7 @@ export const rapidResponseFromRow = fromRemoteRapidResponse;
 export const eventToRow = (
   l: {
     id: string;
-    siteId: string;
+    siteId?: string | null;
     deviceId?: string;
     sequenceNumber?: number;
     prevEventHash?: string;
@@ -641,6 +641,7 @@ export const eventToRow = (
     kind?: string;
     guardId: string;
     timestampUtc: string;
+    deviceUploadUtc?: string | null;
     gps?: { lat: number; lng: number; accuracyMeters?: number };
     verificationStatus?: string;
     fraudFlags?: string[];
@@ -662,7 +663,7 @@ export const eventToRow = (
   region_id: ctx.regionId ?? null,
   zone_id: ctx.zoneId ?? null,
   client_id: ctx.clientId ?? null,
-  site_id: l.siteId,
+  site_id: l.siteId && l.siteId.trim() ? l.siteId : null,
   device_id: l.deviceId && l.deviceId !== "dev-1" ? l.deviceId : ctx.deviceId,
   sequence_number: l.sequenceNumber ?? 0,
   prev_event_hash: l.prevEventHash ?? "",
@@ -671,7 +672,7 @@ export const eventToRow = (
   scanned_by_id: l.guardId,
   guard_on_post_id: uuidOrNull(l.guardId),
   device_timestamp_utc: l.timestampUtc,
-  device_upload_utc: new Date().toISOString(),
+  device_upload_utc: l.deviceUploadUtc ?? new Date().toISOString(),
   lat: l.gps?.lat ?? null,
   lng: l.gps?.lng ?? null,
   accuracy_meters: l.gps?.accuracyMeters ?? null,

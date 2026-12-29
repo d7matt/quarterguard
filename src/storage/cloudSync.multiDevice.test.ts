@@ -377,4 +377,48 @@ describe("V4.9.3 visitor_logs mapping, pay_statements UUID/edit sync, and single
     expect((await db.logs.get(existingLog.id))?.syncedAtUtc).toBeTruthy();
     expect((await db.logs.get(newLog.id))?.syncedAtUtc).toBeTruthy();
   });
+
+  it("V5.0.0: eventToRow maps empty siteId to null and dbSchema accepts SOS with null site_id", async () => {
+    const schema = (await import("./testing/dbSchema.json")).default as any;
+    expect(schema.patrol_events.columns.site_id.required).toBe(false);
+    expect(schema.patrol_events.checks.kind).toContain("SOS");
+
+    const { eventToRow } = await import("./cloudMapping");
+    const row = eventToRow(
+      {
+        id: "00000000-0000-0000-0000-000000000999",
+        siteId: "",
+        guardId: GUARD,
+        timestampUtc: T,
+        status: "EMERGENCY_SOS",
+        kind: "SOS",
+      },
+      { companyId: C, deviceId: "dev-sos" },
+    );
+    expect(row.site_id).toBeNull();
+    expect(row.kind).toBe("SOS");
+    expect(row.device_upload_utc).toBeTruthy();
+  });
+
+  it("V5.0.0: schema missing protected column (monthly_rate_ugx / personal_phone) surfaces warning instead of stripping", async () => {
+    const { upsertRows } = await import("./cloudSync");
+    const origFrom = h.fake.client.from;
+    h.fake.client.from = () => ({
+      upsert: async () => ({
+        error: { message: "Could not find the 'monthly_rate_ugx' column of 'sites' in the schema cache" },
+      }),
+    });
+    try {
+      const failed = await upsertRows(
+        "sites",
+        [{ id: SITE, company_id: C, monthly_rate_ugx: 500000 }],
+        { onConflict: "id" },
+      );
+      expect(failed.size).toBe(1);
+      expect(failed.get(SITE)).toContain("Schema warning on sites");
+      expect(failed.get(SITE)).toContain("monthly_rate_ugx");
+    } finally {
+      h.fake.client.from = origFrom;
+    }
+  });
 });

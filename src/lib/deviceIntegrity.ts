@@ -1,9 +1,5 @@
 /**
- * Device clock & GPS helper.
- *
- * NOTE: Native Android mock-GPS / DeviceIntegrity hardware attestation is NOT
- * implemented in this build. Always report `isMock: false` truthfully unless a
- * real native detector plugin is explicitly installed and registered.
+ * Device clock & GPS helper with native Android mock-location detection.
  */
 
 export interface DeviceClock {
@@ -26,6 +22,26 @@ export function hasNativeDeviceIntegrity(): boolean {
     typeof window !== "undefined" &&
       (window as any).Capacitor?.Plugins?.DeviceIntegrity,
   );
+}
+
+/**
+ * Calls the native Android DeviceIntegrity.checkMockLocation() plugin.
+ * Safely returns `{ isMock: false }` on web or when the plugin is unavailable.
+ */
+export async function checkMockLocation(): Promise<{ isMock: boolean }> {
+  if (!hasNativeDeviceIntegrity()) {
+    return { isMock: false };
+  }
+  try {
+    const plugin = (window as any).Capacitor.Plugins.DeviceIntegrity;
+    if (typeof plugin?.checkMockLocation !== "function") {
+      return { isMock: false };
+    }
+    const res = await plugin.checkMockLocation();
+    return { isMock: Boolean(res?.isMock) };
+  } catch {
+    return { isMock: false };
+  }
 }
 
 export async function clock(): Promise<DeviceClock> {

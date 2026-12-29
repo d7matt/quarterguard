@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Guard } from "../../types/domain";
 import { listGuards } from "../../storage/repositories/guards";
+import { getDatabase } from "../../storage/db";
 import { listRosterAssignments } from "../../storage/repositories/roster";
 import { formatKampalaDate } from "../../lib/time";
 import { verifyGuardPin } from "../../lib/auth";
 import {
   PIN_MAX_WRONG_ATTEMPTS,
   PIN_LOCKOUT_MS,
+  formatLockoutDuration,
   getPinLockoutUntil,
+  getPinWrongCount,
+  setPinLockoutUntil as persistPinLockoutUntil,
+  setPinWrongCount,
   recordFailedPinAttempt,
   clearPinAttempts,
 } from "../../lib/pin";
@@ -73,21 +78,34 @@ export function GuardLookupInput({
     }
   }, []);
 
-  // Initialize lockout state from persisted storage for the selected guard.
+  // Initialize lockout state from persisted storage & Dexie guards without resetting failed attempts.
   useEffect(() => {
     if (!selectedId) {
       setPinLockedUntil(null);
       return;
     }
-    const until = getPinLockoutUntil(selectedId);
-    if (until > Date.now()) {
-      setPinLockedUntil(until);
-    } else {
-      // Lockout expired: clear persisted state.
-      setPinLockedUntil(null);
-      clearPinAttempts(selectedId);
+    let cancelled = false;
+    const localUntil = getPinLockoutUntil(selectedId);
+    const localAttempts = getPinWrongCount(selectedId);
+    const g = guards.find((x) => x.id === selectedId);
+    const dexieUntil = typeof g?.pinLockedUntil === "number" ? g.pinLockedUntil : 0;
+    const dexieAttempts = typeof g?.pinFailedAttempts === "number" ? g.pinFailedAttempts : 0;
+
+    if (dexieAttempts > localAttempts) {
+      setPinWrongCount(selectedId, dexieAttempts);
     }
-  }, [selectedId]);
+    const effectiveUntil = Math.max(localUntil, dexieUntil);
+    if (effectiveUntil > localUntil && effectiveUntil > Date.now()) {
+      persistPinLockoutUntil(selectedId, effectiveUntil);
+    }
+
+    if (!cancelled) {
+      setPinLockedUntil(effectiveUntil > Date.now() ? effectiveUntil : null);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, guards]);
 
   // Auto-clear lockout UI state when the lockout expires.
   useEffect(() => {
@@ -193,17 +211,33 @@ export function GuardLookupInput({
     if (requirePin) {
       const ok = await verifyGuardPin(g, pin);
       if (!ok) {
-        const { wrongCount, lockedUntil } = recordFailedPinAttempt(selectedId);
+        const { wrongCount, lockedUntil, lockoutMs } = recordFailedPinAttempt(selectedId);
+        // Persist failed attempts & lockout directly on Dexie guards row so switching guards or reloading never resets it.
+        try {
+          const db = await getDatabase();
+          await db.guards.update(selectedId, {
+            pinFailedAttempts: wrongCount,
+            pinLockedUntil: lockedUntil ?? g.pinLockedUntil ?? null,
+          });
+        } catch {}
         if (lockedUntil) {
           setPinLockedUntil(lockedUntil);
-          setPinError(`Too many wrong attempts (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS}). Locked out for 60s.`);
+          const durLabel = lockoutMs ? formatLockoutDuration(lockoutMs) : "5m";
+          setPinError(`Too many wrong attempts (${wrongCount}). Locked out for ${durLabel}.`);
         } else {
           setPinError(`Invalid 4-digit PIN for this guard. (${wrongCount}/${PIN_MAX_WRONG_ATTEMPTS} wrong attempts)`);
         }
         return;
       }
-      // Correct PIN: clear any prior wrong-attempt state for this guard.
+      // Correct PIN ONLY: clear any prior wrong-attempt state for this guard in storage & Dexie.
       clearPinAttempts(selectedId);
+      try {
+        const db = await getDatabase();
+        await db.guards.update(selectedId, {
+          pinFailedAttempts: 0,
+          pinLockedUntil: null,
+        });
+      } catch {}
     }
     setPinError("");
     setPinLockedUntil(null);

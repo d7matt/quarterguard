@@ -8,7 +8,7 @@ import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../sto
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest, PlatformAnnouncement } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
-import { getSyncStatus } from "../../storage/cloudSync";
+import { getSyncStatus, syncAll } from "../../storage/cloudSync";
 import { supabase, isCloudConfigured } from "../../lib/supabase";
 import { isUserCcOnAlert } from "../../lib/whatsapp";
 import { canAccessHqConsole } from "../../lib/hq";
@@ -45,7 +45,31 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [unsentCount, setUnsentCount] = useState(0);
   const [lastSyncAtUtc, setLastSyncAtUtc] = useState<string | null>(null);
-  const [acknowledgedSosIds, setAcknowledgedSosIds] = useState<Record<string, boolean>>({});
+  const ACK_SOS_STORAGE_KEY = "zamu_acknowledged_sos_ids";
+  const [acknowledgedSosIds, setAcknowledgedSosIds] = useState<Record<string, boolean>>(() => {
+    try {
+      if (typeof localStorage === "undefined") return {};
+      const raw = localStorage.getItem(ACK_SOS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const acknowledgeSos = (eventId: string) => {
+    setAcknowledgedSosIds((prev) => {
+      const next = { ...prev, [eventId]: true };
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(ACK_SOS_STORAGE_KEY, JSON.stringify(next));
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
@@ -135,6 +159,20 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   useEffect(() => {
     setLoading(true);
     void refreshDashboard();
+    // Poll/sync every 20 seconds while active on the Command Hub so incoming SOS alerts appear automatically.
+    const interval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (isSupabaseAuthenticated() && isCloudConfigured() && navigator.onLine !== false) {
+        void syncAll()
+          .catch(() => {})
+          .finally(() => {
+            void refreshDashboard();
+          });
+      } else {
+        void refreshDashboard();
+      }
+    }, 20_000);
+    return () => window.clearInterval(interval);
   }, []);
 
   const activeSites = sites.filter((s) => s.active);
@@ -321,7 +359,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
                   <button
                     type="button"
                     onClick={() => {
-                      setAcknowledgedSosIds((prev) => ({ ...prev, [sos.id]: true }));
+                      acknowledgeSos(sos.id);
                       onNavigate("rapid-response");
                     }}
                     className="w-full min-h-[44px] rounded-xl bg-white text-red-700 font-black text-xs sm:text-sm hover:bg-red-50 transition"

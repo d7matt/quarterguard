@@ -12,6 +12,7 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
+import { checkMockLocation } from "../../lib/deviceIntegrity";
 import { verifyGuardPin, isSupabaseAuthenticated, getAuthContext } from "../../lib/auth";
 import { logFallbackPhoneArrival } from "../../lib/fallbackPhone";
 import {
@@ -437,7 +438,9 @@ export function PatrolCheckIn({
           capturedAt: new Date().toISOString(),
         });
         setLocationMethod("GPS");
-        setIsMockGps(false);
+        void checkMockLocation()
+          .then((res) => setIsMockGps(res.isMock))
+          .catch(() => setIsMockGps(false));
       },
       () => {
         clearInterval(interval);
@@ -552,6 +555,17 @@ export function PatrolCheckIn({
       return;
     }
 
+    let detectedMock = isMockGps;
+    if (locationMethod === "GPS") {
+      try {
+        const integrity = await checkMockLocation();
+        detectedMock = detectedMock || integrity.isMock;
+        if (integrity.isMock !== isMockGps) setIsMockGps(integrity.isMock);
+      } catch {
+        // Keep current isMockGps value if check fails.
+      }
+    }
+
     // Wave A strict VERIFIED gate: QR scan + live GPS inside geofence + valid Guard PIN.
     const strict = evaluateStrictVerified({
       source,
@@ -560,7 +574,7 @@ export function PatrolCheckIn({
       gpsTimestampUtc: locationMethod === "GPS" ? gps?.capturedAt ?? null : null,
       distanceFromSiteMeters: locationMethod === "GPS" ? distanceFromSiteMeters : null,
       site: selectedSite,
-      isMockLocation: isMockGps,
+      isMockLocation: detectedMock,
       pinOk,
     });
 

@@ -162,6 +162,8 @@ export interface Guard {
   schemaVersion: number;
   pinSalt: string;
   pinHash: string;
+  pinFailedAttempts?: number;
+  pinLockedUntil?: number | null;
   standbyAvailable?: boolean;
   nin?: string;
   policeVettingStatus?: 'VERIFIED' | 'PENDING' | 'EXPIRED';
@@ -303,6 +305,7 @@ export interface CheckInLog {
   prevEventHash?: string;
   eventHash?: string;
   syncedAtUtc?: string | null;
+  deviceUploadUtc?: string | null;
   // Durable store-and-forward sync metadata (Wave A).
   retryCount?: number;
   lastSyncError?: string | null;
