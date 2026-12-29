@@ -36,7 +36,7 @@ export interface CompanyCommandCenterSettings {
   commandCenterPhone3?: string; // Command Center #3 (Backup)
 }
 
-export type CheckInStatus = "ALL_CLEAR" | "INCIDENT" | "RELIEF_LATE";
+export type CheckInStatus = "ALL_CLEAR" | "INCIDENT" | "RELIEF_LATE" | "EMERGENCY_SOS";
 
 export type LocationMethod = "GPS" | "MANUAL";
 
@@ -77,7 +77,7 @@ export type FraudFlag =
   | "INVALID_PIN"
   | "FALLBACK_PHONE_CALL";
 
-export type PatrolEventKind = "SCAN" | "HANDOVER" | "DUTY_LOG" | "VOID";
+export type PatrolEventKind = "SCAN" | "HANDOVER" | "DUTY_LOG" | "VOID" | "SOS";
 
 export interface InspectionData {
   guardStatus?: 'PRESENT_ALERT' | 'SLEEPING_ON_POST' | 'ABSENT_POST' | 'IMPROPER_UNIFORM';
@@ -291,6 +291,7 @@ export interface CheckInLog {
   manualLocation?: ManualLocation;
   notes?: string;
   source: CheckInSource;
+  kind?: PatrolEventKind;
   schemaVersion: number;
   createdAt: string;
   inspection?: InspectionData;
@@ -728,6 +729,7 @@ export interface PlatformAnnouncement {
 export type RapidResponseTriggerSource =
   | 'ALARM_SIGNAL'
   | 'GUARD_SOS'
+  | 'SOS_PANIC'
   | 'CLIENT_CALL'
   | 'SUPERVISOR_ESCALATION';
 

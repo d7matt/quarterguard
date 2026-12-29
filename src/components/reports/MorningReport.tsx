@@ -6,10 +6,11 @@ import { listSites, listGuards, listLogs, listRosterAssignments } from "../../st
 import { listIncidents } from "../../storage/repositories/incidents";
 import { listAllPayStatements } from "../../storage/repositories/payStatements";
 import {
-  getControlRoomDialNumber,
+  getOpsManagerPhone,
   QUARTERGUARD_SOFTWARE_SUPPORT_LABEL,
   QUARTERGUARD_SOFTWARE_SUPPORT_PHONE,
 } from "../../lib/whatsapp";
+import { triggerAutomaticSosAlert } from "../../lib/sosAlert";
 import { getAuthContext } from "../../lib/auth";
 import { getIncidentPhotoSignedUrl } from "../../lib/incidentMedia";
 import { buildMobileMoneyDisbursementBatches, exportMobileMoneyCsv } from "../../lib/momoExport";
@@ -82,6 +83,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [licencePack, setLicencePack] = useState<any>(null);
   const [momoMonthKey, setMomoMonthKey] = useState("");
   const [momoAckOnly, setMomoAckOnly] = useState(false);
+  const [sosBanner, setSosBanner] = useState<string | null>(null);
 
   const authRole = getAuthContext()?.membership?.role;
   const canExportMomo = authRole === "DIRECTOR" || authRole === "REGIONAL_MANAGER";
@@ -167,8 +169,20 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
           <p className="text-2xl font-mono font-bold text-red-400">{(unpaidBalance ?? 0).toLocaleString()} UGX</p>
           <p className="mt-4 text-sm font-semibold text-slate-200">{QUARTERGUARD_SOFTWARE_SUPPORT_LABEL}: +256 762 900 282</p>
         </div>
+        {sosBanner && (
+          <div role="status" className="w-full max-w-sm mb-3 rounded-xl bg-rose-700 px-4 py-2.5 text-xs font-bold text-white tracking-wide">
+            {sosBanner}
+          </div>
+        )}
         <button
-          onClick={() => window.location.href = `tel:${getControlRoomDialNumber()}`}
+          onClick={() => {
+            const auth = getAuthContext();
+            void triggerAutomaticSosAlert({
+              triggeredByRole: auth?.membership?.role ?? "DIRECTOR",
+              triggeredById: auth?.userId ?? auth?.email ?? "MORNING_REPORT_SUSPENDED",
+              dutyOfficerPhone: getOpsManagerPhone() || null,
+            }).then((res) => setSosBanner(res.bannerMessage));
+          }}
           className="w-full max-w-sm py-4 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-lg transition-colors"
         >
           Emergency SOS Only

@@ -45,6 +45,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [unsentCount, setUnsentCount] = useState(0);
   const [lastSyncAtUtc, setLastSyncAtUtc] = useState<string | null>(null);
+  const [acknowledgedSosIds, setAcknowledgedSosIds] = useState<Record<string, boolean>>({});
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
@@ -290,6 +291,49 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         </div>
       )}
       <WelfareAlertsCard />
+      {(() => {
+        const activeSosAlerts = logs
+          .filter((l) => (l.kind === "SOS" || l.status === "EMERGENCY_SOS") && !acknowledgedSosIds[l.id])
+          .sort((a, b) => (b.timestampUtc || "").localeCompare(a.timestampUtc || ""))
+          .slice(0, 5);
+        if (activeSosAlerts.length === 0) return null;
+        return (
+          <div className="space-y-2.5" role="alert" aria-live="assertive">
+            {activeSosAlerts.map((sos) => {
+              const siteName = sites.find((s) => s.id === sos.siteId)?.name ?? "Unknown Site";
+              const guardName = guards.find((g) => g.id === sos.guardId)?.name ?? sos.guardId;
+              return (
+                <div
+                  key={sos.id}
+                  className="rounded-2xl border-2 border-red-700 bg-red-600 text-white p-4 shadow-lg space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black uppercase tracking-wider text-red-100">
+                        🚨 EMERGENCY SOS PANIC ALERT
+                      </p>
+                      <p className="text-base font-black truncate">{siteName}</p>
+                      <p className="text-xs font-semibold text-red-50">
+                        Guard: {guardName} · {new Date(sos.timestampUtc).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAcknowledgedSosIds((prev) => ({ ...prev, [sos.id]: true }));
+                      onNavigate("rapid-response");
+                    }}
+                    className="w-full min-h-[44px] rounded-xl bg-white text-red-700 font-black text-xs sm:text-sm hover:bg-red-50 transition"
+                  >
+                    Acknowledge &amp; Dispatch Response
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
       <EmptyPostRescueCard
         sites={sites}
         rosters={rosters}
@@ -303,7 +347,13 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         invoices={invoices} 
       />
       {isRiskRadarRole && (
-        <RiskRadarCard incidents={incidents} logs={logs} sites={sites} />
+        <RiskRadarCard
+          incidents={incidents}
+          logs={logs}
+          sites={sites}
+          guards={guards}
+          onAcknowledgeSos={() => onNavigate("rapid-response")}
+        />
       )}
 
       {/* Pulse bar */}

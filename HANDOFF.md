@@ -1,5 +1,19 @@
 ﻿# HANDOFF.md
 
+## V4.9.9 Release Summary (Automatic Server-Side Hold-to-SOS Alerting)
+1. **Automatic SOS Dispatch Helper (`src/lib/sosAlert.ts`, `src/types/domain.ts`, `src/lib/rapidResponse.ts`):**
+   - Added `EMERGENCY_SOS` to `CheckInStatus`, `SOS` to `PatrolEventKind`, `kind?: PatrolEventKind` to `CheckInLog`, and `SOS_PANIC` to `RapidResponseTriggerSource` (with label support in `formatTriggerSource`).
+   - Created `triggerAutomaticSosAlert()` which captures best available GPS (non-blocking, 3,000ms timeout, automatic fallback to `site.lat`/`site.lng` or `null`), writes a high-priority local Dexie event (`kind: 'SOS'`, `status: 'EMERGENCY_SOS'`, `source: 'MANUAL_SITE'`, `verificationStatus: 'UNVERIFIED'`, `notes: 'HOLD-TO-SOS PANIC TRIGGERED'`), immediately uploads to Supabase `patrol_events` when online & authenticated (leaving `syncedAtUtc: undefined` offline for `syncAll()`), creates/pushes a `RapidResponseDispatch` row (`triggerSource: 'SOS_PANIC'`, `status: 'DISPATCHED'`) for permitted staff roles, opens the `sms:` / `tel:999` backup channel, and returns a clear banner message (`"EMERGENCY SOS SENT TO COMMAND HUB"` or `"SOS QUEUED OFFLINE — OPENING SMS / 999 BACKUP"`).
+2. **Wired Across All SOS Entry Points (`src/components/guard/GuardPortal.tsx`, `src/components/common/CommandCenterDrawer.tsx`, `src/components/reports/MorningReport.tsx`):**
+   - Replaced SMS-only handlers in both pre-login and signed-in Hold-to-SOS buttons in `GuardPortal.tsx` with `triggerAutomaticSosAlert(...)` and displayed the returned confirmation banner.
+   - Added a `Trigger Emergency SOS Alert` button wired to `triggerAutomaticSosAlert(...)` in `CommandCenterDrawer.tsx` and updated the suspended-account SOS button in `MorningReport.tsx`.
+3. **Command Hub & Risk Radar Alert Highlighting (`src/components/dashboard/Dashboard.tsx`, `src/components/dashboard/RiskRadarCard.tsx`):**
+   - Surfaced incoming `EMERGENCY_SOS` / `kind === 'SOS'` alerts at the top of the Command Hub and `RiskRadarCard` in high-contrast red with site name, guard name, timestamp, and a 1-tap `Acknowledge & Dispatch Response` button routing to Rapid Response.
+4. **Tests, Version Bump to `4.9.9` & Verification:**
+   - Added unit tests in `src/lib/sosAlert.test.ts` covering online cloud insert + SMS fallback, offline Dexie queueing (`syncedAtUtc: undefined`) + `tel:999` fallback, and slow/unavailable GPS fallback to site coordinates.
+   - Bumped version to `4.9.9` (`versionCode 499`, `versionName "4.9.9"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (31 test files / 250 tests passed), `npm run build`, and `npx cap sync`.
+
 ## V4.9.8 Release Summary (Final Pass-2 Edge-Case Polish)
 1. **Add `device_upload_utc` to Welfare Uploads (`src/lib/welfare.ts` — 1b):**
    - Added `device_upload_utc: new Date().toISOString()` to the `patrol_events` row built in `pushWelfareEvents()` so delayed welfare uploads are evaluated against upload-time clock skew.

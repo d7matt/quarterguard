@@ -1,18 +1,57 @@
 import { analyzeIncidentPatterns } from "../../lib/riskRadar";
-import type { CheckInLog, Site, StructuredIncident } from "../../types/domain";
+import type { CheckInLog, Guard, Site, StructuredIncident } from "../../types/domain";
 
 interface RiskRadarCardProps {
   incidents: StructuredIncident[];
   logs: CheckInLog[];
   sites: Site[];
+  guards?: Guard[];
+  onAcknowledgeSos?: (sosLog: CheckInLog) => void;
 }
 
-export function RiskRadarCard({ incidents, logs, sites }: RiskRadarCardProps) {
+export function RiskRadarCard({ incidents, logs, sites, guards = [], onAcknowledgeSos }: RiskRadarCardProps) {
   const report = analyzeIncidentPatterns(incidents, logs, sites);
   const topWindows = report.windows.filter((w) => w.count > 0).slice(0, 3);
+  const sosAlerts = logs
+    .filter((l) => l.kind === "SOS" || l.status === "EMERGENCY_SOS")
+    .sort((a, b) => (b.timestampUtc || "").localeCompare(a.timestampUtc || ""))
+    .slice(0, 3);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+      {sosAlerts.length > 0 && (
+        <div className="space-y-2" role="alert">
+          {sosAlerts.map((sos) => {
+            const siteName = sites.find((s) => s.id === sos.siteId)?.name ?? "Unknown Site";
+            const guardName = guards.find((g) => g.id === sos.guardId)?.name ?? sos.guardId;
+            return (
+              <div
+                key={sos.id}
+                className="rounded-xl border-2 border-red-700 bg-red-600 text-white p-3 space-y-2"
+              >
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-red-100">
+                    🚨 EMERGENCY SOS
+                  </p>
+                  <p className="text-sm font-black">{siteName}</p>
+                  <p className="text-[11px] font-semibold text-red-50">
+                    Guard: {guardName} · {new Date(sos.timestampUtc).toLocaleString()}
+                  </p>
+                </div>
+                {onAcknowledgeSos && (
+                  <button
+                    type="button"
+                    onClick={() => onAcknowledgeSos(sos)}
+                    className="w-full min-h-[40px] rounded-lg bg-white text-red-700 text-xs font-black hover:bg-red-50"
+                  >
+                    Acknowledge &amp; Dispatch Response
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">

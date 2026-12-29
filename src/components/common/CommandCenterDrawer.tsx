@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { getAuthContext } from "../../lib/auth";
+import { triggerAutomaticSosAlert } from "../../lib/sosAlert";
 import {
   getControlRoomDialNumber,
   getOpsManagerPhone,
@@ -11,6 +12,8 @@ import {
 
 export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate?: (tab: any) => void }) {
   const [gps, setGps] = useState<string>("");
+  const [sosBanner, setSosBanner] = useState<string | null>(null);
+  const [sendingSos, setSendingSos] = useState(false);
   const ctx = getAuthContext();
   const role = ctx?.membership?.role ?? "DIRECTOR";
 
@@ -85,6 +88,30 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
             Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts.
           </div>
         )}
+
+        {sosBanner && (
+          <div role="status" className="p-3 bg-rose-700 text-white rounded-xl text-xs font-bold text-center tracking-wide">
+            {sosBanner}
+          </div>
+        )}
+
+        <button
+          type="button"
+          disabled={sendingSos}
+          onClick={() => {
+            setSendingSos(true);
+            void triggerAutomaticSosAlert({
+              triggeredByRole: role,
+              triggeredById: ctx?.userId ?? ctx?.email ?? "COMMAND_DRAWER",
+              dutyOfficerPhone: getOpsManagerPhone() || null,
+            })
+              .then((res) => setSosBanner(res.bannerMessage))
+              .finally(() => setSendingSos(false));
+          }}
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-rose-700 text-white font-black text-sm shadow-md hover:bg-rose-800 disabled:opacity-60 flex items-center justify-center gap-2"
+        >
+          <span>🆘</span> {sendingSos ? "Sending Emergency SOS…" : "Trigger Emergency SOS Alert"}
+        </button>
 
         <button
           type="button"

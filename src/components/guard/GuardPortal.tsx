@@ -27,6 +27,7 @@ import {
 import { formatKampalaDate } from "../../lib/time";
 import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
 import { isSupabaseAuthenticated, signOut, verifyGuardPin } from "../../lib/auth";
+import { triggerAutomaticSosAlert } from "../../lib/sosAlert";
 import { supabase } from "../../lib/supabase";
 import { isOnline } from "../../storage/cloudSync";
 import {
@@ -69,6 +70,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [lastSosBody, setLastSosBody] = useState<string>("");
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [sosActive, setSosActive] = useState(false);
+  const [sosBanner, setSosBanner] = useState<string | null>(null);
   const [sosTimer, setSosTimer] = useState<number | null>(null);
   const [awakeCheck, setAwakeCheck] = useState(false);
   const [awakeCheckMissed, setAwakeCheckMissed] = useState(false);
@@ -250,33 +252,19 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   };
 
   const startSos = async () => {
-    // SOS only works when a real Command Center #1 / Duty Officer phone number is configured.
-    if (!escalationPlan.primaryPhone) return;
+    // SOS still dispatches to Command Hub even if phone is unconfigured (falls back to tel:999).
     const timer = window.setTimeout(async () => {
       setSosActive(true);
-      let gpsStr = "GPS unavailable — check last site";
-      try {
-        const { Geolocation } = await import("@capacitor/geolocation");
-        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
-        if (pos && pos.coords) {
-          gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
-        }
-      } catch {
-        if (typeof navigator !== "undefined" && navigator.geolocation) {
-          try {
-            const pos: any = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 5000 }));
-            if (pos && pos.coords) {
-              gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
-            }
-          } catch {}
-        }
-      }
-
-      const phone = escalationPlan.primaryPhone;
-      const body = buildAlertPayload("SOS", gpsStr);
-      setLastSosBody(body);
-      const smsUrl = `sms:${phone}?body=${encodeURIComponent(body)}`;
-      window.location.href = smsUrl;
+      const res = await triggerAutomaticSosAlert({
+        site: assignedSite,
+        guard: selectedGuard,
+        triggeredByRole: selectedGuard?.role ?? "GUARD",
+        triggeredById: selectedGuard?.id ?? "GUARD_PORTAL",
+        dutyOfficerPhone: escalationPlan.primaryPhone || getOpsManagerPhone() || null,
+        ccLine: escalationPlan.ccLine,
+      });
+      setLastSosBody(res.smsBody);
+      setSosBanner(res.bannerMessage);
     }, 3000);
     setSosTimer(timer as any);
   };
@@ -289,24 +277,16 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const startDirectEmergencySos = () => {
     const timer = window.setTimeout(async () => {
       setSosActive(true);
-      const targetPhone = escalationPlan.primaryPhone || getControlRoomDialNumber();
-      if (targetPhone === "999") {
-        window.location.href = "tel:999";
-        return;
-      }
-      let gpsStr = "GPS unavailable — check last site";
-      try {
-        const { Geolocation } = await import("@capacitor/geolocation");
-        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 5000 });
-        if (pos?.coords) {
-          gpsStr = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
-        }
-      } catch {
-        // Fallback to tel dialer if GPS fails
-      }
-      const body = buildAlertPayload("SOS", gpsStr);
-      setLastSosBody(body);
-      window.location.href = `sms:${targetPhone}?body=${encodeURIComponent(body)}`;
+      const res = await triggerAutomaticSosAlert({
+        site: assignedSite,
+        guard: selectedGuard,
+        triggeredByRole: selectedGuard?.role ?? "GUARD",
+        triggeredById: selectedGuard?.id ?? "PRE_LOGIN_SOS",
+        dutyOfficerPhone: escalationPlan.primaryPhone || getOpsManagerPhone() || null,
+        ccLine: escalationPlan.ccLine,
+      });
+      setLastSosBody(res.smsBody);
+      setSosBanner(res.bannerMessage);
     }, 3000);
     setSosTimer(timer as any);
   };
@@ -345,9 +325,14 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
           </button>
           <p className="text-[11px] text-rose-800">
             {directDial === "999"
-              ? "Hold 3 seconds to dial 999 Emergency Services immediately."
-              : `Hold 3 seconds to alert Control Room (${directDial}).`}
+              ? "Hold 3 seconds to send SOS to Command Hub and dial 999 Emergency Services."
+              : `Hold 3 seconds to send SOS to Command Hub & alert Control Room (${directDial}).`}
           </p>
+          {sosBanner && (
+            <div role="status" className="rounded-xl bg-rose-700 text-white px-3 py-2 text-xs font-bold tracking-wide">
+              {sosBanner}
+            </div>
+          )}
         </div>
 
         <div className="text-center space-y-1.5">
@@ -495,16 +480,20 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               onTouchStart={startSos}
               onTouchEnd={cancelSos}
               onTouchCancel={cancelSos}
-              disabled={sosDisabled}
               className={`w-32 h-32 mx-auto rounded-full border-8 flex items-center justify-center transition-all ${
                 sosTimer ? 'bg-rose-600 border-rose-400 scale-110' : 'bg-rose-500 border-rose-200'
-              } ${sosActive ? 'animate-ping' : ''} ${sosDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+              } ${sosActive ? 'animate-ping' : ''}`}
             >
               <span className="text-white font-black text-2xl">{sosTimer ? 'HOLD...' : 'SOS'}</span>
             </button>
+            {sosBanner && (
+              <div role="status" className="rounded-xl bg-rose-700 text-white px-3 py-2 text-xs font-bold tracking-wide">
+                {sosBanner}
+              </div>
+            )}
             {sosDisabled ? (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium">
-                ⚠️ SOS Disabled — Ask Manager to configure Duty Officer number in Settings
+                No Duty Officer number configured — SOS sends to Command Hub and dials 999 Emergency Services.
               </div>
             ) : (
               <div className="pt-2 space-y-2">

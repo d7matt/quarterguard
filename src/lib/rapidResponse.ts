@@ -27,6 +27,8 @@ export function formatTriggerSource(source: RapidResponseTriggerSource): string 
       return "Alarm Signal";
     case "GUARD_SOS":
       return "Guard SOS";
+    case "SOS_PANIC":
+      return "SOS Panic";
     case "CLIENT_CALL":
       return "Client Call";
     case "SUPERVISOR_ESCALATION":
