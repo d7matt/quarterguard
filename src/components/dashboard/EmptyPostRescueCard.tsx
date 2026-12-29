@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CheckInLog, Guard, RosterAssignment, Site } from "../../types/domain";
 import { findEmptyPostsForRescue } from "../../lib/rescue";
+import { logFallbackPhoneArrival } from "../../lib/fallbackPhone";
 import { formatKampalaDate } from "../../lib/time";
 import { createRosterAssignment, updateRosterAssignment } from "../../storage/repositories/roster";
 import { logAuditEvent } from "../../lib/audit";
@@ -25,6 +26,7 @@ export function EmptyPostRescueCard({
   const [preview, setPreview] = useState(false);
   const [selectedGuardByAssignment, setSelectedGuardByAssignment] = useState<Record<string, string>>({});
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
+  const [loggingFallbackId, setLoggingFallbackId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const auth = getAuthContext();
@@ -80,6 +82,32 @@ export function EmptyPostRescueCard({
       setNotice(`Failed to dispatch: ${err?.message ?? err}`);
     } finally {
       setDispatchingId(null);
+    }
+  }
+
+  async function handleFallbackPhone(assignmentId: string, site: Site, assignedGuardId: string) {
+    const guard = guards.find((g) => g.id === assignedGuardId && g.active);
+    const fallbackGuardId = guard?.id ?? assignedGuardId;
+    const fallbackGuardName = guard?.name ?? (assignedGuardId === "unassigned" ? "On-post Guard" : assignedGuardId);
+    setLoggingFallbackId(assignmentId);
+    setNotice(null);
+    try {
+      await logFallbackPhoneArrival({
+        siteId: site.id,
+        siteName: site.name,
+        guardId: fallbackGuardId,
+        guardName: fallbackGuardName,
+        loggedById: auth?.userId ?? role ?? "control-room",
+        loggedByName: auth?.email ?? role ?? "Control Room",
+        callerPhone: guard?.personalPhone ?? guard?.phone,
+      });
+      void syncAll().catch(() => {});
+      setNotice(`Kabiriti Flash / SMS arrival logged for ${site.name} (OB entry created).`);
+      onDispatched();
+    } catch (err: any) {
+      setNotice(`Failed to log fallback arrival: ${err?.message ?? err}`);
+    } finally {
+      setLoggingFallbackId(null);
     }
   }
 
@@ -153,6 +181,17 @@ export function EmptyPostRescueCard({
                   <span className="rounded-full bg-red-100 text-red-800 px-2 py-0.5 text-[11px] font-bold shrink-0">
                     UNMANNED
                   </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={loggingFallbackId === item.assignment.id}
+                    onClick={() => void handleFallbackPhone(item.assignment.id, item.site, item.assignment.assignedGuardId)}
+                    className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-xs font-semibold disabled:opacity-50 min-h-[36px]"
+                  >
+                    {loggingFallbackId === item.assignment.id ? "Logging…" : "Log Kabiriti Flash / SMS Arrival"}
+                  </button>
                 </div>
 
                 {item.rankedStandbyGuards.length === 0 ? (

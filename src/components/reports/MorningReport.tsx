@@ -4,8 +4,11 @@ import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { listSites, listGuards, listLogs, listRosterAssignments } from "../../storage/dataService";
 import { listIncidents } from "../../storage/repositories/incidents";
+import { listAllPayStatements } from "../../storage/repositories/payStatements";
+import { getAuthContext } from "../../lib/auth";
+import { buildMobileMoneyDisbursementBatches, exportMobileMoneyCsv } from "../../lib/momoExport";
 import { ScreenHeader } from "../ScreenHeader";
-import type { Site, CheckInLog, Guard, StructuredIncident, RosterAssignment } from "../../types/domain";
+import type { Site, CheckInLog, Guard, StructuredIncident, RosterAssignment, PayStatement } from "../../types/domain";
 import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData } from "../../lib/reports";
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
@@ -23,8 +26,14 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [logs, setLogs] = useState<CheckInLog[]>([]);
   const [incidents, setIncidents] = useState<StructuredIncident[]>([]);
   const [rosters, setRosters] = useState<RosterAssignment[]>([]);
+  const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
   const [loading, setLoading] = useState(true);
   const [licencePack, setLicencePack] = useState<any>(null);
+  const [momoMonthKey, setMomoMonthKey] = useState("");
+  const [momoAckOnly, setMomoAckOnly] = useState(false);
+
+  const authRole = getAuthContext()?.membership?.role;
+  const canExportMomo = authRole === "DIRECTOR" || authRole === "REGIONAL_MANAGER";
 
   const [activeTab, setActiveTab] = useState<"director" | "client" | "compliance">("director");
   const [client, setClient] = useState<string>("all");
@@ -39,12 +48,13 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
 
   useEffect(() => {
     (async () => {
-      const [s, g, l, inc, ros, lp] = await Promise.all([
+      const [s, g, l, inc, ros, ps, lp] = await Promise.all([
         listSites(),
         listGuards(),
         listLogs(),
         listIncidents(),
         listRosterAssignments(),
+        listAllPayStatements(),
         getPoliceLicencePackData(),
       ]);
       setSites(s);
@@ -52,12 +62,28 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
       setLogs(l);
       setIncidents(inc);
       setRosters(ros);
+      setPayStatements(ps);
+      if (ps.length > 0) {
+        setMomoMonthKey((prev) => prev || ps[0].monthLabel || "");
+      }
       setLicencePack(lp);
       setLoading(false);
     })();
   }, []);
 
   const clients = useMemo(() => Array.from(new Set(sites.map((s) => s.clientName))), [sites]);
+
+  const payMonths = useMemo(
+    () => Array.from(new Set(payStatements.map((p) => p.monthLabel).filter(Boolean))),
+    [payStatements],
+  );
+
+  const momoBatch = useMemo(() => {
+    const activeMonth = momoMonthKey || payMonths[0] || "";
+    return buildMobileMoneyDisbursementBatches(guards, payStatements, activeMonth, {
+      acknowledgedOnly: momoAckOnly,
+    });
+  }, [guards, payStatements, momoMonthKey, payMonths, momoAckOnly]);
 
   const report = useMemo(() => {
     return generateMorningReport({
@@ -175,6 +201,108 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
 
       {activeTab === "director" ? (
         <div className="space-y-4">
+          {canExportMomo && (
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-navy-950">
+                    Export MTN MoMo &amp; Airtel Bulk Payout CSV
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Portal-ready bulk disbursement files with normalized 2567XXXXXXXX numbers. Excludes inactive/offboarded guards and zero payouts.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {payMonths.length > 0 && (
+                    <select
+                      value={momoMonthKey || payMonths[0] || ""}
+                      onChange={(e) => setMomoMonthKey(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-navy-950"
+                      aria-label="Payroll month"
+                    >
+                      {payMonths.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={momoAckOnly}
+                      onChange={(e) => setMomoAckOnly(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700"
+                    />
+                    PIN-acknowledged only
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase text-amber-800">MTN MoMo Batch</p>
+                    <p className="text-xl font-black text-navy-950">
+                      {momoBatch.mtnTotalUgx.toLocaleString()} UGX
+                    </p>
+                    <p className="text-xs text-amber-900">{momoBatch.mtnRows.length} guard(s)</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={momoBatch.mtnRows.length === 0}
+                    onClick={() =>
+                      exportMobileMoneyCsv(
+                        momoBatch.mtnCsv,
+                        `Zamu_MTN_MoMo_${(momoBatch.monthKey || "batch").replace(/\s+/g, "_")}.csv`,
+                      )
+                    }
+                    className="rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
+                  >
+                    Export MTN CSV
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between rounded-2xl border border-red-200 bg-red-50 p-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase text-red-800">Airtel Money Batch</p>
+                    <p className="text-xl font-black text-navy-950">
+                      {momoBatch.airtelTotalUgx.toLocaleString()} UGX
+                    </p>
+                    <p className="text-xs text-red-900">{momoBatch.airtelRows.length} guard(s)</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={momoBatch.airtelRows.length === 0}
+                    onClick={() =>
+                      exportMobileMoneyCsv(
+                        momoBatch.airtelCsv,
+                        `Zamu_Airtel_Money_${(momoBatch.monthKey || "batch").replace(/\s+/g, "_")}.csv`,
+                      )
+                    }
+                    className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
+                  >
+                    Export Airtel CSV
+                  </button>
+                </div>
+              </div>
+
+              {momoBatch.flaggedGuards.length > 0 && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
+                  <p className="text-xs font-bold text-amber-900">
+                    {momoBatch.flaggedGuards.length} guard(s) missing or invalid Mobile Money number:
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-xs text-amber-800">
+                    {momoBatch.flaggedGuards.map((fg) => (
+                      <li key={fg.guardId}>
+                        {fg.beneficiaryName} ({fg.forceNumber || "No Force #"}) — {fg.amountUgx.toLocaleString()} UGX ({fg.reason})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
           <SiteProfitabilityCard sites={sites} rosters={rosters} />
           <DirectorReportView
             report={report}

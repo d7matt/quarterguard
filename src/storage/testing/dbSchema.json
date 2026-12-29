@@ -475,6 +475,10 @@
     "type": "boolean",
     "required": false
    },
+   "personal_phone": {
+    "type": "text",
+    "required": false
+   },
    "is_active": {
     "type": "boolean",
     "required": false
@@ -748,6 +752,10 @@
    "client_safe_summary": {
     "type": "text",
     "required": false
+   },
+   "source": {
+    "type": "text",
+    "required": false
    }
   },
   "checks": {
@@ -760,6 +768,12 @@
    "verification_status": [
     "VERIFIED",
     "UNVERIFIED"
+   ],
+   "source": [
+    "QR",
+    "MANUAL_SITE",
+    "MANUAL_CODE",
+    "FALLBACK_PHONE"
    ]
   },
   "unique": [
@@ -961,7 +975,7 @@
   "columns": {
    "guard_id": {
     "type": "uuid",
-    "required": true
+    "required": false
    },
    "id": {
     "type": "uuid",
@@ -1038,6 +1052,10 @@
     "required": false
    },
    "night_shift_start": {
+    "type": "text",
+    "required": false
+   },
+   "parade_cutoff_local": {
     "type": "text",
     "required": false
    },
@@ -1226,5 +1244,218 @@
   ],
   "refs": {},
   "write": null
+ },
+ "audit_logs": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "actor_id": { "type": "text", "required": false },
+   "actor_name": { "type": "text", "required": false },
+   "actor_role": { "type": "text", "required": false },
+   "action": { "type": "text", "required": true },
+   "target_id": { "type": "text", "required": false },
+   "details": { "type": "jsonb", "required": false },
+   "occurred_at_utc": { "type": "timestamp with time zone", "required": true }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": {},
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER"]
+ },
+ "extra_guard_requests": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "client_id": { "type": "uuid", "required": true },
+   "client_name": { "type": "text", "required": true },
+   "site_name": { "type": "text", "required": true },
+   "specialization": { "type": "text", "required": false },
+   "num_guards": { "type": "integer", "required": true },
+   "start_date": { "type": "date", "required": false },
+   "start_datetime_utc": { "type": "timestamp with time zone", "required": true },
+   "duration_hours": { "type": "integer", "required": false },
+   "estimated_cost_ugx": { "type": "bigint", "required": false },
+   "status": { "type": "text", "required": false },
+   "created_at_utc": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": { "status": ["PENDING", "APPROVED", "DISPATCHED", "REJECTED"] },
+  "unique": [["id"]],
+  "refs": {},
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "CLIENT"]
+ },
+ "facility_checks": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "site_id": { "type": "uuid", "required": true },
+   "site_name": { "type": "text", "required": false },
+   "client_id": { "type": "uuid", "required": false },
+   "checked_by_id": { "type": "text", "required": false },
+   "checked_by_name": { "type": "text", "required": false },
+   "generator_fuel_ok": { "type": "boolean", "required": false },
+   "perimeter_lights_ok": { "type": "boolean", "required": false },
+   "fire_extinguisher_ok": { "type": "boolean", "required": false },
+   "water_tank_ok": { "type": "boolean", "required": false },
+   "gate_locks_ok": { "type": "boolean", "required": false },
+   "maintenance_note": { "type": "text", "required": false },
+   "published_to_client": { "type": "boolean", "required": false },
+   "checked_at_utc": { "type": "timestamp with time zone", "required": true }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": { "site_id": "sites" },
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "GUARD"]
+ },
+ "guard_commendations": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "client_id": { "type": "uuid", "required": true },
+   "guard_id": { "type": "uuid", "required": true },
+   "guard_name": { "type": "text", "required": true },
+   "site_name": { "type": "text", "required": true },
+   "rating": { "type": "integer", "required": true },
+   "badge_tag": { "type": "text", "required": false },
+   "comment": { "type": "text", "required": false },
+   "created_at_utc": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": { "guard_id": "guards" },
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "CLIENT"]
+ },
+ "guard_secrets": {
+  "columns": {
+   "guard_id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "pin_hash": { "type": "text", "required": false },
+   "pin_salt": { "type": "text", "required": false },
+   "nin": { "type": "text", "required": false },
+   "nssf_number": { "type": "text", "required": false }
+  },
+  "checks": {},
+  "unique": [["guard_id"]],
+  "refs": { "guard_id": "guards" },
+  "write": null
+ },
+ "k9_units": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "region_id": { "type": "uuid", "required": false },
+   "zone_id": { "type": "uuid", "required": false },
+   "dog_code": { "type": "text", "required": true },
+   "dog_name": { "type": "text", "required": true },
+   "breed": { "type": "text", "required": false },
+   "assigned_handler_id": { "type": "uuid", "required": false },
+   "assigned_site_id": { "type": "uuid", "required": false },
+   "rabies_expiry_date": { "type": "date", "required": false },
+   "vet_clearance_status": { "type": "text", "required": false },
+   "last_fed_at_utc": { "type": "timestamp with time zone", "required": false },
+   "kennel_notes": { "type": "text", "required": false },
+   "is_active": { "type": "boolean", "required": false },
+   "updated_at_utc": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": { "vet_clearance_status": ["CLEARED", "DUE_SOON", "EXPIRED", "MEDICAL_HOLD"] },
+  "unique": [["id"]],
+  "refs": {},
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER"]
+ },
+ "occurrence_book_entries": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "site_id": { "type": "uuid", "required": true },
+   "ob_number": { "type": "text", "required": true },
+   "entry_type": { "type": "text", "required": true },
+   "recorded_by_id": { "type": "text", "required": false },
+   "recorded_by_name": { "type": "text", "required": false },
+   "summary": { "type": "text", "required": true },
+   "entry_hash": { "type": "text", "required": true },
+   "prev_entry_hash": { "type": "text", "required": true },
+   "occurred_at_utc": { "type": "timestamp with time zone", "required": true }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": { "site_id": "sites" },
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "GUARD"]
+ },
+ "platform_announcements": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "title": { "type": "text", "required": true },
+   "message": { "type": "text", "required": true },
+   "active": { "type": "boolean", "required": false },
+   "created_at_utc": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": {},
+  "write": null
+ },
+ "rapid_response_dispatches": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "region_id": { "type": "uuid", "required": false },
+   "zone_id": { "type": "uuid", "required": false },
+   "site_id": { "type": "uuid", "required": false },
+   "site_name": { "type": "text", "required": true },
+   "client_id": { "type": "uuid", "required": false },
+   "trigger_source": { "type": "text", "required": false },
+   "vehicle_callsign": { "type": "text", "required": false },
+   "crew_leader_name": { "type": "text", "required": false },
+   "alarm_received_utc": { "type": "timestamp with time zone", "required": true },
+   "dispatched_utc": { "type": "timestamp with time zone", "required": false },
+   "arrived_on_scene_utc": { "type": "timestamp with time zone", "required": false },
+   "resolved_utc": { "type": "timestamp with time zone", "required": false },
+   "target_sla_minutes": { "type": "integer", "required": false },
+   "response_minutes": { "type": "integer", "required": false },
+   "sla_met": { "type": "boolean", "required": false },
+   "status": { "type": "text", "required": false },
+   "scene_outcome": { "type": "text", "required": false },
+   "published_to_client": { "type": "boolean", "required": false },
+   "updated_at_utc": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": {},
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER"]
+ },
+ "saas_payments": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "amount_ugx": { "type": "bigint", "required": true },
+   "method": { "type": "text", "required": false },
+   "reference": { "type": "text", "required": false },
+   "created_at": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": {},
+  "unique": [["id"]],
+  "refs": {},
+  "write": null
+ },
+ "visitor_logs": {
+  "columns": {
+   "id": { "type": "uuid", "required": true },
+   "company_id": { "type": "uuid", "required": true },
+   "site_id": { "type": "uuid", "required": true },
+   "visitor_name": { "type": "text", "required": true },
+   "visit_type": { "type": "text", "required": true },
+   "id_or_plate_number": { "type": "text", "required": false },
+   "resident_unit": { "type": "text", "required": false },
+   "resident_phone_masked": { "type": "text", "required": false },
+   "logged_by_user_id": { "type": "uuid", "required": false },
+   "time_in_utc": { "type": "timestamp with time zone", "required": true },
+   "time_out_utc": { "type": "timestamp with time zone", "required": false },
+   "approved_by_host": { "type": "boolean", "required": false },
+   "overstay_flagged": { "type": "boolean", "required": false },
+   "updated_at": { "type": "timestamp with time zone", "required": false }
+  },
+  "checks": { "visit_type": ["VISITOR", "DELIVERY", "CONTRACTOR"] },
+  "unique": [["id"]],
+  "refs": { "site_id": "sites" },
+  "write": ["DIRECTOR", "REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "GUARD"]
  }
 }

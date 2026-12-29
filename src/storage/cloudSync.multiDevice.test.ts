@@ -174,10 +174,18 @@ describe("welfare alerts", () => {
     expect(await (await getDatabase()).logs.count()).toBe(0);
   });
 
-  it("says 'saved' when the database refuses it (a GUARD account), and sends it later", async () => {
+  it("uploads welfare events via plain insert for a GUARD account", async () => {
     await phoneWithSiteAndGuard();
     await syncAll();
     h.state.role = "GUARD";
+    expect(await recordWelfareEvent("AWAKE_CHECK_MISSED", GUARD, SITE)).toBe("sent");
+    expect(h.fake.data.patrol_events).toHaveLength(1);
+  });
+
+  it("says 'saved' when the database refuses it, and sends it later", async () => {
+    await phoneWithSiteAndGuard();
+    await syncAll();
+    h.state.role = "ARMOURY";
     expect(await recordWelfareEvent("AWAKE_CHECK_MISSED", GUARD, SITE)).toBe("saved");
     h.state.role = "SUPERVISOR";
     await syncAll();

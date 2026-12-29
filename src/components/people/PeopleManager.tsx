@@ -17,6 +17,7 @@ export function PeopleManager() {
   const [filter, setFilter] = useState<"ALL" | "INCOMPLETE" | "SEATS">("ALL");
   const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pinFeedback, setPinFeedback] = useState<{ guardId: string; text: string; isError: boolean } | null>(null);
 
   useEffect(() => {
     loadGuards();
@@ -56,7 +57,16 @@ export function PeopleManager() {
     if (pin.length !== 4 || !/^\d{4}$/.test(pin)) return;
     const { pinSalt, pinHash } = await hashGuardPin(pin);
     await updateGuard(guard.id, { pinHash, pinSalt });
-    await setGuardSecrets(guard.id, { pin });
+    const res = await setGuardSecrets(guard.id, { pinHash, pinSalt });
+    if (!res.ok) {
+      setPinFeedback({
+        guardId: guard.id,
+        text: `PIN save failed on server: ${res.error ?? "unknown error"}`,
+        isError: true,
+      });
+    } else {
+      setPinFeedback({ guardId: guard.id, text: "PIN updated.", isError: false });
+    }
     loadGuards();
   };
 
@@ -155,8 +165,10 @@ export function PeopleManager() {
                 />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">Specialization</label>
+                <label htmlFor={`spec-${guard.id}`} className="block text-slate-600 mb-1">Specialization</label>
                 <select
+                  id={`spec-${guard.id}`}
+                  aria-label={`Specialization for ${guard.name}`}
                   value={guard.specialization || 'UNARMED'}
                   onChange={(e) => updateGuard(guard.id, { specialization: e.target.value as any }).then(loadGuards)}
                   className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px] bg-transparent"
@@ -191,14 +203,20 @@ export function PeopleManager() {
                 type="password"
                 maxLength={4}
                 placeholder="****"
+                aria-label={`Set 4-digit PIN for ${guard.name}`}
                 className="w-full border-b border-slate-300 text-center font-mono py-2 min-h-[44px] text-lg"
                 onBlur={(e) => {
                   if (e.target.value.length === 4) {
-                    setGuardPin(guard, e.target.value);
+                    void setGuardPin(guard, e.target.value);
                     e.target.value = "";
                   }
                 }}
               />
+              {pinFeedback?.guardId === guard.id && (
+                <p role="alert" className={`mt-1 text-xs font-semibold ${pinFeedback.isError ? "text-red-700" : "text-emerald-700"}`}>
+                  {pinFeedback.text}
+                </p>
+              )}
             </div>
           </div>
         ))}

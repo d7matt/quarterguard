@@ -220,8 +220,16 @@ export function findEmptyPostsForRescue(
     const shiftStartDate = parseShiftStart(shiftDate, shiftStartTime);
     const diffMinutes = Math.floor((nowLocal.getTime() - shiftStartDate.getTime()) / 60000);
 
-    // Respect grace window unless manager enabled Preview Rescue Check.
-    if (!options.preview && diffMinutes < graceMinutes) continue;
+    // V4.9.2: Respect per-site paradeCutoffLocal for evening/night posts (default 18:15).
+    let effectiveGraceMinutes = graceMinutes;
+    if (shiftType === "NIGHT" && site.paradeCutoffLocal && /^\d{2}:\d{2}$/.test(site.paradeCutoffLocal)) {
+      const cutoffDate = parseShiftStart(shiftDate, site.paradeCutoffLocal);
+      const customDiff = Math.round((cutoffDate.getTime() - shiftStartDate.getTime()) / 60000);
+      effectiveGraceMinutes = Math.max(0, customDiff);
+      if (!options.preview && nowLocal.getTime() < cutoffDate.getTime()) continue;
+    } else if (!options.preview && diffMinutes < graceMinutes) {
+      continue;
+    }
 
     // Allow check-ins up to 30 minutes before shift start as early handover.
     const windowStartMs = shiftStartDate.getTime() - 30 * 60 * 1000;
@@ -250,7 +258,7 @@ export function findEmptyPostsForRescue(
       shiftDate,
       shiftType,
       shiftStartTime,
-      graceMinutes,
+      graceMinutes: effectiveGraceMinutes,
       minutesPastStart: Math.max(0, diffMinutes),
       rankedStandbyGuards,
     });

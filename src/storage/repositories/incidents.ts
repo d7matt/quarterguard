@@ -3,6 +3,7 @@
  */
 
 import { createId, nowIso } from "../../lib/id";
+import { getAuthContext } from "../../lib/auth";
 import type { StructuredIncident, IncidentInput } from "../../types/domain";
 import { getDatabase } from "../db";
 import { createObEntry } from "./occurrenceBook";
@@ -23,6 +24,7 @@ export async function createIncident(input: IncidentInput): Promise<StructuredIn
   const db = await getDatabase();
   const timestamp = nowIso();
   const clientSafeSummary = (input.clientSafeSummary ?? "").trim();
+  const auth = getAuthContext();
   const record: StructuredIncident = {
     incidentId: createId(),
     siteId: input.siteId,
@@ -39,8 +41,11 @@ export async function createIncident(input: IncidentInput): Promise<StructuredIn
     tags: input.tags && input.tags.length > 0 ? input.tags : undefined,
     clientSafeSummary,
     patrolEventId: input.patrolEventId,
+    reportedById: input.reportedById ?? auth?.userId ?? undefined,
+    companyId: input.companyId ?? auth?.membership?.companyId ?? undefined,
     schemaVersion: 1,
     createdAt: timestamp,
+    updatedAt: timestamp,
   };
   await db.incidents.add(record);
 

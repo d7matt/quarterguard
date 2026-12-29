@@ -4,7 +4,7 @@
  */
 
 export const PIN_PBKDF2_ITERATIONS = 100_000;
-export const PIN_PBKDF2_PREFIX = "pbkdf2$";
+export const PIN_PBKDF2_PREFIX = "pbkdf2_sha256$";
 export const PIN_MAX_WRONG_ATTEMPTS = 5;
 export const PIN_LOCKOUT_MS = 60 * 1000;
 
@@ -66,7 +66,7 @@ export async function hashGuardPin(
 
 /**
  * Verify a 4-digit guard PIN against stored pinSalt/pinHash.
- * Only PBKDF2-SHA256 hashes (`pbkdf2$<iter>$<hex>`) are accepted.
+ * Only PBKDF2-SHA256 hashes (`pbkdf2_sha256$<iter>$<hex>` or legacy local `pbkdf2$<iter>$<hex>`) are accepted.
  */
 export async function verifyPinHash(
   pin: string,
@@ -75,7 +75,7 @@ export async function verifyPinHash(
 ): Promise<boolean> {
   if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
   if (!pinHash || pinHash.length === 0 || !pinSalt || pinSalt.length === 0) return false;
-  if (!pinHash.startsWith(PIN_PBKDF2_PREFIX)) return false;
+  if (!pinHash.startsWith(PIN_PBKDF2_PREFIX) && !pinHash.startsWith("pbkdf2$")) return false;
   try {
     const parts = pinHash.split("$");
     if (parts.length !== 3) return false;

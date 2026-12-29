@@ -116,6 +116,8 @@ const OPTIONAL_NEW_COLUMNS = new Set([
   "monthly_rate_ugx",
   "monthly_guard_wage_cost_ugx",
   "monthly_kit_overhead_ugx",
+  "parade_cutoff_local",
+  "personal_phone",
   "updated_at",
 ]);
 
@@ -292,6 +294,7 @@ const OPTIONAL_GUARD_SELECT_COLUMNS = new Set([
   "completed_drills_count",
   "training_completed",
   "is_standby",
+  "personal_phone",
 ]);
 
 async function fetchAll(table: string, column: string, value: string, idColumn = "id", columns = "*"): Promise<any[]> {
@@ -328,7 +331,7 @@ async function fetchAll(table: string, column: string, value: string, idColumn =
 }
 
 const GUARD_SYNC_COLUMNS =
-  "id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, is_active, updated_at";
+  "id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, personal_phone, is_active, updated_at";
 
 const later = (a?: string | null, b?: string | null) => new Date(a ?? 0).getTime() > new Date(b ?? 0).getTime();
 
@@ -432,7 +435,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
   try {
     for (const r of await fetchAll("sites", "client_id", clientId)) {
       const existing = await db.sites.get(r.id);
-      await db.sites.put(map.siteFromRow(r, existing));
+      await db.sites.put({ ...map.siteFromRow(r, existing), syncedAtUtc: now } as any);
       result.pulled += 1;
     }
   } catch {
@@ -460,6 +463,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
           createdAt: now,
           updatedAt: now,
           schemaVersion: 1,
+          syncedAtUtc: now,
         });
         result.pulled += 1;
       }
@@ -469,6 +473,11 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
   }
 
   // Upload extra_guard_requests and guard_commendations submitted from CLIENT device (C5).
+  const localSites = await db.sites.toArray();
+  const sitesById = new Map(localSites.map((s) => [s.id, s]));
+  const localGuards = await db.guards.toArray();
+  const guardsById = new Map(localGuards.map((g) => [g.id, g]));
+
   try {
     const localExtraGuards = (await listExtraGuardRequests()).filter(
       (e) => e.clientId === clientId && e.syncedAtUtc == null,
@@ -476,7 +485,13 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
     if (localExtraGuards.length > 0) {
       const failed = await upsertRows(
         "extra_guard_requests",
-        localExtraGuards.map((e) => map.extraGuardRequestToRow(e, companyId)),
+        localExtraGuards.map((e) => {
+          const site = sitesById.get(e.siteId);
+          return map.extraGuardRequestToRow(e, companyId, {
+            clientName: site?.clientName,
+            siteName: site?.name,
+          });
+        }),
         { onConflict: "id" },
       );
       for (const e of localExtraGuards) {
@@ -507,18 +522,24 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       (c) => c.clientId === clientId && c.syncedAtUtc == null,
     );
     if (localCommendations.length > 0) {
+      const clientSite = localSites.find((s) => s.clientId === clientId) ?? localSites[0];
       const failed = await upsertRows(
         "guard_commendations",
-        localCommendations.map((c) => ({
-          id: c.id,
-          client_id: c.clientId,
-          company_id: companyId,
-          guard_id: c.guardId,
-          rating: c.rating,
-          badge_tag: c.badgeTag,
-          comment: c.comment,
-          created_at_utc: c.createdAtUtc,
-        })),
+        localCommendations.map((c) => {
+          const guard = guardsById.get(c.guardId);
+          return {
+            id: c.id,
+            client_id: c.clientId,
+            company_id: companyId,
+            guard_id: c.guardId,
+            guard_name: guard?.name ?? "Guard",
+            site_name: clientSite?.name ?? "Site",
+            rating: c.rating,
+            badge_tag: c.badgeTag,
+            comment: c.comment,
+            created_at_utc: c.createdAtUtc,
+          };
+        }),
         { onConflict: "id" },
       );
       for (const c of localCommendations) {
@@ -624,7 +645,11 @@ async function pullEvents(companyId: string, result: SyncAllResult) {
         ? { lat: row.lat, lng: row.lng, accuracyMeters: row.accuracy_meters ?? undefined, capturedAt: row.device_timestamp_utc }
         : undefined,
       notes: row.notes ?? undefined,
-      source: (row.fraud_flags ?? []).includes("MANUAL_LOCATION") ? "MANUAL_SITE" : "QR",
+      source: (row.fraud_flags ?? []).includes("FALLBACK_PHONE_CALL")
+        ? "FALLBACK_PHONE"
+        : (row.fraud_flags ?? []).includes("MANUAL_LOCATION")
+          ? "MANUAL_SITE"
+          : "QR",
       kind: row.kind,
       deviceId: row.device_id,
       schemaVersion: 1,
@@ -720,11 +745,40 @@ async function runSync(): Promise<SyncAllResult> {
 
     await table({ table: "roster_assignments", local: db.rosterAssignments, write: FIELD_STAFF, localWins: newer,
       toRow: (a) => map.rosterToRow(a, companyId), fromRow: map.rosterFromRow });
-    await table({ table: "incidents", local: db.incidents, key: "incidentId", write: FIELD_STAFF,
-      localWins: (i: any, row: any) => later(i.updatedAt ?? i.createdAt, row.updated_at),
-      toRow: (i) => map.incidentToRow(i, companyId, ctx!.userId),
-      fromRow: (row, old) =>
-        old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row) });
+    if (role === "GUARD") {
+      // Guards can submit incidents (insert-only; cannot update/close other people's incidents).
+      await step("incidents upload (GUARD)", async () => {
+        const unsyncedIncidents = (await db.incidents.toArray()).filter((i) => !i.syncedAtUtc);
+        if (unsyncedIncidents.length === 0) return;
+        const now = nowIso();
+        const tableApi = supabase!.from("incidents") as any;
+        for (const inc of unsyncedIncidents) {
+          const payload = map.incidentToRow(inc, companyId, ctx!.userId);
+          let err: any = null;
+          try {
+            if (typeof tableApi.insert === "function") {
+              err = (await tableApi.insert(payload))?.error ?? null;
+            } else {
+              err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+            }
+          } catch (e) {
+            err = e;
+          }
+          if (!err || err.code === "23505") {
+            await db.incidents.put({ ...inc, syncedAtUtc: now });
+            result.pushed += 1;
+          } else {
+            result.errors.push(`incidents: ${err.message || String(err)}`);
+          }
+        }
+      });
+    } else {
+      await table({ table: "incidents", local: db.incidents, key: "incidentId", write: FIELD_STAFF,
+        localWins: (i: any, row: any) => later(i.updatedAt ?? i.createdAt, row.updated_at),
+        toRow: (i) => map.incidentToRow(i, companyId, ctx!.userId),
+        fromRow: (row, old) =>
+          old && later(old.updatedAt ?? old.createdAt, row.updated_at) ? old : map.incidentFromRow(row) });
+    }
     await table({ table: "armoury_logs", local: db.armouryLogs, write: FIELD_STAFF,
       localWins: (a, row) => !!a.returnedAtUtc && !row.returned_at_utc && (!row.updated_at || !later(row.updated_at, a.returnedAtUtc)),
       toRow: (a) => map.armouryToRow(a, companyId), fromRow: map.armouryFromRow });
@@ -758,9 +812,10 @@ async function runSync(): Promise<SyncAllResult> {
       const unsyncedAudits = localAudits.filter((e) => e.syncedAtUtc == null || e.syncedAtUtc === "");
       if (unsyncedAudits.length > 0 && FIELD_STAFF.includes(role)) {
         const now = nowIso();
+        const actorCtx = { actorId: ctx?.userId ?? null, actorName: ctx?.email ?? null, actorRole: role };
         const failed = await upsertRows(
           "audit_logs",
-          unsyncedAudits.map((e) => map.auditLogToRow(e, companyId)),
+          unsyncedAudits.map((e) => map.auditLogToRow(e, companyId, actorCtx)),
           { onConflict: "id", ignoreDuplicates: true },
         );
         if (typeof localStorage !== "undefined") {
@@ -923,9 +978,19 @@ async function runSync(): Promise<SyncAllResult> {
       ]);
 
       if (localExtraGuards.length) {
+        const sitesById = new Map((await db.sites.toArray()).map((s) => [s.id, s]));
         const { error } = await supabase!
           .from("extra_guard_requests")
-          .upsert(localExtraGuards.map((e) => map.extraGuardRequestToRow(e, companyId)), { onConflict: "id" });
+          .upsert(
+            localExtraGuards.map((e) => {
+              const site = sitesById.get(e.siteId);
+              return map.extraGuardRequestToRow(e, companyId, {
+                clientName: site?.clientName,
+                siteName: site?.name,
+              });
+            }),
+            { onConflict: "id" },
+          );
         if (!error) {
           for (const e of localExtraGuards) {
             await db.extraGuardRequests.update(e.id, { syncedAtUtc: now });
@@ -935,18 +1000,29 @@ async function runSync(): Promise<SyncAllResult> {
       }
 
       if (localCommendations.length) {
+        const guardsById = new Map((await db.guards.toArray()).map((g) => [g.id, g]));
+        const sitesList = await db.sites.toArray();
         const { error } = await supabase!
           .from("guard_commendations")
-          .upsert(localCommendations.map((c) => ({
-            id: c.id,
-            client_id: c.clientId,
-            company_id: companyId,
-            guard_id: c.guardId,
-            rating: c.rating,
-            badge_tag: c.badgeTag,
-            comment: c.comment,
-            created_at_utc: c.createdAtUtc,
-          })), { onConflict: "id" });
+          .upsert(
+            localCommendations.map((c) => {
+              const guard = guardsById.get(c.guardId);
+              const clientSite = sitesList.find((s) => s.clientId === c.clientId) ?? sitesList[0];
+              return {
+                id: c.id,
+                client_id: c.clientId,
+                company_id: companyId,
+                guard_id: c.guardId,
+                guard_name: guard?.name ?? "Guard",
+                site_name: clientSite?.name ?? "Site",
+                rating: c.rating,
+                badge_tag: c.badgeTag,
+                comment: c.comment,
+                created_at_utc: c.createdAtUtc,
+              };
+            }),
+            { onConflict: "id" },
+          );
         if (!error) {
           for (const c of localCommendations) {
             await db.guardCommendations.update(c.id, { syncedAtUtc: now });

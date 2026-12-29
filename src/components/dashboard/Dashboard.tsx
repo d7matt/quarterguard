@@ -104,7 +104,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
           const { data: annData, error: annErr } = await supabase!
             .from("platform_announcements")
             .select("*")
-            .order("created_at", { ascending: false })
+            .order("created_at_utc", { ascending: false })
             .limit(5);
           if (!annErr && Array.isArray(annData)) {
             setAnnouncements(

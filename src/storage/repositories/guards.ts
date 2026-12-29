@@ -99,27 +99,44 @@ export async function offboardGuard(id: string, clearanceNotes: string): Promise
 }
 
 /**
- * Updates a guard's sensitive secrets (PIN, NIN, NSSF) via the server RPC
+ * Updates a guard's sensitive secrets (PIN hash/salt, NIN, NSSF) via the server RPC
  * `public.set_guard_secrets` so routine guard profile edits never overwrite
  * or blank secrets on the server.
+ * Sends the exact PBKDF2-SHA256 format `pbkdf2_sha256$100000$<hex>` matching `verify_guard_pin`.
  */
 export async function setGuardSecrets(
   guardId: string,
-  secrets: { pin?: string; nin?: string; nssfNumber?: string },
-): Promise<{ ok: boolean; error?: string }> {
+  secrets: {
+    pin?: string;
+    pinHash?: string;
+    pinSalt?: string;
+    nin?: string;
+    nssfNumber?: string;
+  },
+): Promise<{ ok: boolean; error?: string; pinHash?: string; pinSalt?: string }> {
+  let pinHash = secrets.pinHash;
+  let pinSalt = secrets.pinSalt;
+  if (secrets.pin && (!pinHash || !pinSalt)) {
+    const { hashGuardPin } = await import("../../lib/pin");
+    const hashed = await hashGuardPin(secrets.pin);
+    pinHash = hashed.pinHash;
+    pinSalt = hashed.pinSalt;
+  }
+
   const { supabase } = await import("../../lib/supabase");
   const { isSupabaseAuthenticated } = await import("../../lib/auth");
   if (!supabase || !isSupabaseAuthenticated()) {
-    return { ok: true };
+    return { ok: true, pinHash, pinSalt };
   }
   const { error } = await supabase.rpc("set_guard_secrets", {
     p_guard_id: guardId,
-    p_pin: secrets.pin ?? null,
+    p_pin_hash: pinHash ?? null,
+    p_pin_salt: pinSalt ?? null,
     p_nin: secrets.nin ?? null,
     p_nssf_number: secrets.nssfNumber ?? null,
   });
   if (error) {
-    return { ok: false, error: error.message || String(error) };
+    return { ok: false, error: error.message || String(error), pinHash, pinSalt };
   }
-  return { ok: true };
+  return { ok: true, pinHash, pinSalt };
 }

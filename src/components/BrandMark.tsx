@@ -6,8 +6,10 @@ type BrandMarkProps = {
 };
 
 export function BrandMark({ className = "h-9 w-9", inverted = false }: BrandMarkProps) {
-  const shieldColor = inverted ? theme.invertedNavy : theme.navy;
-  const pulseColor = inverted ? theme.invertedEmerald : theme.emerald;
+  const shieldFill = inverted ? theme.invertedNavy : theme.navy;
+  const rimColor = inverted ? theme.invertedEmerald : theme.emerald;
+  const accentColor = inverted ? theme.emerald : "#14b8a6";
+  const monogramColor = inverted ? theme.navy : "#ffffff";
 
   return (
     <svg
@@ -17,21 +19,39 @@ export function BrandMark({ className = "h-9 w-9", inverted = false }: BrandMark
       className={className}
       focusable="false"
     >
-      {/* Outer Security Shield */}
+      {/* Deep navy authoritative shield */}
       <path
-        d="M24 3.5 38 10v11c0 10.6-7.1 19.1-14 23.5C17.1 40.1 10 31.6 10 21V10L24 3.5Z"
-        stroke={shieldColor}
-        strokeWidth="2.6"
+        d="M24 3L41 9.5V22.5C41 33.8 33.4 41.6 24 45.5C14.6 41.6 7 33.8 7 22.5V9.5L24 3Z"
+        fill={shieldFill}
+      />
+      {/* Crisp teal inner shield rim */}
+      <path
+        d="M24 6.2L38 11.6V22.2C38 31.6 31.6 38.3 24 41.7C16.4 38.3 10 31.6 10 22.2V11.6L24 6.2Z"
+        stroke={rimColor}
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      {/* Beacon crest arc + center beacon */}
+      <path
+        d="M19.8 14.2C20.6 11.8 22.2 10.5 24 10.5C25.8 10.5 27.4 11.8 28.2 14.2"
+        stroke={accentColor}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <circle cx="24" cy="13.8" r="1.8" fill={accentColor} />
+      {/* Geometric Z monogram */}
+      <path
+        d="M17.5 19H30.5L17.5 29.2H30.5"
+        stroke={monogramColor}
+        strokeWidth="3"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* Tactical Quarter-Compass lines */}
-      <path d="M24 8v10M24 30v10M8 24h10M30 24h10" stroke={shieldColor} strokeWidth="1.2" opacity="0.4" strokeLinecap="round" />
-      {/* Tactical Pulse lines */}
+      {/* Security pulse wave */}
       <path
-        d="M14 24h4l2.5-5 3 10 2.5-6h2"
-        stroke={pulseColor}
-        strokeWidth="2.4"
+        d="M16.5 34.4H20L21.8 32L24 36.8L26.2 32.3L28 34.4H31.5"
+        stroke={accentColor}
+        strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       />

@@ -40,7 +40,9 @@ export type CheckInStatus = "ALL_CLEAR" | "INCIDENT" | "RELIEF_LATE";
 
 export type LocationMethod = "GPS" | "MANUAL";
 
-export type CheckInSource = "QR" | "MANUAL_SITE" | "MANUAL_CODE";
+export type CheckInSource = "QR" | "MANUAL_SITE" | "MANUAL_CODE" | "FALLBACK_PHONE";
+
+export type PatrolEventSource = CheckInSource;
 
 export type VerificationStatus = "VERIFIED" | "UNVERIFIED";
 
@@ -72,7 +74,8 @@ export type FraudFlag =
   | "WEAPON_SERIAL_MISMATCH"
   | "WEAPON_UNATTENDED"
   | "UNMANNED_POST_ALERT"
-  | "INVALID_PIN";
+  | "INVALID_PIN"
+  | "FALLBACK_PHONE_CALL";
 
 export type PatrolEventKind = "SCAN" | "HANDOVER" | "DUTY_LOG" | "VOID";
 
@@ -126,6 +129,8 @@ export interface Site {
   assignedRounds?: number;
   dayShiftStart?: string;
   nightShiftStart?: string;
+  /** V4.9.2 Per-site evening parade cutoff time (HH:MM local, default "18:15"). */
+  paradeCutoffLocal?: string;
   postOrders?: string;
   /** Optional ordered checkpoints for multi-checkpoint patrol routes (V4 Wave 1). */
   checkpoints?: Checkpoint[];
@@ -149,6 +154,8 @@ export interface Guard {
   regionId?: string;
   zoneId?: string;
   phone?: string;
+  /** V4.9.2 Guard's personal / Mobile Money (MTN/Airtel) phone number. */
+  personalPhone?: string;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -168,6 +175,7 @@ export interface Guard {
   /** V4.4.0 Career ladder rank & completed micro-drills count (synced via syncAll). */
   careerRank?: CareerRank;
   completedDrillsCount?: number;
+  syncedAtUtc?: string | null;
 }
 
 export interface ClientContract {
@@ -357,6 +365,7 @@ export interface SiteInput {
   assignedRounds?: number;
   dayShiftStart?: string;
   nightShiftStart?: string;
+  paradeCutoffLocal?: string;
   postOrders?: string;
   checkpoints?: Checkpoint[];
   enforceOrder?: boolean;
@@ -375,6 +384,7 @@ export interface GuardInput {
   regionId?: string;
   zoneId?: string;
   phone?: string;
+  personalPhone?: string;
   active?: boolean;
   pin?: string;
   standbyAvailable?: boolean;
@@ -450,9 +460,12 @@ export interface StructuredIncident {
   tags?: string[];
   clientSafeSummary: string;
   patrolEventId?: string;
+  reportedById?: string;
+  companyId?: string;
   schemaVersion: number;
   createdAt: string;
   updatedAt?: string;
+  syncedAtUtc?: string | null;
   /** Optional 30-second internal voice note (data URL). Strictly internal — excluded from ClientReportDTO. */
   audioNoteDataUrl?: string;
 }
@@ -481,6 +494,8 @@ export interface IncidentInput {
   tags?: string[];
   clientSafeSummary?: string;
   patrolEventId?: string;
+  reportedById?: string;
+  companyId?: string;
   audioNoteDataUrl?: string;
 }
 
@@ -549,7 +564,9 @@ export interface ClientTicket {
 export interface ExtraGuardRequest {
   id: string;
   clientId: string;
+  clientName?: string;
   siteId: string;
+  siteName?: string;
   specialization: GuardSpecialization;
   numGuards: number;
   startDate: string;

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { createGuard, setGuardSecrets } from "../../storage/repositories/guards";
+import { createGuard, updateGuard, setGuardSecrets } from "../../storage/repositories/guards";
+import { hashGuardPin } from "../../lib/pin";
 import { getAuthContext } from "../../lib/auth";
 import type { GuardRole, GuardSpecialization } from "../../types/domain";
 
@@ -13,6 +14,7 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
   const [vettingExpiryDate, setVettingExpiryDate] = useState("");
   const [trainingCompleted, setTrainingCompleted] = useState(false);
   const [standbyAvailable, setStandbyAvailable] = useState(false);
+  const [personalPhone, setPersonalPhone] = useState("");
   const [pin, setPin] = useState("");
   const [nin, setNin] = useState("");
   const [nssfNumber, setNssfNumber] = useState("");
@@ -34,14 +36,25 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
         vettingExpiryDate: vettingExpiryDate || undefined,
         trainingCompleted,
         standbyAvailable,
+        personalPhone: personalPhone.trim() || undefined,
         nin: nin.trim() || undefined,
         nssfNumber: nssfNumber.trim() || undefined,
         // The database only lets most roles save guards in their own region.
         regionId: getAuthContext()?.membership?.regionId ?? undefined,
       });
       if (trimmedPin || nin.trim() || nssfNumber.trim()) {
+        let pinHash: string | undefined;
+        let pinSalt: string | undefined;
+        if (trimmedPin) {
+          const hashed = await hashGuardPin(trimmedPin);
+          pinHash = hashed.pinHash;
+          pinSalt = hashed.pinSalt;
+          // Save local PBKDF2 hash/salt for offline verification of a newly created unsynced guard.
+          await updateGuard(created.id, { pinHash, pinSalt });
+        }
         const res = await setGuardSecrets(created.id, {
-          pin: trimmedPin || undefined,
+          pinHash,
+          pinSalt,
           nin: nin.trim() || undefined,
           nssfNumber: nssfNumber.trim() || undefined,
         });
@@ -58,6 +71,7 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
       setVettingExpiryDate("");
       setTrainingCompleted(false);
       setStandbyAvailable(false);
+      setPersonalPhone("");
       setPin("");
       setNin("");
       setNssfNumber("");
@@ -74,6 +88,14 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
       <h3 className="font-bold">Add staff member</h3>
       <input className={field} placeholder="Full name" aria-label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
       <input className={field} placeholder="Force number" aria-label="Force number" value={badge} onChange={(e) => setBadge(e.target.value)} />
+      <input
+        className={field}
+        type="tel"
+        placeholder="Personal / MoMo Phone (077... / 070...)"
+        aria-label="Personal / MoMo Phone"
+        value={personalPhone}
+        onChange={(e) => setPersonalPhone(e.target.value)}
+      />
       <select className={field} aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as GuardRole)}>
         <option value="GUARD">Guard</option>
         <option value="SUPERVISOR">Supervisor</option>

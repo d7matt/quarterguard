@@ -163,7 +163,7 @@ export function QuarterGuardHqConsole() {
 
       const [payRes, annRes] = await Promise.all([
         supabase.from("saas_payments").select("*").order("created_at", { ascending: false }).limit(20),
-        supabase.from("platform_announcements").select("*").order("created_at", { ascending: false }).limit(20),
+        supabase.from("platform_announcements").select("*").order("created_at_utc", { ascending: false }).limit(20),
       ]);
 
       if (!payRes.error && Array.isArray(payRes.data)) {

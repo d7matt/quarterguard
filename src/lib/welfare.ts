@@ -11,6 +11,7 @@
 import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { getDatabase } from "../storage/db";
+import { supabase } from "./supabase";
 import { syncNow, upsertRows } from "../storage/cloudSync";
 import { getAuthContext } from "./auth";
 import { getDeviceId } from "./deviceId";
@@ -234,6 +235,30 @@ export async function pushWelfareEvents(companyId: string): Promise<number> {
     verification_status: "UNVERIFIED",
     status: e.status,
   })));
+  let pushed = 0;
+  if (m.role === "GUARD" && supabase) {
+    const tableApi = supabase.from("patrol_events") as any;
+    for (let i = 0; i < waiting.length; i += 1) {
+      const e = waiting[i];
+      const row = rows[i];
+      let err: any = null;
+      try {
+        if (typeof tableApi.insert === "function") {
+          err = (await tableApi.insert(row))?.error ?? null;
+        } else {
+          err = (await tableApi.upsert([row], { onConflict: "event_id", ignoreDuplicates: true }))?.error ?? null;
+        }
+      } catch (ex) {
+        err = ex;
+      }
+      if (!err || err.code === "23505") {
+        await write(OUT, { ...e, syncedAtUtc: nowIso() });
+        pushed += 1;
+      }
+    }
+    return pushed;
+  }
+
   const failed = await upsertRows("patrol_events", rows, { onConflict: "event_id", ignoreDuplicates: true });
   for (const e of waiting) {
     if (!failed.has(e.id)) await write(OUT, { ...e, syncedAtUtc: nowIso() });

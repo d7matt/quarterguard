@@ -308,16 +308,16 @@ export async function requestPasswordReset(email: string): Promise<{ ok: boolean
 }
 
 /**
- * Verify a guard's 4-digit PIN.
- * When online and cloud-authenticated, verify via `supabase.rpc('verify_guard_pin')`
- * so the server enforces PIN lockout and secrets never sit on shared field phones.
- * Fall back to local PBKDF2 only if the guard was created locally offline and has
- * not synced yet (or when running offline / in local demo mode).
+ * Verify a guard's 4-digit PIN online via `supabase.rpc('verify_guard_pin')`
+ * or fall back to local PBKDF2 only when offline on a newly created unsynced guard
+ * (or in local demo mode).
+ * Parses `{ ok: true }` vs `{ ok: false, reason }` (and boolean fallback).
  */
-export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean> {
+export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Promise<boolean> {
   if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) return false;
   const online = typeof navigator === "undefined" || navigator.onLine !== false;
   const hasLocalHash = Boolean(guard.pinSalt && guard.pinHash);
+  const isUnsyncedLocalGuard = !guard.syncedAtUtc;
 
   if (online && supabase && isSupabaseAuthenticated()) {
     try {
@@ -328,8 +328,9 @@ export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean
       if (!error && data !== null && data !== undefined) {
         if (typeof data === "boolean") return data;
         if (typeof data === "object") {
-          const obj = data as { ok?: boolean; valid?: boolean; verified?: boolean };
-          return Boolean(obj.ok ?? obj.valid ?? obj.verified);
+          const obj = data as { ok?: boolean; valid?: boolean; verified?: boolean; reason?: string };
+          if (obj.ok === true || obj.valid === true || obj.verified === true) return true;
+          if (obj.ok === false || obj.valid === false || obj.verified === false) return false;
         }
         return false;
       }
@@ -338,17 +339,23 @@ export async function verifyGuardPin(guard: Guard, pin: string): Promise<boolean
       if (msg.includes("lock") || msg.includes("too many") || msg.includes("attempt")) {
         return false;
       }
+      // When online and the guard is already synced, do not bypass server error with local hash.
+      if (!isUnsyncedLocalGuard) return false;
     } catch {
-      // Network or RPC error: only allow local PBKDF2 if the guard was created offline locally.
+      // Network/RPC failure: only allow local PBKDF2 for unsynced newly-created local guards.
+      if (!isUnsyncedLocalGuard) return false;
     }
   }
 
   // Offline / local demo / unsynced locally-created guard fallback (PBKDF2 only).
-  if (hasLocalHash) {
+  if (hasLocalHash && (!online || !isSupabaseAuthenticated() || isUnsyncedLocalGuard)) {
     return verifyPinHash(pin, guard.pinSalt ?? "", guard.pinHash ?? "");
   }
   return false;
 }
+
+/** Alias kept for backward compatibility with existing callers and tests. */
+export const verifyGuardPin = verifyGuardPinOnlineOrLocal;
 
 /**
  * Server-authoritative session restore: verifies active membership in

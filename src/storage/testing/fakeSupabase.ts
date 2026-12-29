@@ -84,10 +84,38 @@ export function createFakeSupabase(state: { role: string }) {
     return q;
   }
 
+  async function insert(table: string, input: Row | Row[]) {
+    const rows = Array.isArray(input) ? input : [input];
+    writes.push(table);
+    const def = tables[table];
+    if (!def) return { error: { code: "42P01", message: `no table ${table}` } };
+    const allowed =
+      def.write === "NOT_CLIENT"
+        ? state.role !== "CLIENT"
+        : def.write?.includes(state.role) ||
+          (table === "client_tickets" && state.role === "CLIENT") ||
+          ((table === "patrol_events" || table === "incidents") && state.role === "GUARD");
+    if (!allowed) return { error: { code: "42501", message: `role ${state.role} may not write ${table}` } };
+    const next = rowsOf(table).map((r) => ({ ...r }));
+    for (const row of rows) {
+      const bad = problem(table, row);
+      if (bad) return { error: { code: "23000", message: bad } };
+      for (const cols of def.unique) {
+        if (cols.every((c) => row[c] != null) && next.some((r) => cols.every((c) => r[c] === row[c]))) {
+          return { error: { code: "23505", message: `duplicate ${table} (${cols.join(", ")})` } };
+        }
+      }
+      next.push({ ...row });
+    }
+    data[table] = next;
+    return { error: null };
+  }
+
   const client = {
     from: (t: string) => ({
       select: (cols?: string) => select(t, cols),
       upsert: (rows: Row[], opts: any) => upsert(t, rows, opts),
+      insert: (rows: Row | Row[]) => insert(t, rows),
     }),
   };
   return { client, data, writes };

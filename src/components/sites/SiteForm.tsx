@@ -37,6 +37,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
     assignedRounds: site?.assignedRounds || 10,
     dayShiftStart: site?.dayShiftStart || "06:00",
     nightShiftStart: site?.nightShiftStart || "18:00",
+    paradeCutoffLocal: site?.paradeCutoffLocal || "18:15",
     requiredSpecialization: site?.requiredSpecialization || "UNARMED",
     postOrders: site?.postOrders || "",
     checkpoints: site?.checkpoints ?? (site ? [] : [...DEFAULT_CHECKPOINT]),
@@ -139,6 +140,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
           assignedRounds: formData.assignedRounds,
           dayShiftStart: formData.dayShiftStart,
           nightShiftStart: formData.nightShiftStart,
+          paradeCutoffLocal: formData.paradeCutoffLocal || "18:15",
           requiredSpecialization: formData.requiredSpecialization,
           postOrders: formData.postOrders,
           checkpoints: formData.checkpoints,
@@ -381,6 +383,10 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
           <div className="flex-1">
             <label className="block text-xs font-medium text-slate-700">Shift end</label>
             <input type="time" value={formData.shiftEnd} onChange={e => setFormData({...formData, shiftEnd: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+          </div>
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-slate-700">Parade Cutoff Time</label>
+            <input type="time" value={formData.paradeCutoffLocal || "18:15"} onChange={e => setFormData({...formData, paradeCutoffLocal: e.target.value || "18:15"})} className="w-full rounded-lg border p-2 text-sm" />
           </div>
         </div>
         <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">

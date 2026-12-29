@@ -6,6 +6,11 @@ export async function listPayStatements(guardId: string): Promise<PayStatement[]
   return db.payStatements.where("guardId").equals(guardId).toArray();
 }
 
+export async function listAllPayStatements(): Promise<PayStatement[]> {
+  const db = await getDatabase();
+  return db.payStatements.toArray();
+}
+
 export async function savePayStatement(statement: PayStatement): Promise<void> {
   const db = await getDatabase();
   await db.payStatements.put(statement);

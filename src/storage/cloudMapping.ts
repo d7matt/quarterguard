@@ -31,6 +31,7 @@ export const siteToRow = (s: Site, companyId: string): Row => ({
   expected_interval_minutes: s.expectedIntervalMinutes ?? s.checkInIntervalMinutes ?? 240,
   day_shift_start: s.dayShiftStart ?? "06:00",
   night_shift_start: s.nightShiftStart ?? "18:00",
+  parade_cutoff_local: s.paradeCutoffLocal ?? "18:15",
   post_type: s.postType ?? "UNARMED",
   post_orders: s.postOrders ?? null,
   monthly_rate_ugx: s.monthlyRateUgx ?? null,
@@ -59,6 +60,7 @@ export const siteFromRow = (r: Row, old?: Site): Site => ({
   checkInIntervalMinutes: r.expected_interval_minutes,
   dayShiftStart: r.day_shift_start,
   nightShiftStart: r.night_shift_start,
+  paradeCutoffLocal: opt(r.parade_cutoff_local) ?? old?.paradeCutoffLocal ?? "18:15",
   shiftStart: old?.shiftStart ?? r.night_shift_start,
   shiftEnd: old?.shiftEnd ?? r.day_shift_start,
   postType: r.post_type,
@@ -93,6 +95,7 @@ export const guardToRow = (g: Guard, companyId: string): Row => ({
   vetting_expiry_date: g.vettingExpiryDate || null,
   issued_kit: g.issuedKit ?? [],
   standby_available: g.standbyAvailable ?? false,
+  personal_phone: g.personalPhone ?? null,
   is_active: g.active,
   updated_at: g.updatedAt,
 });
@@ -126,6 +129,7 @@ export const guardFromRow = (r: Row, old?: Guard): Guard => ({
     typeof r.completed_drills_count === "number"
       ? r.completed_drills_count
       : old?.completedDrillsCount ?? 0,
+  personalPhone: opt(r.personal_phone) ?? old?.personalPhone,
   active: r.is_active,
   createdAt: old?.createdAt ?? r.updated_at,
   updatedAt: r.updated_at,
@@ -136,7 +140,7 @@ export const rosterToRow = (a: RosterAssignment, companyId: string): Row => ({
   id: a.id,
   company_id: companyId,
   site_id: a.siteId,
-  guard_id: a.assignedGuardId,
+  guard_id: uuidOrNull(a.assignedGuardId),
   shift_date: a.shiftDate,
   shift_type: a.shiftType,
   status: a.status,
@@ -156,7 +160,7 @@ export const rosterFromRow = (r: Row, old?: RosterAssignment): RosterAssignment 
 
 export const incidentToRow = (i: StructuredIncident, companyId: string, userId: string): Row => ({
   id: i.incidentId,
-  company_id: companyId,
+  company_id: i.companyId ?? companyId,
   site_id: i.siteId,
   occurred_at_utc: i.occurredAtUtc,
   lat: i.lat ?? null,
@@ -169,7 +173,7 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
   ]
     .filter(Boolean)
     .join("\n\nAction taken: "),
-  reported_by_id: userId,
+  reported_by_id: i.reportedById ?? userId,
   // Stays empty until someone approves a client-safe wording.
   client_safe_summary: null,
   updated_at: i.updatedAt ?? i.createdAt ?? i.occurredAtUtc,
@@ -539,52 +543,76 @@ export const visitorLogFromRow = (r: Row, old?: VisitorLog): VisitorLog => ({
 export const visitorToRow = visitorLogToRow;
 export const visitorFromRow = visitorLogFromRow;
 
-export const auditLogToRow = (e: AuditEvent, companyId: string): Row => ({
+export const auditLogToRow = (
+  e: AuditEvent,
+  companyId: string,
+  actorCtx?: { actorId?: string | null; actorName?: string | null; actorRole?: string | null },
+): Row => ({
   id: e.id,
   company_id: companyId,
-  event_type: e.type,
-  actor: e.actor ?? null,
-  reason: e.reason ?? null,
-  meta: e.meta ?? null,
-  created_at: e.createdAt,
+  actor_id: actorCtx?.actorId ?? e.actor ?? null,
+  actor_name: actorCtx?.actorName ?? e.actor ?? null,
+  actor_role: actorCtx?.actorRole ?? null,
+  action: e.type,
+  target_id:
+    typeof e.meta?.targetId === "string"
+      ? e.meta.targetId
+      : typeof e.meta?.guardId === "string"
+        ? e.meta.guardId
+        : typeof e.meta?.siteId === "string"
+          ? e.meta.siteId
+          : null,
+  details: {
+    ...(e.reason ? { reason: e.reason } : {}),
+    ...(e.meta ?? {}),
+  },
+  occurred_at_utc: e.createdAt,
 });
 
 export const auditLogFromRow = (r: Row): AuditEvent => ({
   id: r.id,
-  type: r.event_type ?? r.type ?? "UNKNOWN",
-  actor: opt(r.actor),
-  reason: opt(r.reason),
-  meta: r.meta ?? undefined,
-  createdAt: r.created_at,
+  type: r.action ?? r.event_type ?? r.type ?? "UNKNOWN",
+  actor: opt(r.actor_name ?? r.actor_id ?? r.actor),
+  reason: opt(r.details?.reason ?? r.reason),
+  meta: r.details ?? r.meta ?? undefined,
+  createdAt: r.occurred_at_utc ?? r.created_at,
 });
 
 export const auditToRow = auditLogToRow;
 export const auditFromRow = auditLogFromRow;
 
-export const extraGuardRequestToRow = (e: ExtraGuardRequest, companyId: string): Row => ({
+export const extraGuardRequestToRow = (
+  e: ExtraGuardRequest,
+  companyId: string,
+  names?: { clientName?: string; siteName?: string },
+): Row => ({
   id: e.id,
   company_id: companyId,
   client_id: e.clientId,
-  site_id: e.siteId,
+  client_name: e.clientName ?? names?.clientName ?? e.clientId,
+  site_name: e.siteName ?? names?.siteName ?? e.siteId,
   specialization: e.specialization,
   num_guards: e.numGuards,
   start_date: e.startDate,
+  start_datetime_utc: e.startDate.includes("T") ? e.startDate : `${e.startDate}T06:00:00Z`,
   duration_hours: e.durationHours,
   estimated_cost_ugx: e.estimatedCostUgx,
-  status: e.status,
+  status: e.status ?? "PENDING",
   created_at_utc: e.createdAtUtc,
 });
 
 export const extraGuardRequestFromRow = (r: Row, syncedAtUtc?: string): ExtraGuardRequest => ({
   id: r.id,
   clientId: r.client_id,
-  siteId: r.site_id,
-  specialization: r.specialization,
-  numGuards: r.num_guards,
-  startDate: r.start_date,
-  durationHours: r.duration_hours,
-  estimatedCostUgx: r.estimated_cost_ugx,
-  status: r.status,
+  clientName: opt(r.client_name),
+  siteId: r.site_id ?? r.site_name ?? "",
+  siteName: opt(r.site_name),
+  specialization: r.specialization ?? "UNARMED",
+  numGuards: r.num_guards ?? 1,
+  startDate: r.start_date ?? (typeof r.start_datetime_utc === "string" ? r.start_datetime_utc.slice(0, 10) : ""),
+  durationHours: r.duration_hours ?? 12,
+  estimatedCostUgx: r.estimated_cost_ugx ?? 0,
+  status: r.status ?? "PENDING",
   createdAtUtc: r.created_at_utc,
   syncedAtUtc,
 });

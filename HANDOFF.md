@@ -1,5 +1,50 @@
 ﻿# HANDOFF.md
 
+## V4.9.2 Release Summary (Unified Brand Emblem, MoMo/Airtel Bulk Payout, Per-Site Parade Cutoff & Kabiriti Fallback)
+1. **Unified Brand Logo & Android Launcher Icons (`public/zamu-logo.svg`, `src/components/BrandMark.tsx`, `android/app/src/main/res/`):**
+   - Designed one unified vector emblem: deep navy shield (`#08233f`) with a crisp teal inner rim (`#0f766e`), beacon crest + pulse wave (`#14b8a6`), and geometric white `"Z"` monogram.
+   - Saved `public/zamu-logo.svg` and updated inline SVG in `src/components/BrandMark.tsx` (preserving `inverted` support).
+   - Updated `values/ic_launcher_background.xml` to `#08233f`, `drawable/ic_launcher_background.xml` to solid `#08233f`, `drawable-v24/ic_launcher_foreground.xml` to the exact same vector emblem, and regenerated all `mipmap-mdpi` through `mipmap-xxxhdpi` `ic_launcher.png`, `ic_launcher_round.png`, and `ic_launcher_foreground.png` PNG assets with 4x supersampled anti-aliasing.
+2. **Schema & Sync Fields (`src/types/domain.ts`, `src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/storage/testing/dbSchema.json`):**
+   - Added `paradeCutoffLocal?: string` (default `"18:15"`) to `Site` / `SiteInput`, mapped to `sites.parade_cutoff_local`.
+   - Added `personalPhone?: string` to `Guard` / `GuardInput`, mapped to `guards.personal_phone` and included in `GUARD_SYNC_COLUMNS` (with graceful optional-column fallback).
+   - Added `"FALLBACK_PHONE"` to `CheckInSource` (and exported alias `PatrolEventSource`), `"FALLBACK_PHONE_CALL"` to `FraudFlag`, and `source` check constraint to `dbSchema.json`.
+3. **1-Click MTN MoMo & Airtel Money Bulk Disbursement Export (`src/lib/momoExport.ts`, `src/storage/repositories/payStatements.ts`, `src/components/reports/MorningReport.tsx`):**
+   - Added pure payout helper `buildMobileMoneyDisbursementBatches(guards, payStatements, monthKey, options)` with `normalizeUgandaMsisdn()` (`077...`/`+25677...` -> `25677...`), MTN (`25677`/`25678`/`25676`) vs AIRTEL (`25670`/`25675`/`25674`) vs `INVALID_OR_MISSING` classification, inactive/offboarded and zero/negative payout exclusion, optional `acknowledgedOnly` filter, and portal-ready CSV generation (`MSISDN,Amount_UGX,Beneficiary_Name,Force_Number,Payment_Reference`).
+   - Added native export via `@capacitor/filesystem` + `@capacitor/share` (with browser download fallback on web).
+   - Added `listAllPayStatements()` and mounted the **Export MTN MoMo & Airtel Bulk Payout CSV** card inside `MorningReport.tsx` (visible to `DIRECTOR` and `REGIONAL_MANAGER` only).
+4. **Per-Site Parade Cutoff & Kabiriti Missed-Call / SMS Fallback (`src/components/sites/SiteForm.tsx`, `src/lib/rescue.ts`, `src/lib/fallbackPhone.ts`, `src/components/dashboard/EmptyPostRescueCard.tsx`, `src/components/checkin/PatrolCheckIn.tsx`, `src/components/people/AddGuardForm.tsx`, `src/components/people/GuardProfileDrawer.tsx`):**
+   - Added **Parade Cutoff Time** (`HH:MM`, default `18:15`) to `SiteForm.tsx` and updated `findEmptyPostsForRescue()` in `src/lib/rescue.ts` to respect each site's `paradeCutoffLocal` for evening/night posts.
+   - Added **Personal / MoMo Phone** (`077... / 070...`) inputs to `AddGuardForm.tsx` and `GuardProfileDrawer.tsx`.
+   - Added `src/lib/fallbackPhone.ts` and **"Log Kabiriti Flash / SMS Arrival"** quick action inside `EmptyPostRescueCard.tsx` and `PatrolCheckIn.tsx`, recording `source: "FALLBACK_PHONE"`, `verificationStatus: "UNVERIFIED"`, fraud flag `"FALLBACK_PHONE_CALL"`, and an automatic Digital Occurrence Book entry.
+5. **Version Bump & Verification:**
+   - Bumped version to `4.9.2` (`versionCode 492`, `versionName "4.9.2"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added unit tests in `src/lib/v492.test.ts` covering MTN/Airtel routing, MSISDN normalization, offboarded/zero/acknowledged filtering, per-site `paradeCutoffLocal` cutoff, and `FALLBACK_PHONE` check-in creation.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (30 test files, 241 tests passing), `npm run build`, and `npx cap sync`.
+
+## V4.9.1 Release Summary (Resolve Remaining 4.9.0 Audit Blockers)
+1. **Fix Guard PIN Setting & Online Verification (`src/lib/pin.ts`, `src/storage/repositories/guards.ts`, `src/lib/auth.ts`, `src/components/people/AddGuardForm.tsx`, `src/components/people/GuardProfileDrawer.tsx`, `src/components/people/PeopleManager.tsx`):**
+   - Changed `PIN_PBKDF2_PREFIX` in `src/lib/pin.ts` to `"pbkdf2_sha256$"` so generated hashes match `'pbkdf2_sha256$100000$' + hex` expected by Postgres `verify_guard_pin` (while keeping backward-compatible local verification for `"pbkdf2$"`).
+   - Updated `setGuardSecrets()` in `src/storage/repositories/guards.ts` to hash in the app and call `supabase.rpc('set_guard_secrets', { p_guard_id, p_pin_hash, p_pin_salt, p_nin, p_nssf_number })` instead of passing `p_pin`.
+   - Updated `AddGuardForm.tsx`, `GuardProfileDrawer.tsx`, and `PeopleManager.tsx` to hash and send `pinHash`/`pinSalt` via `setGuardSecrets()`, display server RPC errors clearly in `PeopleManager.tsx`, and add an accessible `aria-label` on the specialization dropdown.
+   - Added `verifyGuardPinOnlineOrLocal(guard, pin)` in `src/lib/auth.ts` (aliased as `verifyGuardPin`), calling `supabase.rpc('verify_guard_pin', { p_guard_id: guard.id, p_pin: pin })` when online, strictly parsing `{ ok: true }` vs `{ ok: false, reason }`, and falling back to local PBKDF2 only when offline / local demo / unsynced newly-created local guard.
+2. **Fix Stuck Sync Record Types & Sign-Out Safety (`src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/types/domain.ts`, `src/storage/repositories/incidents.ts`, `src/components/checkin/IncidentReportForm.tsx`, `src/lib/welfare.ts`):**
+   - `audit_logs`: Aligned `auditLogToRow`/`auditLogFromRow` with exact Postgres columns (`actor_id`, `actor_name`, `actor_role`, `action`, `target_id`, `details`, `occurred_at_utc`).
+   - `extra_guard_requests`: Aligned `extraGuardRequestToRow`/`extraGuardRequestFromRow` with exact columns (`client_name`, `site_name`, `num_guards`, `start_date`, `start_datetime_utc`, `estimated_cost_ugx`, `status: 'PENDING'`), removing non-existent `site_id`.
+   - `guard_commendations`: Sent required `guard_name` and `site_name` in both `pullForClient()` and `syncAll()`.
+   - `roster_assignments`: Passed `uuidOrNull(a.assignedGuardId)` so uncovered `"unassigned"` slots send `NULL` instead of an invalid UUID string.
+   - Guard-submitted `incidents`: Added `reportedById`/`companyId` to `StructuredIncident`/`IncidentInput`, `createIncident()`, and `IncidentReportForm.tsx`, and added a `GUARD` insert-only upload path in `cloudSync.ts` that handles `23505` duplicates and stamps `syncedAtUtc` on success.
+   - Guard welfare events (`src/lib/welfare.ts`): Switched `GUARD` uploads from `.upsert()` to plain `.insert()` (handling `23505` as synced).
+   - Client Sign-Out fix (`src/storage/cloudSync.ts`): Stamped `syncedAtUtc: now` on downloaded `sites` and `guards` in `pullForClient()`.
+3. **Remaining 4.9.0 Audit Items (`src/components/dashboard/Dashboard.tsx`, `src/components/hq/QuarterGuardHqConsole.tsx`, `src/storage/testing/fakeSupabase.ts`, `src/storage/testing/dbSchema.json`):**
+   - Fixed `platform_announcements` ordering from `created_at` to `created_at_utc` in `Dashboard.tsx` and `QuarterGuardHqConsole.tsx`.
+   - Added `.insert()` support to `src/storage/testing/fakeSupabase.ts` (allowing `GUARD` inserts on `patrol_events` and `incidents`).
+   - Added all 11 missing live tables (`audit_logs`, `extra_guard_requests`, `facility_checks`, `guard_commendations`, `guard_secrets`, `k9_units`, `occurrence_book_entries`, `platform_announcements`, `rapid_response_dispatches`, `saas_payments`, `visitor_logs`) to `src/storage/testing/dbSchema.json` and marked `roster_assignments.guard_id` nullable.
+   - Updated `src/storage/cloudSync.multiDevice.test.ts` so `GUARD` welfare insert verifies `'sent'` and unpermitted roles (`ARMOURY`) verify `'saved'` then `'sent'`.
+4. **Version Bump & Verification:**
+   - Bumped version to `4.9.1` (`versionCode 491`, `versionName "4.9.1"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (29 test files, 237 tests passing), `npm run build` (succeeded), and `npx cap sync` (synced).
+
 ## V4.9.0 Pass 3 Summary (360px UI Polish, WCAG AA Contrast, 48px Touch Targets & APK Cleanup)
 1. **Brand Palette & WCAG AA Contrast (`src/brand.ts`, `src/components/**`, `src/App.tsx`):**
    - Aligned `theme` in `src/brand.ts` to `#08233f` (Navy) and `#0f766e` (Teal), matching `src/index.css`.

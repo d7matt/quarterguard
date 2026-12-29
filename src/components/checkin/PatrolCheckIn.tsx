@@ -12,7 +12,8 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import type { Site, Guard, CheckInStatus, CheckInSource, Checkpoint } from "../../types/domain";
 import { isDuplicateWarning, validateCheckInInput } from "../../lib/validation";
 import { haversineMeters, evaluateStrictVerified } from "../../lib/fraud";
-import { verifyGuardPin, isSupabaseAuthenticated } from "../../lib/auth";
+import { verifyGuardPin, isSupabaseAuthenticated, getAuthContext } from "../../lib/auth";
+import { logFallbackPhoneArrival } from "../../lib/fallbackPhone";
 import {
   PIN_MAX_WRONG_ATTEMPTS,
   getPinLockoutRemainingSec,
@@ -722,6 +723,48 @@ export function PatrolCheckIn({
               </button>
             </div>
           </div>
+
+          {!presetGuard && (
+            <div className="rounded-3xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+              <p className="text-sm font-semibold text-amber-950">Kabiriti Flash / SMS Fallback</p>
+              <p className="text-xs text-amber-900">
+                For walk-in posts without smartphones. Logs an UNVERIFIED arrival (source: FALLBACK_PHONE) and writes an OB entry.
+              </p>
+              <button
+                type="button"
+                disabled={!selectedGuardId || !selectedSiteId || saving}
+                onClick={async () => {
+                  const targetSite = sites.find((s) => s.id === selectedSiteId);
+                  if (!targetSite || !selectedGuardId) return;
+                  const targetGuard = guards.find((g) => g.id === selectedGuardId);
+                  const auth = getAuthContext();
+                  setSaving(true);
+                  try {
+                    await logFallbackPhoneArrival({
+                      siteId: targetSite.id,
+                      siteName: targetSite.name,
+                      guardId: selectedGuardId,
+                      guardName: targetGuard?.name,
+                      loggedById: auth?.userId ?? auth?.membership?.role ?? "control-room",
+                      loggedByName: auth?.email ?? auth?.membership?.role ?? "Control Room",
+                      callerPhone: targetGuard?.personalPhone ?? targetGuard?.phone,
+                    });
+                    if (isOnline()) void syncNow().catch(() => {});
+                    setSuccessMsg(`Kabiriti Flash / SMS arrival logged for ${targetSite.name} (UNVERIFIED + OB entry).`);
+                    setStep("success");
+                    onSaved?.();
+                  } catch (err: any) {
+                    setVerifyError(err?.message ?? "Failed to log fallback arrival.");
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-2xl bg-amber-600 text-white px-4 py-2.5 text-sm font-semibold hover:bg-amber-700 disabled:opacity-40"
+              >
+                Log Kabiriti Flash / SMS Arrival
+              </button>
+            </div>
+          )}
         </>
       )}
 

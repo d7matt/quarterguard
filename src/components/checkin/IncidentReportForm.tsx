@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import type { IncidentCategory, Site, StructuredIncident, Region, Zone } from "../../types/domain";
 import { listSites, getDatabase } from "../../storage/dataService";
 import { createIncident, updateIncident } from "../../storage/repositories/incidents";
+import { getAuthContext } from "../../lib/auth";
 import { uploadIncidentPhoto } from "../../lib/incidentMedia";
 import {
   isCriticalException,
@@ -125,6 +126,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     try {
       setLoading(true);
       setError(null);
+      const auth = getAuthContext();
       const created = await createIncident({
         siteId,
         occurredAtUtc: new Date().toISOString(),
@@ -138,6 +140,8 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         photoDataUrl,
         tags: tags.length > 0 ? tags : undefined,
         clientSafeSummary: clientSafeSummary.trim(),
+        reportedById: auth?.userId ?? undefined,
+        companyId: auth?.membership?.companyId ?? undefined,
       });
       // H12: Upload incident photo to Supabase Storage (non-fatal if offline/unauthenticated).
       if (photoDataUrl) {

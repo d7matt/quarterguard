@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import type { Guard, PayStatement, LeaveRequest } from "../../types/domain";
 import { offboardGuard, updateGuard, setGuardSecrets } from "../../storage/repositories/guards";
+import { hashGuardPin } from "../../lib/pin";
 import { syncAll } from "../../storage/cloudSync";
 import { getAuthContext, isSupabaseAuthenticated } from "../../lib/auth";
 import { logAuditEvent } from "../../lib/audit";
@@ -41,6 +42,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
   const [vettingExpiryDate, setVettingExpiryDate] = useState("");
   const [trainingCompleted, setTrainingCompleted] = useState(false);
   const [standbyAvailable, setStandbyAvailable] = useState(false);
+  const [personalPhone, setPersonalPhone] = useState("");
   const [readinessMsg, setReadinessMsg] = useState<string | null>(null);
   const [savingReadiness, setSavingReadiness] = useState(false);
   const [secretPin, setSecretPin] = useState("");
@@ -78,6 +80,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
       setVettingExpiryDate(guard.vettingExpiryDate ?? "");
       setTrainingCompleted(Boolean(guard.trainingCompleted));
       setStandbyAvailable(Boolean(guard.standbyAvailable));
+      setPersonalPhone(guard.personalPhone ?? "");
       setReadinessMsg(null);
       setSecretPin("");
       setSecretNin(guard.nin ?? "");
@@ -181,6 +184,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
         {tab === "Profile & Readiness" && (
           <div className="space-y-3 text-sm">
             <div><span className="text-slate-600">Force ID:</span> <span className="font-medium">{guard.badgeForceId}</span></div>
+            <div><span className="text-slate-600">Personal / MoMo Phone:</span> <span className="font-medium">{guard.personalPhone || "—"}</span></div>
             <div><span className="text-slate-600">NIN:</span> <span className="font-medium">{mask(guard.nin)}</span></div>
             <div><span className="text-slate-600">NSSF:</span> <span className="font-medium">{mask(guard.nssfNumber)}</span></div>
             <div>
@@ -217,6 +221,17 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                   />
                 </label>
               </div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Personal / MoMo Phone (077... / 070...)
+                <input
+                  type="tel"
+                  disabled={!canEditReadiness}
+                  value={personalPhone}
+                  onChange={(e) => setPersonalPhone(e.target.value)}
+                  placeholder="0770 123 456"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                />
+              </label>
               <div className="flex flex-wrap gap-4 text-xs text-slate-700">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -256,6 +271,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                         vettingExpiryDate: vettingExpiryDate || undefined,
                         trainingCompleted,
                         standbyAvailable,
+                        personalPhone: personalPhone.trim() || undefined,
                       });
                       if (updated) onUpdated?.(updated);
                       void syncAll().catch(() => {});
@@ -322,8 +338,16 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     setSavingSecrets(true);
                     setSecretMsg(null);
                     try {
+                      let pinHash: string | undefined;
+                      let pinSalt: string | undefined;
+                      if (secretPin) {
+                        const hashed = await hashGuardPin(secretPin);
+                        pinHash = hashed.pinHash;
+                        pinSalt = hashed.pinSalt;
+                      }
                       const res = await setGuardSecrets(guard.id, {
-                        pin: secretPin || undefined,
+                        pinHash,
+                        pinSalt,
                         nin: secretNin.trim() || undefined,
                         nssfNumber: secretNssf.trim() || undefined,
                       });
@@ -332,6 +356,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                         return;
                       }
                       const updated = await updateGuard(guard.id, {
+                        ...(pinHash && pinSalt ? { pinHash, pinSalt } : {}),
                         nin: secretNin.trim() || undefined,
                         nssfNumber: secretNssf.trim() || undefined,
                       });
