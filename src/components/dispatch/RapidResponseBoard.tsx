@@ -366,7 +366,7 @@ export function RapidResponseBoard({ onBack }: { onBack?: () => void }) {
                 onChange={(e) => setCustomLocation(e.target.value)}
                 disabled={Boolean(siteId)}
                 placeholder="e.g., Kololo Plot 14 Gate B"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
 
@@ -515,15 +515,15 @@ export function RapidResponseBoard({ onBack }: { onBack?: () => void }) {
 
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Alarm</p>
+                      <p className="text-[10px] font-bold uppercase text-slate-600">Alarm</p>
                       <p className="font-semibold text-navy-950">{formatTime(d.alarmReceivedUtc)}</p>
                     </div>
                     <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Dispatched</p>
+                      <p className="text-[10px] font-bold uppercase text-slate-600">Dispatched</p>
                       <p className="font-semibold text-navy-950">{formatTime(d.dispatchedUtc)}</p>
                     </div>
                     <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Arrived</p>
+                      <p className="text-[10px] font-bold uppercase text-slate-600">Arrived</p>
                       <p className="font-semibold text-navy-950">{formatTime(d.arrivedOnSceneUtc)}</p>
                     </div>
                   </div>
@@ -601,7 +601,7 @@ export function RapidResponseBoard({ onBack }: { onBack?: () => void }) {
                         </span>
                       )}
                       {d.publishedToClient && (
-                        <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
                           Published to Client
                         </span>
                       )}

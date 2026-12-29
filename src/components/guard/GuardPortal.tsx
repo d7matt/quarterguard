@@ -16,7 +16,14 @@ import {
 } from "../../lib/whatsapp";
 import { listPayStatements, acknowledgePayStatement } from "../../storage/repositories/payStatements";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
-import { recordWelfareEvent, type WelfareDelivery } from "../../lib/welfare";
+import {
+  getLastWelfareAnswerUtc,
+  recordWelfareEvent,
+  scheduleNightWelfareNotifications,
+  shouldPromptWelfareCheck,
+  type WelfareDelivery,
+} from "../../lib/welfare";
+import { formatKampalaDate } from "../../lib/time";
 import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
 import { verifyGuardPin } from "../../lib/auth";
 import {
@@ -34,12 +41,12 @@ import {
 
 export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [_guards, setGuards] = useState<Guard[]>([]);
+  const [guardsLoading, setGuardsLoading] = useState(true);
   const [sites, setSites] = useState<Site[]>([]);
   const [assignedSite, setAssignedSite] = useState<Site | null>(null);
   const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
   const [statement, setStatement] = useState<any>(null);
   const [payStatements, setPayStatements] = useState<PayStatement[]>([]);
   const [activeTab, setActiveTab] = useState<"HOME" | "PAY" | "ATTENDANCE" | "CAREER">("HOME");
@@ -71,19 +78,24 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
 
   // Load guards on mount
   useEffect(() => {
+    setGuardsLoading(true);
     (async () => {
-      const db = await getDatabase();
-      const [g, s, regs, zns] = await Promise.all([
-        listGuards(),
-        listSites(),
-        db.regions.toArray(),
-        db.zones.toArray(),
-      ]);
-      setGuards(g.filter((x) => x.active));
-      setSites(s.filter((x) => x.active));
-      setRegions(regs);
-      setZones(zns);
-      getDutyOfficer().then((doff) => setDutyOfficer(doff || null));
+      try {
+        const db = await getDatabase();
+        const [g, s, regs, zns] = await Promise.all([
+          listGuards(),
+          listSites(),
+          db.regions.toArray(),
+          db.zones.toArray(),
+        ]);
+        setGuards(g.filter((x) => x.active));
+        setSites(s.filter((x) => x.active));
+        setRegions(regs);
+        setZones(zns);
+        getDutyOfficer().then((doff) => setDutyOfficer(doff || null));
+      } finally {
+        setGuardsLoading(false);
+      }
     })();
   }, []);
 
@@ -97,7 +109,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
     (async () => {
       try {
         const rosters = await listRosterAssignments();
-        const today = new Date().toISOString().slice(0, 10);
+        const today = formatKampalaDate();
         const roster = rosters.find(
           (r) => r.assignedGuardId === selectedGuard.id && r.shiftDate === today && r.status !== "ABSENT"
         );
@@ -145,7 +157,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
       try {
         const logs = await listLogsByGuard(selectedGuard.id);
         const byDate = logs
-          .map((l) => ({ date: l.timestampUtc.slice(0, 10), status: l.status }))
+          .map((l) => ({ date: formatKampalaDate(new Date(l.timestampUtc)), status: l.status }))
           .sort((a, b) => b.date.localeCompare(a.date));
         let streak = 0;
         for (const entry of byDate) {
@@ -164,22 +176,28 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     if (selectedGuard && authenticated) {
-      const month = new Date().toISOString().slice(0, 7);
+      const month = formatKampalaDate().slice(0, 7);
       getGuardShiftStatement(selectedGuard.id, month).then(setStatement);
       listPayStatements(selectedGuard.id).then(setPayStatements);
       listCommendationsForGuard(selectedGuard.id).then(setCommendations);
       setCompletedDrillIds(loadCompletedDrillIds(selectedGuard.id));
 
-      // Welfare check: 23:00 - 04:30
-      const checkWelfare = () => {
-        const now = new Date();
-        const hour = now.getHours();
-        const min = now.getMinutes();
-        if ((hour === 23 || hour < 4 || (hour === 4 && min <= 30)) && !awakeCheck && !awakeCheckMissed) {
+      // Schedule native repeating local notifications at 23:30, 01:00, 02:30, 04:00 (H8/H9).
+      void scheduleNightWelfareNotifications(selectedGuard.name);
+
+      // Persistent 90-minute night welfare check: only prompt inside 23:00–04:30 EAT
+      // AND at least 90 minutes after the persisted `lastWelfareAnswerUtc`.
+      const checkWelfare = async () => {
+        if (awakeCheck || awakeCheckMissed) return;
+        const lastAnswerUtc = await getLastWelfareAnswerUtc(selectedGuard.id);
+        if (shouldPromptWelfareCheck(new Date(), lastAnswerUtc)) {
           setAwakeCheck(true);
         }
       };
-      const interval = setInterval(checkWelfare, 60000);
+      void checkWelfare();
+      const interval = setInterval(() => {
+        void checkWelfare();
+      }, 60000);
       return () => clearInterval(interval);
     }
   }, [selectedGuard, authenticated, awakeCheck, awakeCheckMissed]);
@@ -266,30 +284,37 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
 
   if (!authenticated) {
     return (
-      <div className="max-w-md mx-auto p-6 space-y-6 bg-white rounded-3xl border border-slate-200 shadow-sm mt-10">
-        <div className="text-center space-y-2">
+      <div className="max-w-md mx-auto p-5 sm:p-6 space-y-5 bg-white rounded-3xl border border-slate-200 shadow-sm mt-6 sm:mt-10">
+        <div className="text-center space-y-1.5">
           <h2 className="text-xl font-bold text-navy-950">Guard PIN Portal</h2>
-          <p className="text-xs text-slate-500">Select your name and enter your 4-digit PIN to access your post orders, notices, and attendance.</p>
+          <p className="text-sm text-slate-600">Select your name and enter your 4-digit PIN to access your post orders, notices, and attendance.</p>
         </div>
 
         <div className="space-y-4">
-          <GuardLookupInput
-            label="Guard"
-            requirePin
-            value={selectedGuard?.id ?? null}
-            onAuthenticate={(_guardId, guard) => {
-              setSelectedGuard(guard);
-              setAuthenticated(true);
-              setError(null);
-            }}
-            onChange={(_guardId, guard) => {
-              setSelectedGuard(guard);
-              setError(null);
-            }}
-          />
-          {error && <p className="text-red-600 text-xs text-center">{error}</p>}
+          {guardsLoading ? (
+            <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-sm font-medium text-slate-600">
+              Loading guard list…
+            </p>
+          ) : (
+            <GuardLookupInput
+              label="Guard"
+              requirePin
+              value={selectedGuard?.id ?? null}
+              onAuthenticate={(_guardId, guard) => {
+                setSelectedGuard(guard);
+                setAuthenticated(true);
+                setError(null);
+              }}
+              onChange={(_guardId, guard) => {
+                setSelectedGuard(guard);
+                setError(null);
+              }}
+            />
+          )}
+          {error && <p role="alert" className="text-red-700 text-sm text-center font-medium">{error}</p>}
           <button
             type="button"
+            disabled={guardsLoading}
             onClick={() => {
               if (!selectedGuard) {
                 setError("Please select your guard profile.");
@@ -297,7 +322,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
               }
               setError("Enter your 4-digit PIN above and tap Unlock.");
             }}
-            className="w-full py-3 bg-navy-950 text-white rounded-xl font-semibold text-sm shadow-md"
+            className="w-full min-h-[48px] py-3 bg-navy-950 text-white rounded-2xl font-semibold text-sm shadow-sm disabled:opacity-60"
           >
             Access Guard Portal
           </button>
@@ -306,9 +331,9 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
         <button
           type="button"
           onClick={onExit}
-          className="w-full text-center text-xs text-slate-500 hover:text-navy-950"
+          className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-sm font-semibold text-navy-950 hover:bg-slate-100"
         >
-          &larr; Back to Command Hub
+          &larr; Back to Staff Sign-In
         </button>
       </div>
     );
@@ -589,22 +614,8 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             <h3 className="font-bold text-navy-950 text-sm flex items-center gap-2">
               <span>📢</span> 2. Management Briefings & Notices
             </h3>
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-xs text-amber-900">
-              <p className="font-bold">Urgent Security Notice: Perimeter Vigilance</p>
-              <p>All guards in the Kampala Central Division must maintain 100% alertness during night shifts. Report suspicious activity immediately via panic button or duty officer.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-amber-200">
-                <span className="text-[11px] text-amber-800">
-                  {acknowledged ? "✓ Acknowledged with PIN" : "Pending acknowledgment"}
-                </span>
-                {!acknowledged && (
-                  <button
-                    onClick={() => setAcknowledged(true)}
-                    className="bg-amber-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs"
-                  >
-                    Acknowledge with PIN
-                  </button>
-                )}
-              </div>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+              No management briefings posted yet. Check back or contact Command Center #1 for shift updates.
             </div>
           </div>
         </>
@@ -670,7 +681,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                     ))}
                   </tbody>
                 </table>
-                <p className="text-[9px] text-slate-400 mt-2 italic">* Showing last 5 shifts only. See Supervisor for full printout.</p>
+                <p className="text-[9px] text-slate-600 mt-2 italic">* Showing last 5 shifts only. See Supervisor for full printout.</p>
               </div>
             ) : (
               <p className="text-xs text-slate-500">No shift records found for this month.</p>
@@ -754,7 +765,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Career Ladder</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Career Ladder</p>
                   <h3 className="text-base font-bold text-navy-950">{currentStep.label}</h3>
                   <p className="text-xs text-slate-500">{currentStep.description}</p>
                 </div>
@@ -776,7 +787,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                       }`}
                     >
                       <p className="font-bold leading-tight">{step.shortLabel}</p>
-                      <p className={unlocked ? "text-slate-300 mt-0.5" : "text-slate-400 mt-0.5"}>
+                      <p className={unlocked ? "text-slate-300 mt-0.5" : "text-slate-600 mt-0.5"}>
                         {step.minDrills} drills • {step.minCommendations}⭐
                       </p>
                     </div>
@@ -871,7 +882,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                       {isOpen && (
                         <div className="pt-2 border-t border-slate-200 space-y-3">
                           <div className="bg-white p-2.5 rounded-lg border border-slate-100 space-y-1">
-                            <p className="text-[10px] font-bold uppercase text-slate-400">3-Point Summary</p>
+                            <p className="text-[10px] font-bold uppercase text-slate-600">3-Point Summary</p>
                             <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-700">
                               {drill.summary.map((pt, i) => (
                                 <li key={i}>{pt}</li>
@@ -973,11 +984,11 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Base:</span> {s.basePayUgx.toLocaleString()}</div>
-                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Overtime:</span> {s.overtimeUgx.toLocaleString()}</div>
-                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">Allowances:</span> {s.allowancesUgx.toLocaleString()}</div>
-                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">NSSF (5%):</span> {s.nssfEmployeeUgx.toLocaleString()}</div>
-                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-400">PAYE:</span> {s.payeTaxUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-600">Base:</span> {s.basePayUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-600">Overtime:</span> {s.overtimeUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-600">Allowances:</span> {s.allowancesUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-600">NSSF (5%):</span> {s.nssfEmployeeUgx.toLocaleString()}</div>
+                  <div className="bg-slate-50 p-2 rounded-lg"><span className="text-slate-600">PAYE:</span> {s.payeTaxUgx.toLocaleString()}</div>
                   <div className="bg-rose-50 p-2 rounded-lg border border-rose-100"><span className="text-rose-400">Advances:</span> {s.advancesUgx.toLocaleString()}</div>
                   <div className="bg-rose-50 p-2 rounded-lg border border-rose-100"><span className="text-rose-400">Kit Deductions:</span> {s.kitDeductionsUgx.toLocaleString()}</div>
                   <div className="bg-emerald-50 p-2 rounded-lg border border-emerald-100 font-bold"><span className="text-emerald-700">Net Pay:</span> {s.netPayUgx.toLocaleString()}</div>

@@ -97,3 +97,29 @@ export async function offboardGuard(id: string, clearanceNotes: string): Promise
   await db.guards.put(updated);
   return updated;
 }
+
+/**
+ * Updates a guard's sensitive secrets (PIN, NIN, NSSF) via the server RPC
+ * `public.set_guard_secrets` so routine guard profile edits never overwrite
+ * or blank secrets on the server.
+ */
+export async function setGuardSecrets(
+  guardId: string,
+  secrets: { pin?: string; nin?: string; nssfNumber?: string },
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase } = await import("../../lib/supabase");
+  const { isSupabaseAuthenticated } = await import("../../lib/auth");
+  if (!supabase || !isSupabaseAuthenticated()) {
+    return { ok: true };
+  }
+  const { error } = await supabase.rpc("set_guard_secrets", {
+    p_guard_id: guardId,
+    p_pin: secrets.pin ?? null,
+    p_nin: secrets.nin ?? null,
+    p_nssf_number: secrets.nssfNumber ?? null,
+  });
+  if (error) {
+    return { ok: false, error: error.message || String(error) };
+  }
+  return { ok: true };
+}

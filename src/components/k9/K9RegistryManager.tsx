@@ -13,6 +13,7 @@ import { syncAll } from "../../storage/cloudSync";
 import { getAuthContext } from "../../lib/auth";
 import { createId, nowIso } from "../../lib/id";
 import { K9_VET_STATUS_OPTIONS, checkK9DeploymentEligibility } from "../../lib/k9";
+import { formatKampalaDate } from "../../lib/time";
 import type { Guard, K9Unit, K9VetClearanceStatus, Site } from "../../types/domain";
 
 function formatSyncLabel(syncedAtUtc?: string): string {
@@ -62,7 +63,7 @@ export function K9RegistryManager({ onBack }: { onBack?: () => void }) {
   // Optional inline feeding note per dog
   const [feedNotes, setFeedNotes] = useState<Record<string, string>>({});
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = formatKampalaDate();
 
   const loadData = useCallback(async () => {
     try {
@@ -464,11 +465,11 @@ export function K9RegistryManager({ onBack }: { onBack?: () => void }) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">Handler</p>
+                    <p className="text-[10px] font-bold uppercase text-slate-600">Handler</p>
                     <p className="font-semibold text-navy-950">{guardName(dog.assignedHandlerId)}</p>
                   </div>
                   <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">Assigned Site</p>
+                    <p className="text-[10px] font-bold uppercase text-slate-600">Assigned Site</p>
                     <p className="font-semibold text-navy-950">{siteName(dog.assignedSiteId)}</p>
                   </div>
                 </div>

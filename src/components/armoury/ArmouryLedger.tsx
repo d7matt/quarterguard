@@ -292,7 +292,7 @@ export function ArmouryLedger() {
                   )}
                   <div className="font-bold text-navy-950">{guard?.name || 'Unknown'}</div>
                   <div className="text-xs text-slate-500">{site?.name} • {log.weaponSerial} • {log.roundsIssued} Rounds</div>
-                  <div className="text-[10px] text-slate-400 mt-1">Issued: {new Date(log.issuedAtUtc).toLocaleTimeString()}</div>
+                  <div className="text-[10px] text-slate-600 mt-1">Issued: {new Date(log.issuedAtUtc).toLocaleTimeString()}</div>
                 </div>
                 <button 
                   onClick={() => {
@@ -306,7 +306,7 @@ export function ArmouryLedger() {
               </div>
             );
           })}
-          {activeLogs.length === 0 && <div className="text-center py-8 text-slate-400 text-sm italic">No weapons currently issued.</div>}
+          {activeLogs.length === 0 && <div className="text-center py-8 text-slate-600 text-sm italic">No weapons currently issued.</div>}
         </div>
       </div>
     </div>

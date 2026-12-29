@@ -40,8 +40,8 @@ describe("signing in", () => {
     await waitFor(() => screen.getByText("Open Sign In / Guard PIN Login"), { timeout: 4000 });
     fireEvent.click(screen.getByText("Open Sign In / Guard PIN Login"));
     fireEvent.click(screen.getByText(/Cloud Sign In/));
-    fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "d@x.ug" } });
-    fireEvent.change(screen.getByPlaceholderText("Password"), { target: { value: "secret1" } });
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "d@x.ug" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret1" } });
     fireEvent.click(screen.getByRole("button", { name: /^Sign in$/i }));
     await waitFor(() => expect(screen.getByText("Posts Covered")).toBeTruthy(), { timeout: 4000 });
     expect(screen.queryByText(/Opening your local records/)).toBeNull();

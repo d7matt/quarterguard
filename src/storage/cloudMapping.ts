@@ -4,7 +4,7 @@
  * existing local record and never replaces it.
  */
 import type {
-  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit, Region, Zone, CompanyCommandCenterSettings, VisitorLog, CompanySubscription,
+  Site, Guard, RosterAssignment, StructuredIncident, ArmouryLog, PayStatement, LeaveRequest, ClientTicket, OccurrenceBookEntry, FacilityCheck, RapidResponseDispatch, K9Unit, Region, Zone, CompanyCommandCenterSettings, VisitorLog, CompanySubscription, ExtraGuardRequest,
 } from "../types/domain";
 import type { AuditEvent } from "../lib/audit";
 
@@ -89,10 +89,6 @@ export const guardToRow = (g: Guard, companyId: string): Row => ({
   role: g.role,
   specialization: g.specialization ?? null,
   career_rank: g.careerRank ?? null,
-  pin_salt: g.pinSalt ?? "",
-  pin_hash: g.pinHash ?? "",
-  nin: g.nin ?? null,
-  nssf_number: g.nssfNumber ?? null,
   police_vetting_status: g.policeVettingStatus ?? "PENDING",
   vetting_expiry_date: g.vettingExpiryDate || null,
   issued_kit: g.issuedKit ?? [],
@@ -166,7 +162,13 @@ export const incidentToRow = (i: StructuredIncident, companyId: string, userId: 
   lat: i.lat ?? null,
   lng: i.lng ?? null,
   category: i.category,
-  internal_notes: [i.summary, i.actionTaken].filter(Boolean).join("\n\nAction taken: "),
+  internal_notes: [
+    i.tags && i.tags.length > 0 ? `[Tags: ${i.tags.join(", ")}]` : "",
+    i.summary,
+    i.actionTaken,
+  ]
+    .filter(Boolean)
+    .join("\n\nAction taken: "),
   reported_by_id: userId,
   // Stays empty until someone approves a client-safe wording.
   client_safe_summary: null,
@@ -179,8 +181,8 @@ export const incidentFromRow = (r: Row): StructuredIncident => {
     incidentId: r.id,
     siteId: r.site_id,
     occurredAtUtc: r.occurred_at_utc,
-    lat: r.lat,
-    lng: r.lng,
+    lat: typeof r.lat === "number" ? r.lat : null,
+    lng: typeof r.lng === "number" ? r.lng : null,
     category: r.category,
     summary,
     actionTaken,
@@ -501,15 +503,16 @@ export const companyCommandCenterFromRow = (r: Row): CompanyCommandCenterSetting
   commandCenterPhone3: opt(r.command_center_phone_3),
 });
 
-export const visitorLogToRow = (v: VisitorLog, companyId: string): Row => ({
+export const visitorLogToRow = (v: VisitorLog, companyId: string, loggedByUserId?: string | null): Row => ({
   id: v.id,
   company_id: companyId,
   site_id: v.siteId,
   visitor_name: v.visitorName,
-  id_number_or_plate: v.idNumberOrPlate,
   visit_type: v.visitType,
-  host_unit_or_dept: v.hostUnitOrDept,
-  host_phone_masked: v.hostPhoneMasked,
+  id_or_plate_number: v.idNumberOrPlate,
+  resident_unit: v.hostUnitOrDept,
+  resident_phone_masked: v.hostPhoneMasked,
+  logged_by_user_id: uuidOrNull(loggedByUserId),
   time_in_utc: v.timeInUtc,
   time_out_utc: v.timeOutUtc ?? null,
   approved_by_host: v.approvedByHost,
@@ -522,16 +525,19 @@ export const visitorLogFromRow = (r: Row, old?: VisitorLog): VisitorLog => ({
   id: r.id,
   siteId: r.site_id,
   visitorName: r.visitor_name ?? "",
-  idNumberOrPlate: r.id_number_or_plate ?? "",
+  idNumberOrPlate: r.id_or_plate_number ?? r.id_number_or_plate ?? "",
   visitType: r.visit_type ?? "VISITOR",
-  hostUnitOrDept: r.host_unit_or_dept ?? "",
-  hostPhoneMasked: r.host_phone_masked ?? "",
+  hostUnitOrDept: r.resident_unit ?? r.host_unit_or_dept ?? "",
+  hostPhoneMasked: r.resident_phone_masked ?? r.host_phone_masked ?? "",
   timeInUtc: r.time_in_utc,
   timeOutUtc: opt(r.time_out_utc),
   approvedByHost: Boolean(r.approved_by_host),
   overstayFlagged: Boolean(r.overstay_flagged),
   updatedAt: opt(r.updated_at) ?? opt(r.time_out_utc) ?? r.time_in_utc,
 });
+
+export const visitorToRow = visitorLogToRow;
+export const visitorFromRow = visitorLogFromRow;
 
 export const auditLogToRow = (e: AuditEvent, companyId: string): Row => ({
   id: e.id,
@@ -552,6 +558,42 @@ export const auditLogFromRow = (r: Row): AuditEvent => ({
   createdAt: r.created_at,
 });
 
+export const auditToRow = auditLogToRow;
+export const auditFromRow = auditLogFromRow;
+
+export const extraGuardRequestToRow = (e: ExtraGuardRequest, companyId: string): Row => ({
+  id: e.id,
+  company_id: companyId,
+  client_id: e.clientId,
+  site_id: e.siteId,
+  specialization: e.specialization,
+  num_guards: e.numGuards,
+  start_date: e.startDate,
+  duration_hours: e.durationHours,
+  estimated_cost_ugx: e.estimatedCostUgx,
+  status: e.status,
+  created_at_utc: e.createdAtUtc,
+});
+
+export const extraGuardRequestFromRow = (r: Row, syncedAtUtc?: string): ExtraGuardRequest => ({
+  id: r.id,
+  clientId: r.client_id,
+  siteId: r.site_id,
+  specialization: r.specialization,
+  numGuards: r.num_guards,
+  startDate: r.start_date,
+  durationHours: r.duration_hours,
+  estimatedCostUgx: r.estimated_cost_ugx,
+  status: r.status,
+  createdAtUtc: r.created_at_utc,
+  syncedAtUtc,
+});
+
+export const k9UnitToRow = toRemoteK9Unit;
+export const k9UnitFromRow = fromRemoteK9Unit;
+export const rapidResponseToRow = toRemoteRapidResponse;
+export const rapidResponseFromRow = fromRemoteRapidResponse;
+
 export const subscriptionFromRow = (r: Row, fallbackCompanyId: string): CompanySubscription => ({
   id: r.id ?? fallbackCompanyId,
   companyId: r.company_id ?? fallbackCompanyId,
@@ -562,5 +604,9 @@ export const subscriptionFromRow = (r: Row, fallbackCompanyId: string): CompanyS
     ? r.features_enabled
     : ["CHECK_IN", "INCIDENTS", "SOS", "SYNC"],
   unpaidBalanceUgx:
-    typeof r.unpaid_balance_ugx === "number" ? r.unpaid_balance_ugx : undefined,
+    typeof r.balance_ugx === "number"
+      ? r.balance_ugx
+      : typeof r.unpaid_balance_ugx === "number"
+        ? r.unpaid_balance_ugx
+        : undefined,
 });

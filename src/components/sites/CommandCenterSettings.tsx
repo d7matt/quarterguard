@@ -12,6 +12,7 @@ import {
 import * as map from "../../storage/cloudMapping";
 import type { Region, Zone } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
+import { BackupRestorePanel } from "./BackupRestorePanel";
 
 export function CommandCenterSettings() {
   const [opsManagerPhone, setOpsManagerPhoneLocal] = useState(getOpsManagerPhone());
@@ -234,35 +235,38 @@ export function CommandCenterSettings() {
           </p>
         )}
 
-        <div className="space-y-2">
-          <label className="block text-xs font-semibold text-slate-600">
+        <div className="space-y-3">
+          <label htmlFor="cc-phone-1" className="block text-sm font-semibold text-slate-700">
             Command Center #1 (Primary Default)
             <input
+              id="cc-phone-1"
               disabled={!canEditCommandCenter}
               value={opsManagerPhone}
               onChange={(e) => setOpsManagerPhoneLocal(e.target.value)}
               placeholder="+2567xxxxxxxx"
-              className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-2 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              className="mt-1 w-full min-h-[48px] rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </label>
-          <label className="block text-xs font-semibold text-slate-600">
+          <label htmlFor="cc-phone-2" className="block text-sm font-semibold text-slate-700">
             Command Center #2 (Backup)
             <input
+              id="cc-phone-2"
               disabled={!canEditCommandCenter}
               value={commandCenterPhone2}
               onChange={(e) => setCommandCenterPhone2Local(e.target.value)}
               placeholder="+2567xxxxxxxx"
-              className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-2 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              className="mt-1 w-full min-h-[48px] rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </label>
-          <label className="block text-xs font-semibold text-slate-600">
+          <label htmlFor="cc-phone-3" className="block text-sm font-semibold text-slate-700">
             Command Center #3 (Backup)
             <input
+              id="cc-phone-3"
               disabled={!canEditCommandCenter}
               value={commandCenterPhone3}
               onChange={(e) => setCommandCenterPhone3Local(e.target.value)}
               placeholder="+2567xxxxxxxx"
-              className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-2 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              className="mt-1 w-full min-h-[48px] rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium text-navy-950 disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </label>
         </div>
@@ -272,16 +276,16 @@ export function CommandCenterSettings() {
             type="button"
             disabled={saving}
             onClick={() => void handleSaveCommandCenterNumbers()}
-            className="w-full rounded-2xl bg-navy-900 text-white py-2.5 text-sm font-semibold disabled:opacity-60 min-h-[44px]"
+            className="w-full min-h-[48px] rounded-2xl bg-navy-950 text-white py-3 text-sm font-semibold hover:bg-navy-900 disabled:opacity-60"
           >
             {saving ? "Saving..." : "Save Command Center Numbers"}
           </button>
         )}
 
         <div className="pt-2 border-t border-slate-100 space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Regional Managers (Automatic CC)</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Regional Managers (Automatic CC)</p>
           {regions.length === 0 && (
-            <p className="text-xs text-slate-400">No regions configured yet.</p>
+            <p className="text-sm text-slate-600">No regions configured yet.</p>
           )}
           {regions.map((reg) => (
             <div key={reg.id} className="rounded-2xl bg-slate-50 p-3 space-y-2">
@@ -343,7 +347,7 @@ export function CommandCenterSettings() {
         <div className="pt-2 border-t border-slate-100 space-y-2">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">District / Division Managers (Automatic CC)</p>
           {zones.length === 0 && (
-            <p className="text-xs text-slate-400">No districts/divisions configured yet.</p>
+            <p className="text-xs text-slate-600">No districts/divisions configured yet.</p>
           )}
           {zones.map((z) => (
             <div key={z.id} className="rounded-2xl bg-slate-50 p-3 space-y-2">
@@ -417,11 +421,13 @@ export function CommandCenterSettings() {
           </p>
         )}
         {statusMsg && (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
             {statusMsg}
           </p>
         )}
       </div>
+
+      <BackupRestorePanel />
     </div>
   );
 }

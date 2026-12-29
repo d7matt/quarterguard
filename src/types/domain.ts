@@ -438,14 +438,16 @@ export interface StructuredIncident {
   incidentId: string;
   siteId: string;
   occurredAtUtc: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   category: IncidentCategory;
   summary: string;
   actionTaken: string;
   clientNotified: boolean;
   policeObRef?: string;
   photoDataUrl?: string;
+  photoUrl?: string;
+  tags?: string[];
   clientSafeSummary: string;
   patrolEventId?: string;
   schemaVersion: number;
@@ -467,14 +469,16 @@ export interface RosterInput {
 export interface IncidentInput {
   siteId: string;
   occurredAtUtc: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   category: IncidentCategory;
   summary: string;
   actionTaken: string;
   clientNotified: boolean;
   policeObRef?: string;
   photoDataUrl?: string;
+  photoUrl?: string;
+  tags?: string[];
   clientSafeSummary?: string;
   patrolEventId?: string;
   audioNoteDataUrl?: string;

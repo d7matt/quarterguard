@@ -272,7 +272,7 @@ export function ClientReportView({ report, client, setClient, clients }: { repor
                     </button>
                     <button
                       onClick={() => handleCopyCleanReport(inc)}
-                      className="rounded-xl bg-indigo-600 text-white px-4 py-2 text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                      className="rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-semibold hover:bg-emerald-700 transition shadow-sm"
                     >
                       {copiedId === inc.incidentId ? "Copied Clean Report!" : "Copy Clean Report for Client"}
                     </button>
@@ -334,7 +334,7 @@ export function ClientReportView({ report, client, setClient, clients }: { repor
                   </td>
                   <td className="p-4 text-slate-700 font-mono">{row.scheduledShifts}</td>
                   <td className="p-4 text-slate-700 font-mono">{row.verifiedShifts}</td>
-                  <td className="p-4 font-bold text-indigo-600">{row.complianceRate}%</td>
+                  <td className="p-4 font-bold text-emerald-600">{row.complianceRate}%</td>
                 </tr>
               ))}
             </tbody>

@@ -46,13 +46,13 @@ type BrandLockupProps = {
 
 export function BrandLockup({ className, hideMark = false }: BrandLockupProps) {
   return (
-    <div className={`flex min-w-0 items-center gap-2.5 ${className ?? ""}`}>
-      {!hideMark && <BrandMark className="h-9 w-9 shrink-0" />}
+    <div className={`flex min-w-0 items-center gap-2 ${className ?? ""}`}>
+      {!hideMark && <BrandMark className="h-8 w-8 shrink-0" />}
       <div className="min-w-0 leading-tight">
-        <p className="truncate text-base font-bold tracking-tight text-navy-950">
-          {brand.module.name} <span className="text-sm font-medium text-slate-500">by {brand.name}</span>
+        <p className="truncate text-sm font-bold tracking-tight text-navy-950 sm:text-base">
+          {brand.module.name} <span className="font-medium text-slate-600">by {brand.name}</span>
         </p>
-        <p className="text-[0.6875rem] font-medium text-slate-500">{brand.tagline}</p>
+        <p className="hidden truncate text-xs font-medium text-slate-600 sm:block">{brand.tagline}</p>
       </div>
     </div>
   );

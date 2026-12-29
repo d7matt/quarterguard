@@ -80,8 +80,15 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-navy-950">Sign In & Role Management</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm font-semibold">✕</button>
+          <h3 className="text-lg font-bold text-navy-950">Sign In &amp; Role Management</h3>
+          <button
+            type="button"
+            aria-label="Close sign in dialog"
+            onClick={onClose}
+            className="min-h-[48px] min-w-[48px] rounded-full text-slate-600 hover:bg-slate-100 hover:text-navy-950 text-base font-semibold"
+          >
+            ✕
+          </button>
         </div>
 
         {ctx ? (

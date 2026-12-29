@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
 import { verifyPinHash } from "./pin";
-import { wipeLocalCompanyData } from "../storage/db";
+import { countUnsentLocalRecords, wipeLocalCompanyData } from "../storage/db";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
@@ -205,7 +205,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   
   if (mError || !m) throw new Error("No Company Role Assigned");
   if ((m as { is_active?: boolean }).is_active === false) {
-    await signOut();
+    await signOut({ skipFlush: true, isRevocation: true });
     throw new Error("Access Revoked — Contact HQ Admin");
   }
 
@@ -258,13 +258,22 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   return context;
 }
 
-export async function signOut(opts?: { skipFlush?: boolean }): Promise<void> {
-  if (!opts?.skipFlush && supabase && isSupabaseAuthenticated()) {
-    try {
-      const { syncAll } = await import("../storage/cloudSync");
-      await syncAll();
-    } catch {
-      // Best-effort flush before wiping local company records.
+export async function signOut(opts?: {
+  skipFlush?: boolean;
+  isRevocation?: boolean;
+}): Promise<{ ok: boolean; unsentCount?: number }> {
+  if (!opts?.isRevocation) {
+    if (!opts?.skipFlush && supabase && isSupabaseAuthenticated()) {
+      try {
+        const { syncAll } = await import("../storage/cloudSync");
+        await syncAll();
+      } catch {
+        // Best-effort flush before checking unsent records.
+      }
+    }
+    const unsentCount = await countUnsentLocalRecords();
+    if (unsentCount > 0) {
+      return { ok: false, unsentCount };
     }
   }
   if (supabase) {
@@ -279,6 +288,23 @@ export async function signOut(opts?: { skipFlush?: boolean }): Promise<void> {
   clearCloudAuthContext();
   current = null;
   listeners.forEach((notify) => notify(null));
+  return { ok: true, unsentCount: 0 };
+}
+
+/** Send a password reset email via Supabase Auth. */
+export async function requestPasswordReset(email: string): Promise<{ ok: boolean; message: string }> {
+  const trimmed = email.trim();
+  if (!trimmed || !trimmed.includes("@")) {
+    return { ok: false, message: "Enter your email address first." };
+  }
+  if (!supabase) {
+    return { ok: false, message: "Cloud auth is not configured on this device." };
+  }
+  const { error } = await supabase.auth.resetPasswordForEmail(trimmed);
+  if (error) {
+    return { ok: false, message: error.message || "Could not send password reset email." };
+  }
+  return { ok: true, message: `Password reset link sent to ${trimmed}. Check your inbox.` };
 }
 
 /**
@@ -350,10 +376,14 @@ export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
       .from("user_memberships")
       .select("company_id, role, region_id, zone_id, client_id, can_patrol, is_platform_admin, is_active")
       .eq("user_id", user.id)
-      .eq("is_active", true)
-      .single();
+      .maybeSingle();
 
-    if (mError || !m || (m as { is_active?: boolean }).is_active !== true) {
+    // H10: Only revoke/sign out when user_memberships returns an explicit inactive/missing row —
+    // never on a network error, timeout, or transient server error.
+    if (mError) {
+      return getAuthContext();
+    }
+    if (!m || (m as { is_active?: boolean }).is_active !== true) {
       clearCloudAuthContext();
       listeners.forEach((notify) => notify(null));
       return null;

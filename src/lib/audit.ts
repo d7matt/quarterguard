@@ -11,6 +11,7 @@ export interface AuditEvent {
   reason?: string;
   meta?: Record<string, unknown>;
   createdAt: string;
+  syncedAtUtc?: string | null;
 }
 
 const AUDIT_KEY = "askaripulse:auditEvents";

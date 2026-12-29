@@ -433,11 +433,11 @@
    },
    "pin_hash": {
     "type": "text",
-    "required": true
+    "required": false
    },
    "pin_salt": {
     "type": "text",
-    "required": true
+    "required": false
    },
    "role": {
     "type": "text",

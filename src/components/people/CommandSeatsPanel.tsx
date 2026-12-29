@@ -399,7 +399,7 @@ export function CommandSeatsPanel() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[11px] font-bold uppercase text-slate-400">Region</p>
+                        <p className="text-[11px] font-bold uppercase text-slate-600">Region</p>
                         <h4 className="font-bold text-navy-950">{reg.name}</h4>
                       </div>
                       <span className="px-2 py-0.5 rounded bg-navy-900 text-white text-[10px] font-bold uppercase">
@@ -417,7 +417,7 @@ export function CommandSeatsPanel() {
 
                     {regZones.length > 0 && (
                       <div className="space-y-2 pt-1">
-                        <p className="text-[11px] font-bold uppercase text-slate-400">
+                        <p className="text-[11px] font-bold uppercase text-slate-600">
                           Divisions / Districts
                         </p>
                         {regZones.map((zone) => (
@@ -469,7 +469,7 @@ export function CommandSeatsPanel() {
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-navy-950">{member.fullName}</span>
-                        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold uppercase">
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold uppercase">
                           {roleLabel(member.role)}
                         </span>
                         {!member.isActive && (
@@ -484,7 +484,7 @@ export function CommandSeatsPanel() {
                         {member.phone ? ` • ${member.phone}` : ""}
                       </p>
                       {member.email && (
-                        <p className="text-[11px] text-slate-400">{member.email}</p>
+                        <p className="text-[11px] text-slate-600">{member.email}</p>
                       )}
                     </div>
 
@@ -530,7 +530,7 @@ export function CommandSeatsPanel() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1"
+                className="text-slate-600 hover:text-slate-700 text-sm font-bold px-2 py-1"
               >
                 Close
               </button>

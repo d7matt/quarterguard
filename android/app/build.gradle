@@ -22,8 +22,8 @@ android {
     defaultConfig {
         applicationId "ug.quarterguard.zamu"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 480
-        versionName "4.8.0"
+        versionCode 490
+        versionName "4.9.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         resConfigs "en"
         ndk {

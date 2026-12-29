@@ -267,28 +267,28 @@ export function DeploymentRoster() {
       )}
 
       <div className="grid grid-cols-3 gap-2">
-        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
-          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Covered Posts</p>
-          <p className="text-xl sm:text-3xl font-bold text-emerald-600 mt-1">{coveredCount}</p>
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 text-center">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide leading-tight">Covered Posts</p>
+          <p className="text-xl sm:text-3xl font-bold text-emerald-700 mt-1">{coveredCount}</p>
         </div>
-        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
-          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Late Arrivals</p>
-          <p className="text-xl sm:text-3xl font-bold text-amber-600 mt-1">{lateCount}</p>
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 text-center">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide leading-tight">Late Arrivals</p>
+          <p className="text-xl sm:text-3xl font-bold text-amber-700 mt-1">{lateCount}</p>
         </div>
-        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100">
-          <p className="text-[10px] sm:text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Empty / Absent</p>
-          <p className="text-xl sm:text-3xl font-bold text-rose-600 mt-1">{emptyCount}</p>
+        <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 text-center">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide leading-tight">Empty / Absent</p>
+          <p className="text-xl sm:text-3xl font-bold text-red-700 mt-1">{emptyCount}</p>
         </div>
       </div>
 
       <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-wrap justify-between items-center gap-2">
           <div>
             <h3 className="text-lg font-bold text-navy-950">Active Sites Deployment</h3>
-            <p className="text-xs text-slate-500">Assigned guards and standby relief pool</p>
+            <p className="text-sm text-slate-600">Assigned guards and standby relief pool</p>
           </div>
-          <div className="text-xs font-semibold px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full">
-            Standby Pool Available: {standbyGuards.length} guards
+          <div className="text-xs font-semibold px-3 py-1.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-full">
+            Standby Pool: {standbyGuards.length}
           </div>
         </div>
 
@@ -337,7 +337,7 @@ export function DeploymentRoster() {
                           {assignedGuard.name} ({assignedGuard.badgeForceId})
                           <br />
                           {assignedGuard.specialization && (
-                            <span className="text-[10px] uppercase font-bold text-sky-700">
+                            <span className="text-xs uppercase font-bold text-emerald-700">
                               {assignedGuard.specialization}
                             </span>
                           )}
@@ -374,11 +374,11 @@ export function DeploymentRoster() {
                     </td>
                     <td className="p-4">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
-                        status === 'CLOCKED_IN' ? 'bg-emerald-50 text-emerald-700' :
-                        status === 'LATE' ? 'bg-amber-50 text-amber-700' :
-                        status === 'REPLACED' ? 'bg-indigo-50 text-indigo-700' :
-                        status === 'ABSENT' ? 'bg-rose-50 text-rose-700' :
-                        'bg-slate-100 text-slate-600'
+                        status === 'CLOCKED_IN' ? 'bg-emerald-50 text-emerald-800' :
+                        status === 'LATE' ? 'bg-amber-50 text-amber-800' :
+                        status === 'REPLACED' ? 'bg-slate-100 text-navy-950' :
+                        status === 'ABSENT' ? 'bg-red-50 text-red-800' :
+                        'bg-slate-100 text-slate-700'
                       }`}>
                         {status}
                       </span>
@@ -389,8 +389,9 @@ export function DeploymentRoster() {
                     <td className="p-4 text-right">
                       {roster && (status === 'ABSENT' || status === 'SCHEDULED' || status === 'LATE') && (
                         <button
+                          type="button"
                           onClick={() => handleAssignStandby(roster.id)}
-                          className="rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                          className="min-h-[48px] rounded-xl bg-navy-950 text-white px-3 py-2 text-xs font-semibold hover:bg-navy-900 transition shadow-sm"
                         >
                           Assign Standby
                         </button>

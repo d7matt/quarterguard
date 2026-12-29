@@ -100,7 +100,7 @@ export function EmptyPostRescueCard({
           </p>
           <p className={`text-base font-bold ${hasAlerts ? "text-red-950" : "text-navy-950"}`}>
             {hasAlerts
-              ? `${emptyPosts.length} Uncovered Post${emptyPosts.length === 1 ? "" : "s"} Need Standby`
+              ? `${emptyPosts.length} Uncovered Post${emptyPosts.length === 1 ? " Needs" : "s Need"} Standby`
               : preview
                 ? "All Scheduled Posts Covered"
                 : "No Rescue Alerts Active"}

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { TabId } from "../../brand";
 import type { VisitorLog } from "../../types/domain";
 import { maskHostPhone, isVisitorOverstayed } from "../../types/domain";
+import { formatKampalaDate } from "../../lib/time";
 import {
   listVisitorLogs,
   listActiveVisitorLogs,
@@ -34,7 +35,7 @@ const VISIT_TYPE_LABEL: Record<VisitType, string> = {
 const VISIT_TYPE_COLOR: Record<VisitType, string> = {
   VISITOR: "bg-emerald-50 text-emerald-700 border-emerald-100",
   DELIVERY: "bg-amber-50 text-amber-700 border-amber-100",
-  CONTRACTOR: "bg-indigo-50 text-indigo-700 border-indigo-100",
+  CONTRACTOR: "bg-emerald-50 text-emerald-700 border-emerald-100",
 };
 
 export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; onNavigate?: (tab: TabId) => void } = {}) {
@@ -159,8 +160,8 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
 
   const now = new Date();
   const overstayCount = activeLogs.filter((v) => overstayAlertIds.has(v.id)).length;
-  const today = now.toISOString().slice(0, 10);
-  const todayVisitors = visitorLogs.filter((v) => v.timeInUtc.slice(0, 10) === today);
+  const today = formatKampalaDate(now);
+  const todayVisitors = visitorLogs.filter((v) => formatKampalaDate(new Date(v.timeInUtc)) === today);
   const signedOutToday = todayVisitors.filter((v) => Boolean(v.timeOutUtc)).length;
 
   const dailySummary = {
@@ -217,7 +218,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
               <select
                 value={selectedSiteId}
                 onChange={(e) => setSelectedSiteId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <option value="">Select Site…</option>
                 {sites.map((s) => (
@@ -232,7 +233,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
               <select
                 value={visitType}
                 onChange={(e) => setVisitType(e.target.value as VisitType)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {Object.entries(VISIT_TYPE_LABEL).map(([key, label]) => (
                   <option key={key} value={key as VisitType}>{label}</option>
@@ -249,7 +250,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                 value={visitorName}
                 onChange={(e) => setVisitorName(e.target.value)}
                 placeholder="e.g. John Ssebagala"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
@@ -260,7 +261,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                 value={idNumberOrPlate}
                 onChange={(e) => setIdNumberOrPlate(e.target.value)}
                 placeholder="e.g. UBA 123A / ID 9876"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
@@ -274,7 +275,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                 value={hostUnitOrDept}
                 onChange={(e) => setHostUnitOrDept(e.target.value)}
                 placeholder="e.g. Block B, Flat 14 / Reception"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 required
               />
             </div>
@@ -286,7 +287,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
                 value={hostPhoneRaw}
                 onChange={(e) => setHostPhoneRaw(e.target.value)}
                 placeholder="+256 772 123456"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>
@@ -297,7 +298,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
               id="approvedByHost"
               checked={approvedByHost}
               onChange={(e) => setApprovedByHost(e.target.checked)}
-              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 mt-0.5"
+              className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-600 mt-0.5"
             />
             <label htmlFor="approvedByHost" className="text-sm text-slate-700 leading-snug">
               Approved by host (resident confirmed the visit)
@@ -421,7 +422,7 @@ export function VisitorGateLog({ onBack, ...restProps }: { onBack?: () => void; 
           </div>
           <div className="p-3 rounded-2xl bg-slate-100 border border-slate-200">
             <div className="text-[10px] font-semibold text-slate-500 uppercase">Contractors</div>
-            <div className="text-xl font-bold text-indigo-700">{dailySummary.byType.CONTRACTOR}</div>
+            <div className="text-xl font-bold text-emerald-700">{dailySummary.byType.CONTRACTOR}</div>
           </div>
         </div>
         <p className="mt-3 text-[10px] text-slate-500">

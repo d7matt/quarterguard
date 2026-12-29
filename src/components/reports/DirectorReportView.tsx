@@ -156,7 +156,7 @@ export function DirectorReportView({
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs text-slate-500">Total check-ins</p>
               <p className="text-2xl font-bold text-navy-950">{report.summary.totalCheckIns}</p>
-              <p className="text-[0.6875rem] text-slate-400">Expected: {report.summary.totalExpected}</p>
+              <p className="text-[0.6875rem] text-slate-600">Expected: {report.summary.totalExpected}</p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs text-slate-500">Unique guards</p>

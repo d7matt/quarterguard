@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Guard } from "../../types/domain";
 import { listGuards } from "../../storage/repositories/guards";
 import { listRosterAssignments } from "../../storage/repositories/roster";
+import { formatKampalaDate } from "../../lib/time";
 import { verifyGuardPin } from "../../lib/auth";
 import {
   PIN_MAX_WRONG_ATTEMPTS,
@@ -114,7 +115,7 @@ export function GuardLookupInput({
       }
       try {
         const rosters = await listRosterAssignments();
-        const today = new Date().toISOString().slice(0, 10);
+        const today = formatKampalaDate();
         const roster = rosters.find(
           (r) => r.siteId === siteId && r.shiftDate === today && r.status !== "ABSENT"
         );
@@ -216,25 +217,27 @@ export function GuardLookupInput({
 
   return (
     <div className={`space-y-1 ${className}`}>
-      <label className="block text-xs font-semibold text-slate-700">{label}</label>
-      <div className="relative">
-        <input
-          ref={inputRef}
-          type="search"
-          role="combobox"
-          aria-expanded={open}
-          aria-autocomplete="list"
-          value={query}
-          onChange={handleInputChange}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          disabled={disabled}
-          placeholder={placeholder}
-          autoCapitalize="words"
-          spellCheck={false}
-          autoComplete="off"
-          className="w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
-        />
+      <label htmlFor="guard-lookup-input" className="block text-sm font-semibold text-slate-700">{label}</label>
+        <div className="relative">
+          <input
+            id="guard-lookup-input"
+            ref={inputRef}
+            type="search"
+            role="combobox"
+            aria-label={label}
+            aria-expanded={open}
+            aria-autocomplete="list"
+            value={query}
+            onChange={handleInputChange}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            disabled={disabled}
+            placeholder={placeholder === "Search guard by name or force number" ? "Name or force #" : placeholder}
+            autoCapitalize="words"
+            spellCheck={false}
+            autoComplete="off"
+            className="w-full min-h-[48px] rounded-2xl border border-slate-300 px-3 py-3 text-sm text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
+          />
         {selectedGuard && !disabled && !requirePin ? (
           <button
             type="button"
@@ -305,17 +308,18 @@ export function GuardLookupInput({
               <input
                 type="password"
                 maxLength={4}
+                aria-label={`4-digit PIN for ${selectedGuard.name}`}
                 value={pin}
                 onChange={handlePinChange}
                 placeholder="••••"
                 disabled={disabled}
-                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-center text-sm font-mono text-navy-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full min-h-[48px] rounded-xl border border-slate-300 px-3 py-3 text-center text-sm font-mono text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
-              {pinError && <p className="text-xs text-red-600 font-medium">{pinError}</p>}
+              {pinError && <p className="text-sm text-red-700 font-medium">{pinError}</p>}
               <button
                 type="submit"
                 disabled={pin.length !== 4}
-                className="w-full py-1.5 rounded-xl bg-navy-950 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                className="w-full min-h-[48px] py-3 rounded-xl bg-navy-950 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
               >
                 Unlock {selectedGuard.name}
               </button>

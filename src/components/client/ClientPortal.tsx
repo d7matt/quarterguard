@@ -13,6 +13,7 @@ import { FACILITY_CHECK_ITEMS, formatMaintenanceAlert, hasMaintenanceAlert } fro
 import { formatSlaBadgeLabel, formatTriggerSource } from "../../lib/rapidResponse";
 import { computeClientSecurityHealthScore } from "../../lib/riskRadar";
 import { signOut } from "../../lib/auth";
+import { getClientDeskPhone } from "../../lib/whatsapp";
 import { ScreenHeader } from "../ScreenHeader";
 
 export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: string; subState?: string }) {
@@ -121,7 +122,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
           <span className="text-4xl font-bold">⚠️</span>
         </div>
         <h1 className="text-3xl font-bold mb-2">Client reporting portal is temporarily paused</h1>
-        <p className="text-slate-400 mb-6 text-lg">Please contact your security provider</p>
+        <p className="text-slate-600 mb-6 text-lg">Please contact your security provider</p>
         <button
           onClick={() => window.location.reload()}
           className="w-full max-w-sm py-3 bg-navy-900 text-white rounded-xl font-bold text-lg transition-colors mb-4"
@@ -129,10 +130,17 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
           Refresh
         </button>
         <button
-          onClick={() => window.location.href = "tel:+256762900282"}
+          onClick={() => {
+            const deskPhone = getClientDeskPhone().trim();
+            if (deskPhone) {
+              window.location.href = `tel:${deskPhone}`;
+            } else {
+              alert("Company client support desk phone is not configured yet. Please reach out to your security provider directly.");
+            }
+          }}
           className="w-full max-w-sm py-3 bg-amber-600 hover:bg-amber-700 rounded-xl font-bold text-lg transition-colors"
         >
-          Contact Support
+          Contact Support{getClientDeskPhone().trim() ? ` (${getClientDeskPhone().trim()})` : ""}
         </button>
       </div>
     );
@@ -147,7 +155,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
           <p className="text-xs text-slate-500">Report routine feedback or request an urgent guard removal/replacement.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Site</label>
               <select
                 value={ticketSiteId}
                 onChange={(e) => setTicketSiteId(e.target.value)}
@@ -164,7 +172,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
               )}
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Type</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Type</label>
               <select
                 value={ticketType}
                 onChange={(e) => setTicketType(e.target.value as "ROUTINE_FEEDBACK" | "GUARD_REMOVAL_REQUEST")}
@@ -175,7 +183,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Description</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Description</label>
               <textarea
                 value={ticketDescription}
                 onChange={(e) => setTicketDescription(e.target.value)}
@@ -250,7 +258,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                         t.status === "RESOLVED"
                           ? "bg-emerald-100 text-emerald-800"
                           : t.status === "IN_PROGRESS"
-                            ? "bg-blue-100 text-blue-800"
+                            ? "bg-emerald-100 text-emerald-900"
                             : "bg-amber-100 text-amber-800"
                       }`}
                     >
@@ -266,7 +274,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                 </div>
                 <p className="text-sm text-slate-700">{t.description}</p>
                 <div className="flex justify-between items-center pt-2">
-                  <span className="text-xs text-slate-400">{new Date(t.createdAtUtc).toLocaleString()}</span>
+                  <span className="text-xs text-slate-600">{new Date(t.createdAtUtc).toLocaleString()}</span>
                   {t.resolvedAtUtc && (
                     <span className="text-xs text-emerald-600 font-semibold">
                       Resolved at {new Date(t.resolvedAtUtc).toLocaleTimeString()}
@@ -294,14 +302,14 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         <p className="text-xs text-slate-500">Request additional security for events or temporary cover.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
            <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Site</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Site</label>
             <select value={egSiteId} onChange={(e) => setEgSiteId(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
               <option value="">— Select a site —</option>
               {clientSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Specialization</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Specialization</label>
             <select value={egSpecialization} onChange={(e) => setEgSpecialization(e.target.value as any)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
               <option value="UNARMED">Unarmed</option>
               <option value="ARMED">Armed</option>
@@ -312,19 +320,19 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
             </select>
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Number of Guards</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Number of Guards</label>
             <input type="number" min={1} value={egNumGuards} onChange={(e) => setEgNumGuards(parseInt(e.target.value) || 1)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date/Time</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Start Date/Time</label>
             <input type="datetime-local" value={egStartDate} onChange={(e) => setEgStartDate(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Duration (Hours)</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Duration (Hours)</label>
             <input type="number" min={1} value={egDuration} onChange={(e) => setEgDuration(parseInt(e.target.value) || 1)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" />
           </div>
           <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 flex flex-col justify-center">
-             <p className="text-[10px] font-bold text-slate-400 uppercase">Estimated Cost</p>
+             <p className="text-[10px] font-bold text-slate-600 uppercase">Estimated Cost</p>
              <p className="text-lg font-black text-navy-950">UGX {((egNumGuards * egDuration * 5000) * (egSpecialization === 'UNARMED' ? 1 : 1.5)).toLocaleString()}</p>
           </div>
         </div>
@@ -382,7 +390,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         <p className="text-xs text-slate-500">Commend a guard for excellent service or professional conduct.</p>
         <div className="space-y-4">
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Select Guard</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Select Guard</label>
             <select value={commGuardId} onChange={(e) => setCommGuardId(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
               <option value="">— Select a guard —</option>
               {allGuards.filter(g => g.active).map(g => (
@@ -391,7 +399,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
             </select>
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Rating</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Rating</label>
             <div className="flex gap-2">
               {[1,2,3,4,5].map(star => (
                 <button key={star} onClick={() => setCommRating(star)} className={`text-2xl ${star <= commRating ? 'text-amber-400' : 'text-slate-200'}`}>★</button>
@@ -399,7 +407,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
             </div>
           </div>
           <div>
-             <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Badge Tag</label>
+             <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Badge Tag</label>
              <select value={commBadge} onChange={(e) => setCommBadge(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm">
                 <option value="Alert & Vigilant">Alert & Vigilant</option>
                 <option value="Smart Turnout">Smart Turnout</option>
@@ -409,7 +417,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
              </select>
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Comment</label>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Comment</label>
             <textarea value={commComment} onChange={(e) => setCommComment(e.target.value)} className="w-full border border-slate-200 rounded-lg p-2 text-sm" rows={3} placeholder="Write a brief comment…"/>
           </div>
           <button 
@@ -447,9 +455,9 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                        {Array.from({length: c.rating}).map((_, i) => <span key={i}>★</span>)}
                      </div>
                    </div>
-                   <p className="text-[10px] font-bold text-indigo-600 uppercase">{c.badgeTag}</p>
+                   <p className="text-[10px] font-bold text-emerald-600 uppercase">{c.badgeTag}</p>
                    <p className="text-sm text-slate-700">{c.comment}</p>
-                   <p className="text-[10px] text-slate-400 pt-1">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
+                   <p className="text-[10px] text-slate-600 pt-1">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
                  </div>
                );
              })}
@@ -504,7 +512,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
             </span>
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
               Security Health Score
             </p>
             <p className="text-sm font-bold text-navy-950">
@@ -549,12 +557,21 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         </div>
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
           <p className="text-xs font-bold text-slate-500 uppercase">Invoice Balance</p>
-          <p className="text-2xl font-black text-navy-950 mt-1">
-            UGX {totalOutstandingUgx.toLocaleString()}
-          </p>
-          <p className={`text-xs font-semibold mt-0.5 ${totalOutstandingUgx > 0 ? "text-amber-600" : "text-emerald-600"}`}>
-            {totalOutstandingUgx > 0 ? "Payment Pending" : "Account Up to Date"}
-          </p>
+          {contracts.length === 0 && invoices.length === 0 ? (
+            <>
+              <p className="text-lg font-black text-slate-500 mt-1">Billing status unavailable</p>
+              <p className="text-xs text-slate-600 mt-0.5">No contract or invoice records synced</p>
+            </>
+          ) : (
+            <>
+              <p className="text-2xl font-black text-navy-950 mt-1">
+                UGX {totalOutstandingUgx.toLocaleString()}
+              </p>
+              <p className={`text-xs font-semibold mt-0.5 ${totalOutstandingUgx > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+                {totalOutstandingUgx > 0 ? "Payment Pending" : "Account Up to Date"}
+              </p>
+            </>
+          )}
         </div>
       </div>
 
@@ -853,7 +870,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                     <h4 className="font-bold text-sm text-navy-950">{n.title}</h4>
                     <span
                       className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                        n.status === "READ" ? "bg-slate-200 text-slate-700" : "bg-indigo-100 text-indigo-800 font-bold"
+                        n.status === "READ" ? "bg-slate-200 text-slate-700" : "bg-emerald-100 text-emerald-900 font-bold"
                       }`}
                     >
                       {n.status}
@@ -861,11 +878,11 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
                   </div>
                   <p className="text-sm text-slate-700">{n.message}</p>
                   <div className="flex justify-between items-center pt-2">
-                    <span className="text-xs text-slate-400">{new Date(n.createdAtUtc).toLocaleString()}</span>
+                    <span className="text-xs text-slate-600">{new Date(n.createdAtUtc).toLocaleString()}</span>
                     {n.status === "UNREAD" ? (
                       <button
                         onClick={() => handleAcknowledge(n.id)}
-                        className="rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-indigo-700 transition"
+                        className="rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-emerald-700 transition"
                       >
                         Acknowledge Notice
                       </button>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createGuard } from "../../storage/repositories/guards";
+import { createGuard, setGuardSecrets } from "../../storage/repositories/guards";
 import { getAuthContext } from "../../lib/auth";
 import type { GuardRole, GuardSpecialization } from "../../types/domain";
 
@@ -13,11 +13,19 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
   const [vettingExpiryDate, setVettingExpiryDate] = useState("");
   const [trainingCompleted, setTrainingCompleted] = useState(false);
   const [standbyAvailable, setStandbyAvailable] = useState(false);
+  const [pin, setPin] = useState("");
+  const [nin, setNin] = useState("");
+  const [nssfNumber, setNssfNumber] = useState("");
   const [message, setMessage] = useState("");
 
   const add = async () => {
     try {
-      await createGuard({
+      const trimmedPin = pin.trim();
+      if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
+        setMessage("PIN must be exactly 4 digits.");
+        return;
+      }
+      const created = await createGuard({
         name: name.trim(),
         badgeForceId: badge.trim(),
         role,
@@ -26,9 +34,23 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
         vettingExpiryDate: vettingExpiryDate || undefined,
         trainingCompleted,
         standbyAvailable,
+        nin: nin.trim() || undefined,
+        nssfNumber: nssfNumber.trim() || undefined,
         // The database only lets most roles save guards in their own region.
         regionId: getAuthContext()?.membership?.regionId ?? undefined,
       });
+      if (trimmedPin || nin.trim() || nssfNumber.trim()) {
+        const res = await setGuardSecrets(created.id, {
+          pin: trimmedPin || undefined,
+          nin: nin.trim() || undefined,
+          nssfNumber: nssfNumber.trim() || undefined,
+        });
+        if (!res.ok) {
+          setMessage(`Guard saved locally, but secrets RPC failed: ${res.error ?? "unknown error"}`);
+          onAdded();
+          return;
+        }
+      }
       setName("");
       setBadge("");
       setSpecialization("UNARMED");
@@ -36,6 +58,9 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
       setVettingExpiryDate("");
       setTrainingCompleted(false);
       setStandbyAvailable(false);
+      setPin("");
+      setNin("");
+      setNssfNumber("");
       setMessage("");
       onAdded();
     } catch (e) {
@@ -91,6 +116,31 @@ export function AddGuardForm({ onAdded }: { onAdded: () => void }) {
             onChange={(e) => setVettingExpiryDate(e.target.value)}
           />
         </label>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <input
+          className={field}
+          type="password"
+          maxLength={4}
+          placeholder="4-digit PIN (optional)"
+          aria-label="4-digit PIN"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+        />
+        <input
+          className={field}
+          placeholder="NIN (optional)"
+          aria-label="NIN"
+          value={nin}
+          onChange={(e) => setNin(e.target.value)}
+        />
+        <input
+          className={field}
+          placeholder="NSSF number (optional)"
+          aria-label="NSSF number"
+          value={nssfNumber}
+          onChange={(e) => setNssfNumber(e.target.value)}
+        />
       </div>
       <div className="flex flex-wrap gap-4 py-1 text-sm text-slate-700">
         <label className="flex items-center gap-2 cursor-pointer">

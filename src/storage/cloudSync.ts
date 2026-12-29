@@ -20,6 +20,7 @@ import { supabase, isCloudConfigured } from "../lib/supabase";
 import { getAuthContext, isSupabaseAuthenticated, signOut } from "../lib/auth";
 import { listAuditEvents } from "../lib/audit";
 import { listLogs, getDatabase } from "./dataService";
+import { countUnsentLocalRecords } from "./db";
 import { listExtraGuardRequests } from "./repositories/extraGuards";
 import { listGuardCommendations } from "./repositories/commendations";
 import { listObEntries } from "./repositories/occurrenceBook";
@@ -27,7 +28,7 @@ import { listFacilityChecks } from "./repositories/facilityChecks";
 import * as map from "./cloudMapping";
 import { getDeviceId } from "../lib/deviceId";
 import { createId } from "../lib/id";
-import { setOpsManagerPhone } from "../lib/whatsapp";
+import { setOpsManagerPhone, setClientDeskPhone } from "../lib/whatsapp";
 import { pushWelfareEvents, saveRemoteWelfare, isWelfareRow } from "../lib/welfare";
 import type { CheckInLog } from "../types/domain";
 
@@ -75,7 +76,7 @@ async function writeMeta(key: string, value: string): Promise<void> {
 
 export async function getSyncStatus(): Promise<SyncStatus> {
   const online = isOnline();
-  const unsynced = await countUnsynced();
+  const unsynced = await countUnsentLocalRecords();
   const lastSyncAtUtc = await readMeta(DB_SYNC_KEY);
   const synced = unsynced === 0 && lastSyncAtUtc != null;
   const hhmm = lastSyncAtUtc ? new Date(lastSyncAtUtc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "--:--";
@@ -216,7 +217,48 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     client_safe_summary: null,
   }));
 
-  const failed = await upsertRows("patrol_events", rows, { onConflict: "event_id", ignoreDuplicates: true });
+  const failed = new Map<string, string>();
+  if (m.role === "GUARD") {
+    // GUARD role inserts into patrol_events use plain .insert() and treat 23505 duplicate key as already-synced success.
+    const insertOne = async (row: Record<string, any>): Promise<any> => {
+      try {
+        const res = await (supabase!.from("patrol_events") as any).insert(row);
+        return res?.error ?? null;
+      } catch (e) {
+        return e;
+      }
+    };
+    const batchInsert = async (): Promise<any> => {
+      try {
+        const tableApi = supabase!.from("patrol_events") as any;
+        if (typeof tableApi.insert === "function") {
+          const res = await tableApi.insert(rows);
+          return res?.error ?? null;
+        }
+        return (await tableApi.upsert(rows, { onConflict: "event_id", ignoreDuplicates: true }))?.error ?? null;
+      } catch (e) {
+        return e;
+      }
+    };
+    const error = await batchInsert();
+    if (error && error.code !== "23505") {
+      if (error.code && rows.length > 1) {
+        for (const row of rows) {
+          const rowError = await insertOne(row);
+          if (rowError && rowError.code !== "23505") {
+            failed.set(row.event_id, rowError.message || String(rowError));
+          }
+        }
+      } else {
+        for (const row of rows) {
+          failed.set(row.event_id, error.message || String(error));
+        }
+      }
+    }
+  } else {
+    const upsertFailed = await upsertRows("patrol_events", rows, { onConflict: "event_id", ignoreDuplicates: true });
+    for (const [k, v] of upsertFailed.entries()) failed.set(k, v);
+  }
 
   const db = await getDatabase();
   const now = nowIso();
@@ -322,17 +364,24 @@ async function syncTable(t: TableSync, companyId: string, role: string, result: 
       return t.localWins?.(i, row) ?? false;
     });
     const failed = await upsertRows(t.table, outgoing.map(t.toRow), { onConflict: "id" });
-    for (const item of outgoing) if (!failed.has(item[key])) sent.add(item[key]);
+    const now = nowIso();
+    for (const item of outgoing) {
+      if (!failed.has(item[key])) {
+        sent.add(item[key]);
+        await t.local.put({ ...item, syncedAtUtc: now });
+      }
+    }
     result.pushed += sent.size;
     if (failed.size) result.errors.push(`${t.table}: ${failed.size} not uploaded (${[...failed.values()][0]})`);
   }
 
+  const nowPull = nowIso();
   const mine = new Map(items.map((i) => [i[key], i]));
   for (const row of rows) {
     if (sent.has(row.id)) continue;
     const old = mine.get(row.id);
     // Server Postgres now() / updated_at always wins on conflict for existing server rows.
-    await t.local.put(t.fromRow(row, old));
+    await t.local.put({ ...t.fromRow(row, old), syncedAtUtc: nowPull });
     result.pulled += 1;
   }
 }
@@ -427,19 +476,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
     if (localExtraGuards.length > 0) {
       const failed = await upsertRows(
         "extra_guard_requests",
-        localExtraGuards.map((e) => ({
-          id: e.id,
-          client_id: e.clientId,
-          company_id: companyId,
-          site_id: e.siteId,
-          specialization: e.specialization,
-          num_guards: e.numGuards,
-          start_date: e.startDate,
-          duration_hours: e.durationHours,
-          estimated_cost_ugx: e.estimatedCostUgx,
-          status: e.status,
-          created_at_utc: e.createdAtUtc,
-        })),
+        localExtraGuards.map((e) => map.extraGuardRequestToRow(e, companyId)),
         { onConflict: "id" },
       );
       for (const e of localExtraGuards) {
@@ -457,19 +494,7 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       .range(0, PAGE - 1);
     if (!egErr && remoteExtraGuards) {
       for (const row of remoteExtraGuards) {
-        await db.extraGuardRequests.put({
-          id: row.id,
-          clientId: row.client_id,
-          siteId: row.site_id,
-          specialization: row.specialization,
-          numGuards: row.num_guards,
-          startDate: row.start_date,
-          durationHours: row.duration_hours,
-          estimatedCostUgx: row.estimated_cost_ugx,
-          status: row.status,
-          createdAtUtc: row.created_at_utc,
-          syncedAtUtc: now,
-        });
+        await db.extraGuardRequests.put(map.extraGuardRequestFromRow(row, now));
         result.pulled += 1;
       }
     }
@@ -651,7 +676,7 @@ async function runSync(): Promise<SyncAllResult> {
         .range(0, 0);
       const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
       if (!memErr && row && (row as { is_active?: boolean }).is_active === false) {
-        await signOut({ skipFlush: true });
+        await signOut({ skipFlush: true, isRevocation: true });
         throw new Error("Access Revoked — Contact HQ Admin");
       }
     } catch (e: any) {
@@ -721,7 +746,7 @@ async function runSync(): Promise<SyncAllResult> {
         write: FIELD_STAFF,
         localWins: (v: any, row: any) =>
           later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.time_out_utc ?? row.time_in_utc),
-        toRow: (v) => map.visitorLogToRow(v, companyId),
+        toRow: (v) => map.visitorLogToRow(v, companyId, ctx!.userId),
         fromRow: map.visitorLogFromRow,
       }, companyId, role, result, lastPullAt);
     } catch {
@@ -730,13 +755,23 @@ async function runSync(): Promise<SyncAllResult> {
 
     try {
       const localAudits = listAuditEvents();
-      if (localAudits.length > 0 && FIELD_STAFF.includes(role)) {
+      const unsyncedAudits = localAudits.filter((e) => e.syncedAtUtc == null || e.syncedAtUtc === "");
+      if (unsyncedAudits.length > 0 && FIELD_STAFF.includes(role)) {
+        const now = nowIso();
         const failed = await upsertRows(
           "audit_logs",
-          localAudits.map((e) => map.auditLogToRow(e, companyId)),
+          unsyncedAudits.map((e) => map.auditLogToRow(e, companyId)),
           { onConflict: "id", ignoreDuplicates: true },
         );
-        result.pushed += localAudits.length - failed.size;
+        if (typeof localStorage !== "undefined") {
+          const updated = localAudits.map((e) =>
+            unsyncedAudits.some((u) => u.id === e.id) && !failed.has(e.id)
+              ? { ...e, syncedAtUtc: now }
+              : e,
+          );
+          localStorage.setItem("askaripulse:auditEvents", JSON.stringify(updated));
+        }
+        result.pushed += unsyncedAudits.length - failed.size;
       }
     } catch {
       // Non-fatal: audit_logs table may not exist in older schemas.
@@ -823,7 +858,7 @@ async function runSync(): Promise<SyncAllResult> {
       let data: any[] | null = null;
       const fullRes = await supabase!
         .from("companies")
-        .select("duty_officer_phone, command_center_phone_2, command_center_phone_3")
+        .select("duty_officer_phone, command_center_phone_2, command_center_phone_3, client_desk_phone")
         .eq("id", companyId)
         .range(0, 0);
       if (!fullRes.error) {
@@ -842,6 +877,9 @@ async function runSync(): Promise<SyncAllResult> {
       if (row) {
         const cc = map.companyCommandCenterFromRow(row);
         if (cc.dutyOfficerPhone) setOpsManagerPhone(cc.dutyOfficerPhone);
+        if (typeof (row as { client_desk_phone?: string }).client_desk_phone === "string") {
+          setClientDeskPhone((row as { client_desk_phone: string }).client_desk_phone);
+        }
         if (typeof localStorage !== "undefined") {
           if (cc.commandCenterPhone2) localStorage.setItem("zamu_command_center_phone_2", cc.commandCenterPhone2.trim().replace(/\s+/g, ""));
           if (cc.commandCenterPhone3) localStorage.setItem("zamu_command_center_phone_3", cc.commandCenterPhone3.trim().replace(/\s+/g, ""));
@@ -887,19 +925,7 @@ async function runSync(): Promise<SyncAllResult> {
       if (localExtraGuards.length) {
         const { error } = await supabase!
           .from("extra_guard_requests")
-          .upsert(localExtraGuards.map((e) => ({
-            id: e.id,
-            client_id: e.clientId,
-            company_id: companyId,
-            site_id: e.siteId,
-            specialization: e.specialization,
-            num_guards: e.numGuards,
-            start_date: e.startDate,
-            duration_hours: e.durationHours,
-            estimated_cost_ugx: e.estimatedCostUgx,
-            status: e.status,
-            created_at_utc: e.createdAtUtc,
-          })), { onConflict: "id" });
+          .upsert(localExtraGuards.map((e) => map.extraGuardRequestToRow(e, companyId)), { onConflict: "id" });
         if (!error) {
           for (const e of localExtraGuards) {
             await db.extraGuardRequests.update(e.id, { syncedAtUtc: now });
@@ -936,19 +962,7 @@ async function runSync(): Promise<SyncAllResult> {
         .range(0, 499);
       if (!egError && remoteExtraGuards) {
         for (const row of remoteExtraGuards) {
-          await db.extraGuardRequests.put({
-            id: row.id,
-            clientId: row.client_id,
-            siteId: row.site_id,
-            specialization: row.specialization,
-            numGuards: row.num_guards,
-            startDate: row.start_date,
-            durationHours: row.duration_hours,
-            estimatedCostUgx: row.estimated_cost_ugx,
-            status: row.status,
-            createdAtUtc: row.created_at_utc,
-            syncedAtUtc: now,
-          });
+          await db.extraGuardRequests.put(map.extraGuardRequestFromRow(row, now));
         }
         result.pulled += remoteExtraGuards.length;
       }

@@ -257,3 +257,46 @@ export function deserializeAskariSetup(
     return { ok: false, errors: [`JSON syntax error: ${msg}`] };
   }
 }
+
+/**
+ * Restore sites and guards from an askari_setup.json backup string.
+ * Preserves any existing local guard pinHash/pinSalt secrets when merging.
+ */
+export async function importAskariSetup(
+  jsonText: string,
+): Promise<
+  | { ok: true; companyName: string; sitesImported: number; guardsImported: number }
+  | { ok: false; errors: string[] }
+> {
+  const parsed = deserializeAskariSetup(jsonText);
+  if (!parsed.ok) return parsed;
+
+  const db = await (await import("../storage/db")).getDatabase();
+  const { sites, guards, companyName } = parsed.data;
+
+  if (sites.length > 0) {
+    await db.sites.bulkPut(sites);
+  }
+
+  if (guards.length > 0) {
+    const existingGuards = await db.guards.toArray();
+    const existingById = new Map(existingGuards.map((g) => [g.id, g]));
+    const mergedGuards: Guard[] = guards.map((incoming) => {
+      const existing = existingById.get(incoming.id);
+      if (!existing) return incoming;
+      return {
+        ...incoming,
+        pinHash: incoming.pinHash ?? existing.pinHash,
+        pinSalt: incoming.pinSalt ?? existing.pinSalt,
+      };
+    });
+    await db.guards.bulkPut(mergedGuards);
+  }
+
+  return {
+    ok: true,
+    companyName,
+    sitesImported: sites.length,
+    guardsImported: guards.length,
+  };
+}

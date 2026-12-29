@@ -1,11 +1,13 @@
 import { WelfareAlertsCard } from "./WelfareAlertsCard";
 import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
 import { useEffect, useState } from "react";
-import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions } from "../../storage/dataService";
+import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions, getDatabase } from "../../storage/dataService";
+import { exportAskariSetup, serializeAskariSetup } from "../../lib/enrolment";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest, PlatformAnnouncement } from "../../types/domain";
 import type { TabId } from "../../brand";
 import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
+import { getSyncStatus } from "../../storage/cloudSync";
 import { supabase, isCloudConfigured } from "../../lib/supabase";
 import { isUserCcOnAlert } from "../../lib/whatsapp";
 import { canAccessHqConsole } from "../../lib/hq";
@@ -37,6 +39,10 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const [extraGuardRequests, setExtraGuardRequests] = useState<ExtraGuardRequest[]>([]);
   const [announcements, setAnnouncements] = useState<PlatformAnnouncement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [signOutBlockedCount, setSignOutBlockedCount] = useState<number | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [unsentCount, setUnsentCount] = useState(0);
 
   const auth = getAuthContext();
   const isDirector = auth?.membership?.role === 'DIRECTOR';
@@ -87,6 +93,10 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     setSubscriptions(sub);
     setExtraGuardRequests(egr);
     setLoading(false);
+
+    void getSyncStatus()
+      .then((status) => setUnsentCount(status.queued))
+      .catch(() => {});
 
     if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
       void (async () => {
@@ -184,18 +194,18 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         <button
           type="button"
           onClick={() => onNavigate("hq-console")}
-          className="w-full rounded-2xl bg-gradient-to-r from-indigo-900 via-navy-950 to-emerald-900 p-4 text-left text-white shadow-lg border border-emerald-400/40 hover:opacity-95 transition-opacity flex items-center justify-between"
+          className="w-full rounded-2xl bg-navy-950 p-4 text-left text-white shadow-sm border border-emerald-600/40 hover:bg-navy-900 transition-colors flex items-center justify-between gap-2 min-h-[48px]"
         >
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
               Platform Super Admin
             </p>
             <p className="text-base font-bold">QuarterGuard HQ Console</p>
-            <p className="text-xs text-slate-300">
-              Manage PSOs, onboarding, billing & kill-switch
+            <p className="text-xs text-slate-200">
+              Manage PSOs, onboarding, billing &amp; kill-switch
             </p>
           </div>
-          <span className="rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 border border-emerald-400/30">
+          <span className="shrink-0 rounded-xl bg-emerald-600/30 px-3 py-2 text-xs font-bold text-emerald-200 border border-emerald-400/40">
             Launch →
           </span>
         </button>
@@ -205,31 +215,49 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
           {announcements.map((a) => (
             <div
               key={a.id}
-              className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3.5 text-indigo-950 shadow-sm"
+              className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-navy-950 shadow-sm"
             >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
                 Platform Announcement
               </p>
               <p className="text-sm font-bold">{a.title}</p>
-              <p className="text-xs text-indigo-900 mt-0.5">{a.message}</p>
+              <p className="text-sm text-slate-700 mt-0.5">{a.message}</p>
             </div>
           ))}
         </div>
       )}
-      {isDirector && (
-        <div className="bg-navy-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-lg border-l-4 border-emerald-500">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400">QuarterGuard Zamu Subscription</p>
-            <p className="text-sm font-bold">
-              {subscriptions[0]?.planName || "Pilot Mode"} — {subscriptions[0]?.status || "Pilot Mode"}
-            </p>
-            <p className="text-[10px] text-slate-400">
-              {subscriptions[0]?.expiryDate ? `Valid until ${subscriptions[0].expiryDate}. ` : ""}Safety features (Check-In, Incidents, SOS, Sync) active.
-            </p>
+      {isDirector && (() => {
+        const plan = subscriptions[0]?.planName?.trim() || "Pilot Mode";
+        const status = subscriptions[0]?.status?.trim() || "";
+        const subHeading =
+          status && status.toLowerCase() !== plan.toLowerCase()
+            ? `${plan} — ${status}`
+            : plan;
+        return (
+          <div className="bg-navy-950 text-white px-4 py-3 rounded-2xl flex flex-wrap justify-between items-center gap-2 shadow-sm border-l-4 border-emerald-600">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                Zamu Subscription
+              </p>
+              <p className="text-sm font-bold">{subHeading}</p>
+              {subscriptions[0]?.expiryDate && (
+                <p className="text-xs text-slate-200">
+                  Valid until {subscriptions[0].expiryDate}
+                </p>
+              )}
+            </div>
+            {unsentCount > 0 ? (
+              <span className="shrink-0 text-xs font-bold bg-amber-500/20 text-amber-200 px-3 py-1 rounded-full border border-amber-400/40">
+                {unsentCount} unsent
+              </span>
+            ) : (
+              <span className="shrink-0 text-xs font-bold bg-emerald-600/30 text-emerald-200 px-3 py-1 rounded-full border border-emerald-400/40">
+                ✓ SYNCED
+              </span>
+            )}
           </div>
-          <span className="text-xs font-bold bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full border border-emerald-500/30">✓ SECURE</span>
-        </div>
-      )}
+        );
+      })()}
       {showGraceBanner() && (
         <div className="bg-amber-100 text-amber-900 p-4 rounded-xl border border-amber-300 mb-4 shadow-lg">
           <p className="text-sm font-semibold text-amber-800 uppercase tracking-wide">Grace Period Active</p>
@@ -272,16 +300,16 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
       {/* Pulse bar */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
-          <p className="text-xs text-slate-600">Posts Covered</p>
+          <p className="text-xs font-medium text-slate-600 leading-tight">Posts Covered</p>
           <p className="text-xl font-bold text-navy-950">{postsCovered}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
-          <p className="text-xs text-slate-600">Active Alerts</p>
-          <p className={`text-xl font-bold ${activeAlerts > 0 ? "text-red-700" : "text-slate-600"}`}>{activeAlerts}</p>
+          <p className="text-xs font-medium text-slate-600 leading-tight">Empty Posts</p>
+          <p className={`text-xl font-bold ${rosterPending > 0 ? "text-amber-700" : "text-emerald-700"}`}>{rosterPending}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
-          <p className="text-xs text-slate-600">Weapons Out</p>
-          <p className={`text-xl font-bold ${weaponsOut > 0 ? "text-amber-700" : "text-slate-600"}`}>{weaponsOut}</p>
+          <p className="text-xs font-medium text-slate-600 leading-tight">Active Alerts</p>
+          <p className={`text-xl font-bold ${activeAlerts > 0 ? "text-red-700" : "text-slate-600"}`}>{activeAlerts}</p>
         </div>
       </div>
 
@@ -389,13 +417,92 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
       </div>
 
       {/* Sign Out moved out of top AppShell header so brand title fits cleanly on 360px screens */}
+      {signOutBlockedCount !== null && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-3 text-amber-950"
+        >
+          <p className="text-sm font-bold">
+            Cannot sign out: {signOutBlockedCount} records not yet sent. Export backup or sync first
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const db = await getDatabase();
+                  const companyId = auth?.membership?.companyId ?? "local";
+                  const setup = exportAskariSetup("AskariPulse Backup", companyId, sites, guards);
+                  const fullBackup = {
+                    ...setup,
+                    setupJson: JSON.parse(serializeAskariSetup(setup)),
+                    logs,
+                    incidents,
+                    rosterAssignments: rosters,
+                    armouryLogs: armoury,
+                    payStatements: await db.payStatements.toArray(),
+                    leaveRequests: await db.leaveRequests.toArray(),
+                    occurrenceBookEntries: await db.occurrenceBookEntries.toArray(),
+                    facilityChecks: await db.facilityChecks.toArray(),
+                    rapidResponseDispatches: await db.rapidResponseDispatches.toArray(),
+                    k9Units: await db.k9Units.toArray(),
+                    visitorLogs: await db.visitorLogs.toArray(),
+                  };
+                  const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `zamu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setBackupNotice("Local backup JSON exported.");
+                } catch {
+                  setBackupNotice("Could not export backup JSON.");
+                }
+              }}
+              className="rounded-xl bg-amber-700 px-3 py-2 text-xs font-bold text-white min-h-[40px]"
+            >
+              Export Local Backup JSON
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setSigningOut(true);
+                setBackupNotice(null);
+                const res = await signOut();
+                setSigningOut(false);
+                if (!res.ok) {
+                  setSignOutBlockedCount(res.unsentCount ?? 0);
+                } else {
+                  setSignOutBlockedCount(null);
+                }
+              }}
+              className="rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-900 min-h-[40px]"
+            >
+              Retry Sync &amp; Sign Out
+            </button>
+          </div>
+          {backupNotice && <p className="text-xs font-semibold text-emerald-800">{backupNotice}</p>}
+        </div>
+      )}
       {(isSupabaseAuthenticated() || isDemoSandboxActivated()) && (
         <button
           type="button"
-          onClick={() => void signOut()}
-          className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[44px]"
+          disabled={signingOut}
+          onClick={async () => {
+            setSigningOut(true);
+            setBackupNotice(null);
+            const res = await signOut();
+            setSigningOut(false);
+            if (!res.ok) {
+              setSignOutBlockedCount(res.unsentCount ?? 0);
+            } else {
+              setSignOutBlockedCount(null);
+            }
+          }}
+          className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[44px] disabled:opacity-60"
         >
-          Sign Out
+          {signingOut ? "Syncing before Sign Out…" : "Sign Out"}
         </button>
       )}
     </div>

@@ -10,7 +10,21 @@ import type { Region, Site, Zone } from "../types/domain";
 const PHONE_KEY = "zamu_ops_manager_phone";
 const PHONE_KEY_2 = "zamu_command_center_phone_2";
 const PHONE_KEY_3 = "zamu_command_center_phone_3";
+const CLIENT_DESK_PHONE_KEY = "zamu_client_desk_phone";
 const QUARTERGUARD_SUPPORT = "256762900282";
+
+/** Company client support desk phone number (pulled from companies.client_desk_phone). */
+export function getClientDeskPhone(): string {
+  if (typeof localStorage === "undefined") return "";
+  return localStorage.getItem(CLIENT_DESK_PHONE_KEY) ?? "";
+}
+
+export function setClientDeskPhone(phone: string): void {
+  if (typeof localStorage === "undefined") return;
+  const cleaned = normalizePhone(phone);
+  if (cleaned) localStorage.setItem(CLIENT_DESK_PHONE_KEY, cleaned);
+  else localStorage.removeItem(CLIENT_DESK_PHONE_KEY);
+}
 
 export interface CommandCenterContact {
   slot: 1 | 2 | 3;

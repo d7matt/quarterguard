@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import type { IncidentCategory, Site, StructuredIncident, Region, Zone } from "../../types/domain";
 import { listSites, getDatabase } from "../../storage/dataService";
-import { createIncident } from "../../storage/repositories/incidents";
+import { createIncident, updateIncident } from "../../storage/repositories/incidents";
+import { uploadIncidentPhoto } from "../../lib/incidentMedia";
 import {
   isCriticalException,
   getOpsManagerPhone,
@@ -58,10 +59,6 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
   const [published, setPublished] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
-  const [audioNoteDataUrl, setAudioNoteDataUrl] = useState<string | undefined>(undefined);
-  const [audioRecording, setAudioRecording] = useState(false);
-  const [audioSeconds, setAudioSeconds] = useState(0);
-  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const [exportPacket, setExportPacket] = useState(false);
   const [lastCreatedIncident, setLastCreatedIncident] = useState<StructuredIncident | null>(null);
   const [regions, setRegions] = useState<Region[]>([]);
@@ -98,10 +95,9 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     }
   }
 
-  // Auto-select the category's quick preset tags when the category changes,
-  // so guards & supervisors can log integrity events in 2 taps.
+  // H15: Quick tags always start empty (never pre-selected). Clear selection when category changes.
   useEffect(() => {
-    setTags(PRESET_TAGS[category]?.slice() ?? []);
+    setTags([]);
   }, [category]);
 
   function toggleTag(tag: string) {
@@ -132,17 +128,25 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
       const created = await createIncident({
         siteId,
         occurredAtUtc: new Date().toISOString(),
-        lat: lat ?? 0,
-        lng: lng ?? 0,
+        lat: typeof lat === "number" ? lat : null,
+        lng: typeof lng === "number" ? lng : null,
         category,
         summary,
         actionTaken,
         clientNotified,
         policeObRef: policeObRef.trim() || undefined,
         photoDataUrl,
+        tags: tags.length > 0 ? tags : undefined,
         clientSafeSummary: clientSafeSummary.trim(),
-        audioNoteDataUrl,
       });
+      // H12: Upload incident photo to Supabase Storage (non-fatal if offline/unauthenticated).
+      if (photoDataUrl) {
+        const uploadedUrl = await uploadIncidentPhoto(photoDataUrl, created.incidentId);
+        if (uploadedUrl) {
+          await updateIncident(created.incidentId, { photoUrl: uploadedUrl });
+          created.photoUrl = uploadedUrl;
+        }
+      }
       setSuccess(true);
       setLastCreatedIncident(created);
       if (onSaved) onSaved();
@@ -155,65 +159,6 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     } finally {
       setLoading(false);
     }
-  }
-
-  // ---- 30-second internal voice note recorder ----
-  async function startAudioNote() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setError("Audio recording not supported on this device.");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      setMediaRecorder(recorder);
-      setAudioRecording(true);
-      setAudioSeconds(0);
-      const timer = setInterval(() => setAudioSeconds((s) => s + 1), 1000);
-      recorder.ondataavailable = (e) => {
-        if (e.data.size && e.data.size > 0) {
-          const url = URL.createObjectURL(e.data);
-          setAudioNoteDataUrl(url);
-        }
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        clearInterval(timer);
-        setMediaRecorder(null);
-      };
-      recorder.onerror = () => {
-        recorder.stop();
-        stream.getTracks().forEach((t) => t.stop());
-        clearInterval(timer);
-        setMediaRecorder(null);
-        setAudioRecording(false);
-        setError("Audio recording failed — continuing without voice note.");
-      };
-      recorder.start(1000);
-      // Hard stop at 30 seconds.
-      setTimeout(() => {
-        if (recorder.state !== "inactive") recorder.stop();
-        setAudioRecording(false);
-      }, 30 * 1000);
-    } catch {
-      setError("Microphone access denied — continuing without voice note.");
-    }
-  }
-
-  function stopAudioNote() {
-    if (mediaRecorder && mediaRecorder.state !== "inactive") {
-      mediaRecorder.stop();
-    }
-    setAudioRecording(false);
-    setMediaRecorder(null);
-  }
-
-  function clearAudioNote() {
-    if (audioNoteDataUrl) URL.revokeObjectURL(audioNoteDataUrl);
-    setAudioNoteDataUrl(undefined);
-    setAudioRecording(false);
-    if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
-    setMediaRecorder(null);
   }
 
   // ---- Export Investigation Packet ----
@@ -229,19 +174,27 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     lines.push(`Site: ${site?.name ?? "Unknown Site"} (${site?.clientName ?? "—"})`);
     lines.push(`Category: ${incident.category}`);
     lines.push(`Occurred At (UTC): ${incident.occurredAtUtc}`);
-    lines.push(`GPS: ${incident.lat.toFixed(6)}, ${incident.lng.toFixed(6)}`);
+    lines.push(
+      `GPS: ${
+        typeof incident.lat === "number" && typeof incident.lng === "number"
+          ? `${incident.lat.toFixed(6)}, ${incident.lng.toFixed(6)}`
+          : "GPS unavailable"
+      }`,
+    );
+    if (incident.tags && incident.tags.length > 0) {
+      lines.push(`Tags: ${incident.tags.join(", ")}`);
+    }
     lines.push(`Police / OB Ref: ${incident.policeObRef ?? "—"}`);
     lines.push("");
     lines.push("--- TIMELINE ---");
     lines.push(`1. [INCIDENT] ${new Date(incident.occurredAtUtc).toLocaleString()} UTC — ${incident.category}: ${incident.summary}`);
-    if (incident.photoDataUrl) {
-      lines.push(`2. [PHOTO EVIDENCE] Photo attached at incident time (${incident.photoDataUrl.length} bytes base64).`);
+    if (incident.photoUrl) {
+      lines.push(`2. [PHOTO EVIDENCE] Uploaded URL: ${incident.photoUrl}`);
+    } else if (incident.photoDataUrl) {
+      lines.push(`2. [PHOTO EVIDENCE] Photo saved locally on device (${incident.photoDataUrl.length} bytes base64).`);
     }
-    if (incident.audioNoteDataUrl) {
-      lines.push(`3. [VOICE NOTE] 30-second internal voice note recorded (internal use only — excluded from client report).`);
-    }
-    lines.push(`4. [SUPERVISOR INSPECTION] Action taken: ${incident.actionTaken}`);
-    lines.push(`5. [FOLLOW-UP] Client notified: ${incident.clientNotified ? "Yes" : "No"}`);
+    lines.push(`3. [SUPERVISOR INSPECTION] Action taken: ${incident.actionTaken}`);
+    lines.push(`4. [FOLLOW-UP] Client notified: ${incident.clientNotified ? "Yes" : "No"}`);
     lines.push("");
     lines.push(`Report generated: ${new Date().toISOString()} UTC`);
     lines.push("_Zamu (by QuarterGuard) — Internal investigation packet._");
@@ -275,7 +228,10 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
       areaZone: selectedSite?.areaZone,
       category,
       occurredAtUtc: new Date().toISOString(),
-      gps: { lat: lat as any, lng: lng as any },
+      gps:
+        typeof lat === "number" && typeof lng === "number"
+          ? { lat, lng }
+          : undefined,
       summary,
       ccLine: routing.ccLine,
     });
@@ -324,7 +280,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
               value={opsManagerPhone}
               onChange={(e) => setOpsManagerPhoneLocal(e.target.value)}
               placeholder="+2567xxxxxxxx"
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           {routing.ccLine && (
@@ -380,11 +336,12 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Target Site</label>
+          <label htmlFor="incident-site" className="block text-sm font-semibold text-slate-700 mb-1">Target Site</label>
           <select
+            id="incident-site"
             value={siteId}
             onChange={(e) => setSiteId(e.target.value)}
-            className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+            className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             {sites.map((s) => (
               <option key={s.id} value={s.id}>
@@ -395,11 +352,12 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Incident Category</label>
+          <label htmlFor="incident-category" className="block text-sm font-semibold text-slate-700 mb-1">Incident Category</label>
           <select
+            id="incident-category"
             value={category}
             onChange={(e) => setCategory(e.target.value as IncidentCategory)}
-            className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+            className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             <option value="INTRUSION">Intrusion</option>
             <option value="THEFT_ATTEMPT">Theft Attempt</option>
@@ -413,24 +371,24 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
 
       {/* Quick preset tags — 2-tap logging for integrity events */}
       <div>
-        <label className="block text-xs font-semibold text-slate-600 mb-1">Quick Tags (tap to select)</label>
+        <p className="block text-sm font-semibold text-slate-700 mb-1.5">Quick Tags (tap to select)</p>
         <div className="flex flex-wrap gap-2">
           {(PRESET_TAGS[category] ?? []).map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => toggleTag(tag)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold border min-h-[36px] ${
+              className={`rounded-xl px-3 py-2 text-sm font-semibold border min-h-[48px] ${
                 tags.includes(tag)
-                  ? "bg-indigo-100 text-indigo-800 border-indigo-200"
-                  : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+                  ? "bg-emerald-50 text-emerald-900 border-emerald-600"
+                  : "bg-white border-slate-300 text-slate-700 hover:border-emerald-600"
               }`}
             >
               {tag}
             </button>
           ))}
           {tags.length > 0 && (
-            <span className="text-[10px] font-semibold text-slate-500 self-center mt-1 sm:mt-0">
+            <span className="text-xs font-semibold text-slate-600 self-center mt-1 sm:mt-0">
               {tags.join(", ")}
             </span>
           )}
@@ -439,15 +397,15 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">GPS & Time Lock</label>
+          <p className="block text-sm font-semibold text-slate-700 mb-1">GPS &amp; Time Lock</p>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono bg-slate-100 px-3 py-2 rounded-xl text-slate-700 flex-1">
+            <span className="min-h-[48px] flex items-center text-sm font-mono bg-slate-100 px-3 py-2 rounded-xl text-slate-700 flex-1 min-w-0 truncate">
               {gpsLabel}
             </span>
             <button
               type="button"
               onClick={handleCaptureGps}
-              className="rounded-xl bg-slate-900 text-white px-3 py-2 text-xs font-semibold hover:bg-slate-800 transition"
+              className="shrink-0 min-h-[48px] rounded-xl bg-navy-950 text-white px-4 py-2 text-sm font-semibold hover:bg-navy-900 transition"
             >
               Lock GPS
             </button>
@@ -455,108 +413,75 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Police / OB Reference</label>
+          <label htmlFor="incident-ob-ref" className="block text-sm font-semibold text-slate-700 mb-1">Police / OB Reference</label>
           <input
+            id="incident-ob-ref"
             type="text"
             value={policeObRef}
             onChange={(e) => setPoliceObRef(e.target.value)}
             placeholder="e.g. OB 45/25/12/2026"
-            className="w-full rounded-2xl border border-slate-200 px-4 py-2 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+            className="w-full min-h-[48px] rounded-2xl border border-slate-300 px-4 py-3 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           />
         </div>
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-slate-600 mb-1">Internal Incident Summary (Full Details)</label>
+        <label htmlFor="incident-summary" className="block text-sm font-semibold text-slate-700 mb-1">Internal Incident Summary (Full Details)</label>
         <textarea
+          id="incident-summary"
           rows={3}
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           placeholder="Detailed account of what happened..."
-          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          className="w-full rounded-2xl border border-slate-300 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           required
         />
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-slate-600 mb-1">Action Taken</label>
+        <label htmlFor="incident-action" className="block text-sm font-semibold text-slate-700 mb-1">Action Taken</label>
         <textarea
+          id="incident-action"
           rows={2}
           value={actionTaken}
           onChange={(e) => setActionTaken(e.target.value)}
           placeholder="Response actions taken by supervisor / guards..."
-          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          className="w-full rounded-2xl border border-slate-300 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           required
         />
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-slate-600 mb-1">Client-Ready Summary (Sanitized text safe for client report)</label>
+        <label htmlFor="incident-client-summary" className="block text-sm font-semibold text-slate-700 mb-1">Client-Ready Summary (Sanitized text safe for client report)</label>
         <textarea
+          id="incident-client-summary"
           rows={2}
           value={clientSafeSummary}
           onChange={(e) => setClientSafeSummary(e.target.value)}
           placeholder="Sanitized summary for client communication..."
-          className="w-full rounded-2xl border border-slate-200 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+          className="w-full rounded-2xl border border-slate-300 p-4 text-sm font-medium text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </div>
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3 min-h-[48px]">
           <input
             type="checkbox"
             id="clientNotified"
             checked={clientNotified}
             onChange={(e) => setClientNotified(e.target.checked)}
-            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+            className="w-5 h-5 rounded accent-emerald-600 focus:ring-emerald-600"
           />
           <label htmlFor="clientNotified" className="text-sm font-medium text-slate-700">Client Notified</label>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">30-Second Internal Voice Note (optional)</label>
-          <p className="text-[10px] text-slate-500 mb-2">Internal use only — never included in client reports.</p>
-          {audioRecording ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono text-red-600 animate-pulse">🔴 REC {audioSeconds}s / 30s</span>
-              <button
-                type="button"
-                onClick={stopAudioNote}
-                className="rounded-xl bg-slate-200 text-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-300 transition"
-              >
-                Stop
-              </button>
-            </div>
-          ) : audioNoteDataUrl ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-emerald-700">🎙️ Voice note recorded ({audioSeconds}s)</span>
-              <button
-                type="button"
-                onClick={clearAudioNote}
-                className="rounded-xl bg-rose-50 text-rose-700 px-3 py-1.5 text-xs font-semibold hover:bg-rose-100 transition"
-              >
-                Clear
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={startAudioNote}
-              disabled={loading}
-              className="rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 px-3 py-1.5 text-xs font-semibold hover:bg-indigo-100 transition disabled:opacity-50"
-            >
-              🎙️ Record Voice Note (30s)
-            </button>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Attach Photo Evidence</label>
-          <input type="file" accept="image/*" onChange={handlePhotoUpload} className="text-xs text-slate-500" />
+          <label htmlFor="incident-photo" className="block text-sm font-semibold text-slate-700 mb-1">Attach Photo Evidence</label>
+          <input id="incident-photo" type="file" accept="image/*" onChange={handlePhotoUpload} className="text-sm text-slate-600" />
         </div>
       </div>
 
-      <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+      <div className="flex flex-col sm:flex-row justify-end gap-3 pt-4 border-t border-slate-100">
         <button
           type="button"
           disabled={publishing || published}
@@ -587,14 +512,14 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
               setPublishing(false);
             }
           }}
-          className="rounded-2xl bg-emerald-600 text-white px-5 py-3 text-sm font-semibold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
+          className="min-h-[48px] rounded-2xl bg-emerald-600 text-white px-5 py-3 text-sm font-semibold hover:bg-emerald-700 transition shadow-sm disabled:opacity-50"
         >
           {published ? "✓ Published to Client" : publishing ? "Publishing..." : "Approve & Publish to Client"}
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="rounded-2xl bg-indigo-600 text-white px-6 py-3 text-sm font-semibold hover:bg-indigo-700 transition shadow-sm disabled:opacity-50"
+          className="min-h-[48px] rounded-2xl bg-navy-950 text-white px-6 py-3 text-sm font-semibold hover:bg-navy-900 transition shadow-sm disabled:opacity-50"
         >
           {loading ? "Saving Report..." : "Submit Incident Report"}
         </button>
@@ -606,7 +531,7 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
               setExportPacket(true);
               exportInvestigationPacket(lastCreatedIncident);
             }}
-            className="rounded-2xl bg-navy-900 text-white px-5 py-3 text-sm font-semibold hover:bg-navy-800 transition shadow-sm disabled:opacity-50"
+            className="min-h-[48px] rounded-2xl bg-slate-800 text-white px-5 py-3 text-sm font-semibold hover:bg-slate-700 transition shadow-sm disabled:opacity-50"
           >
             {exportPacket ? "Packet Exported ✓" : "Export Investigation Packet"}
           </button>

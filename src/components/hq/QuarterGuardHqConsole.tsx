@@ -40,7 +40,7 @@ function statusBadgeClass(status: HqSubscriptionStatus): string {
     case "GRACE_PERIOD":
       return "bg-amber-50 text-amber-800 border-amber-200";
     case "RESTRICTED":
-      return "bg-orange-50 text-orange-800 border-orange-200";
+      return "bg-amber-50 text-amber-900 border-amber-200";
     case "SUSPENDED":
     case "EXPIRED":
       return "bg-red-50 text-red-800 border-red-200";
@@ -449,7 +449,7 @@ export function QuarterGuardHqConsole() {
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-3">
             <p className="text-[11px] font-semibold text-slate-500 uppercase">14-Night Pilots</p>
-            <p className="text-xl font-bold text-indigo-700">{pulse.totalPilots}</p>
+            <p className="text-xl font-bold text-emerald-700">{pulse.totalPilots}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-3">
             <p className="text-[11px] font-semibold text-slate-500 uppercase">Billable Posts</p>
@@ -682,7 +682,7 @@ export function QuarterGuardHqConsole() {
                   ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                   : adoption === "Needs Onboarding Call"
                     ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-indigo-50 text-indigo-800 border-indigo-200";
+                    : "bg-emerald-50 text-emerald-900 border-emerald-200";
               return (
                 <div
                   key={row.companyId}

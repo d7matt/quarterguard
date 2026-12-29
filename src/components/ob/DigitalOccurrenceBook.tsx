@@ -225,7 +225,7 @@ export function DigitalOccurrenceBook({ initialSiteId }: DigitalOccurrenceBookPr
                     <span className="font-mono text-xs font-bold text-navy-950 bg-slate-100 px-2 py-0.5 rounded">
                       {entry.obNumber}
                     </span>
-                    <span className="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5 text-[11px] font-semibold">
+                    <span className="rounded-full bg-emerald-50 text-emerald-900 px-2 py-0.5 text-[11px] font-semibold">
                       {entry.entryType.replace(/_/g, " ")}
                     </span>
                   </div>

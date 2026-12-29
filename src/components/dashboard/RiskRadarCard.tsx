@@ -15,7 +15,7 @@ export function RiskRadarCard({ incidents, logs, sites }: RiskRadarCardProps) {
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
             Risk 360 Radar
           </p>
           <h3 className="text-sm font-bold text-navy-950">

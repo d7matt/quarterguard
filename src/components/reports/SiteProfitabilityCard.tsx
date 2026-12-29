@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { RosterAssignment, ShiftType, Site } from "../../types/domain";
 import { getAuthContext } from "../../lib/auth";
+import { formatKampalaDate } from "../../lib/time";
 
 export const DEFAULT_GUARD_WAGE_COST_UGX = 350000;
 export const DEFAULT_KIT_OVERHEAD_UGX = 35000;
@@ -125,7 +126,7 @@ export function SiteProfitabilityCard({ sites, rosters, monthPrefix }: SiteProfi
 
   // Strictly visible to DIRECTOR and REGIONAL_MANAGER only — never GUARD or CLIENT.
   const canView = role === "DIRECTOR" || role === "REGIONAL_MANAGER";
-  const effectiveMonth = monthPrefix || new Date().toISOString().slice(0, 7);
+  const effectiveMonth = monthPrefix || formatKampalaDate().slice(0, 7);
 
   const rows = useMemo(
     () => (canView ? computeSiteProfitability(sites, rosters, effectiveMonth) : []),
@@ -203,7 +204,11 @@ export function SiteProfitabilityCard({ sites, rosters, monthPrefix }: SiteProfi
                       </p>
                     </td>
                     <td className="p-2.5 text-right font-mono text-slate-700">
-                      {row.monthlyRevenueUgx.toLocaleString()}
+                      {row.monthlyRevenueUgx > 0 ? (
+                        row.monthlyRevenueUgx.toLocaleString()
+                      ) : (
+                        <span className="text-amber-700 font-sans font-semibold">Rate not set</span>
+                      )}
                     </td>
                     <td className="p-2.5 text-right font-mono text-slate-700">
                       {row.totalWageCostUgx.toLocaleString()}

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { listGuards, updateGuard } from "../../storage/repositories/guards";
+import { listGuards, updateGuard, setGuardSecrets } from "../../storage/repositories/guards";
 import type { Guard } from "../../types/domain";
 import { ScreenHeader } from "../ScreenHeader";
 import { GuardProfileDrawer } from "./GuardProfileDrawer";
 import { ManagementBriefings } from "./ManagementBriefings";
 import { CommandSeatsPanel } from "./CommandSeatsPanel";
-import { sha256Hex } from "../../lib/hash";
+import { hashGuardPin } from "../../lib/pin";
 import { getAuthContext } from "../../lib/auth";
 import { canAccessCommandSeats } from "../../lib/commandSeats";
 
@@ -54,9 +54,9 @@ export function PeopleManager() {
 
   const setGuardPin = async (guard: Guard, pin: string) => {
     if (pin.length !== 4 || !/^\d{4}$/.test(pin)) return;
-    const salt = Math.random().toString(36).substring(2, 10);
-    const hash = await sha256Hex(`${pin}|${salt}`);
-    await updateGuard(guard.id, { pinHash: hash, pinSalt: salt });
+    const { pinSalt, pinHash } = await hashGuardPin(pin);
+    await updateGuard(guard.id, { pinHash, pinSalt });
+    await setGuardSecrets(guard.id, { pin });
     loadGuards();
   };
 
@@ -106,7 +106,7 @@ export function PeopleManager() {
                 <p className="text-xs text-slate-500">
                   {guard.badgeForceId} • {guard.role}
                   {guard.specialization && (
-                    <span className="ml-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold">
                       {guard.specialization}
                     </span>
                   )}
@@ -119,27 +119,43 @@ export function PeopleManager() {
 
             <div className="grid grid-cols-3 gap-4 mb-4 text-xs">
               <div>
-                <label className="block text-slate-400 mb-1">NIN</label>
+                <label className="block text-slate-600 mb-1">NIN</label>
                 <input 
                   type="text" 
-                  value={guard.nin || ""} 
-                  onChange={(e) => updateGuard(guard.id, { nin: e.target.value }).then(loadGuards)}
+                  defaultValue={guard.nin || ""} 
+                  onBlur={(e) => {
+                    const nextNin = e.target.value.trim();
+                    if (nextNin === (guard.nin ?? "")) return;
+                    void (async () => {
+                      await updateGuard(guard.id, { nin: nextNin || undefined });
+                      await setGuardSecrets(guard.id, { nin: nextNin || undefined });
+                      loadGuards();
+                    })();
+                  }}
                   className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px]"
                   placeholder="Not set"
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">NSSF</label>
+                <label className="block text-slate-600 mb-1">NSSF</label>
                 <input 
                   type="text" 
-                  value={guard.nssfNumber || ""} 
-                  onChange={(e) => updateGuard(guard.id, { nssfNumber: e.target.value }).then(loadGuards)}
+                  defaultValue={guard.nssfNumber || ""} 
+                  onBlur={(e) => {
+                    const nextNssf = e.target.value.trim();
+                    if (nextNssf === (guard.nssfNumber ?? "")) return;
+                    void (async () => {
+                      await updateGuard(guard.id, { nssfNumber: nextNssf || undefined });
+                      await setGuardSecrets(guard.id, { nssfNumber: nextNssf || undefined });
+                      loadGuards();
+                    })();
+                  }}
                   className="w-full border-b border-slate-200 focus:border-emerald-500 outline-none py-2 min-h-[44px]"
                   placeholder="Not set"
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Specialization</label>
+                <label className="block text-slate-600 mb-1">Specialization</label>
                 <select
                   value={guard.specialization || 'UNARMED'}
                   onChange={(e) => updateGuard(guard.id, { specialization: e.target.value as any }).then(loadGuards)}
@@ -156,7 +172,7 @@ export function PeopleManager() {
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-2">Issued Kit</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-2">Issued Kit</label>
               <div className="flex flex-wrap gap-2 mb-4">
                 {KIT_ITEMS.map(item => (
                   <label key={item} className="flex items-center gap-1.5 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 cursor-pointer min-h-[44px]">
@@ -170,7 +186,7 @@ export function PeopleManager() {
                   </label>
                 ))}
               </div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Set 4-Digit PIN</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Set 4-Digit PIN</label>
               <input
                 type="password"
                 maxLength={4}

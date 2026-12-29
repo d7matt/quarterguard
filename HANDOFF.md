@@ -1,5 +1,74 @@
 ﻿# HANDOFF.md
 
+## V4.9.0 Pass 3 Summary (360px UI Polish, WCAG AA Contrast, 48px Touch Targets & APK Cleanup)
+1. **Brand Palette & WCAG AA Contrast (`src/brand.ts`, `src/components/**`, `src/App.tsx`):**
+   - Aligned `theme` in `src/brand.ts` to `#08233f` (Navy) and `#0f766e` (Teal), matching `src/index.css`.
+   - Replaced stray `indigo-*`, `blue-*`, `sky-*`, and `orange-*` accents and low-contrast `text-slate-400` text across 21 `.tsx` components with `#08233f` Navy, `#0f766e` Teal (`emerald-600`/`emerald-700`), Amber, Red, and `slate-600` minimum text contrast (preserving light `text-slate-200` on dark suspended screens).
+2. **360px Layout Polish, 48px Touch Targets & Accessible Labels:**
+   - **Sign-In (`src/components/auth/CloudLoginModal.tsx`, `src/components/auth/RoleAuthModal.tsx`, `src/lib/auth.ts`):** Added clear "Staff Sign In" title, explicit `<label htmlFor>` labels for Email and Password, show/hide password toggle (`min-h-[48px]`), and "Forgot password?" reset trigger calling `requestPasswordReset()`.
+   - **Header & Brand (`src/components/AppShell.tsx`, `src/components/BrandMark.tsx`, `src/components/ScreenHeader.tsx`):** Streamlined header padding and hid secondary tagline below `sm` so content isn't pushed down on 360px screens; shortened header unsent badge to `N unsent`.
+   - **Check-In (`src/components/checkin/PatrolCheckIn.tsx`, `src/components/common/GuardLookupInput.tsx`):** Fixed manual gate code row (`min-w-0 flex-1` + `shrink-0` `Go` button) so it fits cleanly inside 360px cards, shortened guard search placeholder to `"Name or force #"` to prevent truncation, and upgraded controls to `min-h-[48px]` and `text-sm`.
+   - **Incident Form (`src/components/checkin/IncidentReportForm.tsx`):** Upgraded inputs, selects, quick tags, GPS lock, and action buttons to `min-h-[48px]` and `text-sm` with explicit `<label htmlFor>` associations.
+   - **Contact Settings (`src/components/sites/CommandCenterSettings.tsx`):** Upgraded Command Center phone inputs and save button to `min-h-[48px]` and `text-sm` with explicit `<label htmlFor>` associations.
+   - **Roster (`src/components/roster/DeploymentRoster.tsx`):** Removed `truncate` from summary stat labels so `"Covered Posts"`, `"Late Arrivals"`, and `"Empty / Absent"` never truncate on 360px screens.
+   - **Home Dashboard (`src/components/dashboard/Dashboard.tsx`, `src/components/dashboard/EmptyPostRescueCard.tsx`):** Fixed singular/plural grammar (`"1 Uncovered Post Needs Standby"`), reconciled empty-post count in the KPI strip (`Posts Covered`, `Empty Posts`, `Active Alerts`), removed duplicate `"Pilot Mode — Pilot Mode"`, replaced the misleading `"✓ SECURE"` badge with `"N unsent"` when unsent records exist (or `"✓ SYNCED"` otherwise), and streamlined the Director banner.
+   - **Guard Login (`src/components/guard/GuardPortal.tsx`):** Added a guard list loading state (`"Loading guard list…"`) and a `"← Back to Staff Sign-In"` button (`min-h-[48px]`).
+   - **Command Menu & Backup (`src/components/common/CommandCenterDrawer.tsx`, `src/components/sites/BackupRestorePanel.tsx`, `src/lib/enrolment.ts`, `src/components/reports/MorningReport.tsx`):** Kept Rapid Response / SOS visually distinct in Red while moving routine cards to Navy/Slate; added `importAskariSetup()` in `src/lib/enrolment.ts` and mounted **Backup & Restore JSON** (`BackupRestorePanel`) in both Settings (`CommandCenterSettings.tsx`) and Reports (`MorningReport.tsx`).
+3. **Unused Native Plugin Removal (`package.json`, `android/`):**
+   - Uninstalled unused `@capacitor-community/sqlite` and `@capacitor/camera` (20 packages removed). Verified `npx cap sync` now registers only the 5 active Android plugins (`@capacitor/app`, `@capacitor/filesystem`, `@capacitor/geolocation`, `@capacitor/local-notifications`, `@capacitor/share`).
+4. **Version Bump & Verification:**
+   - Bumped version to `4.9.0` (`versionCode 490`, `versionName "4.9.0"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Updated selectors in `src/App.signIn.test.tsx` and `src/components/checkin/PatrolCheckIn.test.tsx` to match the new accessible labels/placeholders.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (29 test files, 236 tests passing), `npm run build` (succeeded), and `npx cap sync` (synced in 0.53s).
+
+## V4.9.0 Pass 2 Summary (Welfare Scheduling, Incident Tags/GPS/Media, Accurate Revenue & Bundle Cleanup)
+1. **Persistent Night Welfare Schedule (`src/lib/welfare.ts`, `src/components/guard/GuardPortal.tsx`, `src/lib/welfare.test.ts`):**
+   - Installed `@capacitor/local-notifications`.
+   - Added `WELFARE_SUPPRESS_MS` (`90 * 60 * 1000`, real 90-minute interval), `WELFARE_SCHEDULE_TIMES` (`23:30`, `01:00`, `02:30`, `04:00`), `getLastWelfareAnswerUtc()`, `setLastWelfareAnswerUtc()`, `isWithinNightWelfareWindow()` (`Africa/Kampala`), `shouldPromptWelfareCheck()`, `scheduleNightWelfareNotifications()`, and `cancelNightWelfareNotifications()`.
+   - Persists `lastWelfareAnswerUtc` in both Dexie (`db.meta`) and `localStorage` when answering `"I am awake"`, suppressing prompts for 90 minutes.
+   - Wired repeating native local notifications in `GuardPortal.tsx` and immediate online upload inside `recordWelfareEvent()`.
+   - Added `src/lib/welfare.test.ts` (3 tests) verifying the 90-minute suppression, 4 schedule slots, and EAT window boundaries.
+2. **Resilient Session Restore & SOS Fallback (`src/lib/auth.ts`, `src/storage/cloudMapping.ts`, `src/App.tsx`, `src/lib/whatsapp.ts`, `src/storage/cloudSync.ts`, `src/components/client/ClientPortal.tsx`):**
+   - Updated `verifyAndRestoreSession()` in `src/lib/auth.ts` to use `.maybeSingle()` and only revoke/sign out when `user_memberships` returns an explicit inactive/missing row—never on a network error/timeout (H10).
+   - Updated `subscriptionFromRow()` in `src/storage/cloudMapping.ts` to map `balance_ugx` (falling back to `unpaid_balance_ugx`) into `unpaidBalanceUgx` (M1).
+   - Added **Retry Sync**, **Sign Out**, and a `tel:999` emergency dialer fallback (or cached `dutyOfficerPhone`) on the Suspended screen in `src/App.tsx` (M1, M2).
+   - Added `getClientDeskPhone()` / `setClientDeskPhone()` in `src/lib/whatsapp.ts`, synced `companies.client_desk_phone` in `src/storage/cloudSync.ts`, and routed `ClientPortal.tsx` **Contact Support** to the company's `clientDeskPhone` instead of a hardcoded number (M6).
+3. **Incident Form Accuracy & Media Upload (`src/types/domain.ts`, `src/storage/repositories/incidents.ts`, `src/lib/incidentMedia.ts`, `src/components/checkin/IncidentReportForm.tsx`, `src/storage/cloudMapping.ts`):**
+   - Started quick tags empty (`[]`, cleared on category change) and saved selected tags on `StructuredIncident.tags` (and inside `internal_notes` on sync so live `incidents` schema compatibility stays intact) (H15).
+   - Changed `lat`/`lng` on `StructuredIncident` and `IncidentInput` to `number | null`, storing `null, null` instead of `(0, 0)` when no GPS lock exists (H16).
+   - Removed dead voice-note UI from `IncidentReportForm.tsx` (no `RECORD_AUDIO` / audio upload wired) (H11).
+   - Added `src/lib/incidentMedia.ts` (`uploadIncidentPhoto()`) to upload incident photos to Supabase Storage bucket `incident-photos` (non-fatal when offline/unauthenticated) (H12).
+4. **Accurate Financial Defaults, Briefings, DeviceIntegrity, Manual Check-In Reason, Kampala Dates & Prod Seed Guards:**
+   - Updated `SiteProfitabilityCard.tsx` to display `"Rate not set"` when `monthlyRateUgx <= 0` (H17).
+   - Updated `ClientPortal.tsx` to display `"Billing status unavailable"` when no contracts/invoices are synced (H18).
+   - Removed hardcoded management briefing banner from `GuardPortal.tsx` and hardcoded seed briefing from `ManagementBriefings.tsx` (M4).
+   - Verified `DEFAULT_PUBLIC_VERIFY_BASE_URL` remains `https://vercel.app` (`https://vercel.app/?verifyGuard=<id>`) in `src/lib/guardBadge.ts` (H13).
+   - Updated `src/lib/deviceIntegrity.ts` to honestly report native `DeviceIntegrity` attestation is not implemented and use browser geolocation fallback (H14).
+   - Required a written reason in `Notes` on `MANUAL_SITE` / `MANUAL_CODE` check-ins in `PatrolCheckIn.tsx` (M8).
+   - Updated `GuardPortal.tsx`, `GuardLookupInput.tsx`, `SiteProfitabilityCard.tsx`, `VisitorGateLog.tsx`, and `K9RegistryManager.tsx` to use `formatKampalaDate()` (`Africa/Kampala`) instead of UTC `toISOString().slice(0, 10)` (M7).
+   - Guarded Executive Demo Controls in `DeviceSync.tsx` with `!import.meta.env.PROD` alongside existing `import.meta.env.PROD` guards in `dataService.ts` (M5).
+
+## V4.9.0 Pass 1 Summary (Block Sign-Out Wipe When Unsent, Isolate Guard Secrets & Fix All Sync Column Mappings)
+1. **Block Sign-Out Wipe When Unsent Data Exists (`src/storage/db.ts`, `src/lib/auth.ts`, `src/components/dashboard/Dashboard.tsx`, `src/App.tsx`):**
+   - Added `countUnsentLocalRecords()` in `src/storage/db.ts` checking all operational Dexie tables (`logs`/patrolEvents, `incidents`, `sites`, `guards`, `rosterAssignments`, `armouryLogs`, `payStatements`, `leaveRequests`, `occurrenceBookEntries`, `facilityChecks`, `rapidResponseDispatches`, `k9Units`, `visitorLogs`) plus `askaripulse:auditEvents` in `localStorage` where `syncedAtUtc` is null/empty.
+   - Updated `signOut()` in `src/lib/auth.ts` to attempt `syncAll()` first and refuse to wipe IndexedDB when `countUnsentLocalRecords() > 0` (unless `isRevocation: true`), returning `{ ok: false, unsentCount }`. Updated revocation call sites in `src/lib/auth.ts` and `src/storage/cloudSync.ts` to pass `{ skipFlush: true, isRevocation: true }`.
+   - Updated `src/components/dashboard/Dashboard.tsx` to display `"Cannot sign out: N records not yet sent. Export backup or sync first"` with a 1-tap **Export Local Backup JSON** button (`exportAskariSetup` + full local Dexie dump) and **Retry Sync & Sign Out** button.
+   - Updated `src/App.tsx` so Guard Portal's **Back to Command Hub** (`onExit`) switches view (`guardView` between `"portal"` and `"checkin"`) without calling `signOut()` (C2).
+2. **Isolate Guard Secrets & Fix `GUARD` Role Patrol Event Inserts (`src/storage/cloudMapping.ts`, `src/storage/repositories/guards.ts`, `src/storage/cloudSync.ts`, `src/components/people/AddGuardForm.tsx`, `src/components/people/GuardProfileDrawer.tsx`, `src/components/people/PeopleManager.tsx`):**
+   - Removed `pin_hash`, `pin_salt`, `nin`, and `nssf_number` from `guardToRow()` completely so routine guard profile edits never blank server secrets (C4).
+   - Added `setGuardSecrets()` in `src/storage/repositories/guards.ts` calling `supabase.rpc('set_guard_secrets', { p_guard_id, p_pin, p_nin, p_nssf_number })` directly.
+   - Wired `setGuardSecrets()` into `AddGuardForm.tsx` (optional PIN/NIN/NSSF inputs on create), `GuardProfileDrawer.tsx` (Protected Secrets section on Profile & Readiness tab), and `PeopleManager.tsx` (switched PIN hashing from legacy `sha256Hex` to PBKDF2 `hashGuardPin` and sent PIN/NIN/NSSF updates via `setGuardSecrets`).
+   - Updated `pushUnsyncedEvents()` in `src/storage/cloudSync.ts` so `GUARD` role inserts into `patrol_events` use plain `.insert()` and treat Postgres duplicate-key `23505` as already-synced success (C1.4).
+3. **Exact Column Mappings (C7) & Visible Sync Status Badge (`src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/components/AppShell.tsx`, `src/lib/audit.ts`):**
+   - Aligned `visitorLogToRow`/`visitorLogFromRow` (and exported `visitorToRow`/`visitorFromRow` aliases) with exact `public.visitor_logs` columns (`visit_type`, `id_or_plate_number`, `resident_unit`, `resident_phone_masked`, `logged_by_user_id`, etc.) and exported `auditToRow`/`auditFromRow` aliases for `audit_logs`.
+   - Added `extraGuardRequestToRow`/`extraGuardRequestFromRow` (`num_guards`, `start_date`, `estimated_cost_ugx`, etc.) and exported `k9UnitToRow`/`k9UnitFromRow` & `rapidResponseToRow`/`rapidResponseFromRow` aliases; replaced duplicated inline `extra_guard_requests` mappings in `cloudSync.ts`.
+   - Stamped `syncedAtUtc` on synced rows in `syncTable()` and `audit_logs` pushes, updated `getSyncStatus()` to report `countUnsentLocalRecords()` across all tables (keeping `countUnsynced()` focused on `db.logs`), and wired `getSyncStatus()` into `src/components/AppShell.tsx` to show `"N records not sent"` in amber in the header whenever pending records exist.
+   - Updated `src/storage/testing/dbSchema.json` so `guards.pin_hash` and `guards.pin_salt` are optional (`required: false`) matching the `set_guard_secrets` RPC architecture.
+4. **Verification:**
+   - `npx tsc --noEmit`: 0 errors.
+   - `npx vitest run`: 28 test files, 233 tests passed.
+   - `npm run build`: succeeded cleanly.
+
 ## V4.8.0 Release Summary (Final Security & Sync Hardening)
 1. **Stop Downloading Guard Secrets to Field Phones (`src/storage/cloudSync.ts`, `src/storage/cloudMapping.ts`, `src/lib/pin.ts`, `src/lib/auth.ts`, `src/components/checkin/PatrolCheckIn.tsx`):**
    - `cloudSync.ts` now selects only operational non-secret columns from `public.guards` (`GUARD_SYNC_COLUMNS`: `id, company_id, region_id, zone_id, full_name, force_number, specialization, career_rank, completed_drills_count, police_vetting_status, vetting_expiry_date, training_completed, is_standby, is_active, updated_at`), dropping missing optional columns on older schemas without ever falling back to `select("*")`.

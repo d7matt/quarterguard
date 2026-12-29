@@ -6,7 +6,7 @@ import { AppShell } from "./components/AppShell";
 import { LoadingState } from "./components/LoadingState";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
-import { getAuthContext, subscribeToAuth, signOut, type AuthContext } from "./lib/auth";
+import { getAuthContext, signOut, subscribeToAuth, type AuthContext } from "./lib/auth";
 import { getCommandCenterContacts, getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
@@ -112,6 +112,7 @@ export default function App() {
   const [history, setHistory] = useState<TabId[]>([]);
   const [sitesView, setSitesView] = useState<SitesView>({ mode: "list" });
   const [obSiteId, setObSiteId] = useState<string | null>(null);
+  const [guardView, setGuardView] = useState<"portal" | "checkin">("portal");
 
   const refreshSubscription = useCallback(async () => {
     const sub = await getCompanySubscription();
@@ -256,7 +257,7 @@ export default function App() {
           <span className="text-4xl font-bold">!</span>
         </div>
         <h1 className="text-3xl font-bold mb-2">Account Suspended</h1>
-        <p className="text-slate-400 mb-6 text-lg">Overdue Subscription Balance</p>
+        <p className="text-slate-200 mb-6 text-lg">Overdue Subscription Balance</p>
 
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
           <div className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</div>
@@ -276,7 +277,7 @@ export default function App() {
         <div className="w-full max-w-sm space-y-3">
           {!hasDutyOfficer && (
             <p className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-200">
-              Configure Control Room Duty Officer Phone before SOS can be sent.
+              No Duty Officer phone cached — use 999 emergency dialer below or configure it online.
             </p>
           )}
           <button
@@ -295,6 +296,12 @@ export default function App() {
           >
             Send SOS via WhatsApp (+ Live GPS)
           </button>
+          <a
+            href={hasDutyOfficer ? `tel:${dutyOfficerPhone}` : "tel:999"}
+            className="block w-full py-3 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl font-bold text-sm text-white transition-colors"
+          >
+            {hasDutyOfficer ? `Call Duty Officer (${dutyOfficerPhone})` : "Call 999 Emergency Dialer"}
+          </a>
           {ccBackups.length > 0 && (
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               {ccBackups.map((b) => (
@@ -309,6 +316,26 @@ export default function App() {
               ))}
             </div>
           )}
+          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                void syncAll()
+                  .then(() => refreshSubscription())
+                  .catch(() => {});
+              }}
+              className="py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl font-semibold text-xs text-slate-100 transition-colors"
+            >
+              Retry Sync
+            </button>
+            <button
+              type="button"
+              onClick={() => { void signOut(); }}
+              className="py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl font-semibold text-xs text-slate-200 transition-colors"
+            >
+              Sign Out
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -326,8 +353,26 @@ export default function App() {
   if (role === "GUARD") {
     return (
       <AppShell activeTab="checkin" onNavigate={() => {}} hideNav>
-        <div className="max-w-2xl mx-auto p-4">
-          <GuardPortal onExit={() => void signOut()} />
+        <div className="max-w-2xl mx-auto p-4 space-y-3">
+          {guardView === "portal" ? (
+            <GuardPortal
+              onExit={() => {
+                // Switch view without signing out the authenticated session.
+                setGuardView("checkin");
+              }}
+            />
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setGuardView("portal")}
+                className="text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                &larr; Return to Guard PIN Portal
+              </button>
+              <PatrolCheckIn />
+            </>
+          )}
         </div>
       </AppShell>
     );
@@ -404,7 +449,7 @@ export default function App() {
             subState={subResult?.state}
             unpaidBalance={unpaidBalance}
           />
-          <p className="text-center text-[0.6875rem] text-slate-400">Version {brand.version}</p>
+          <p className="text-center text-[0.6875rem] text-slate-600">Version {brand.version}</p>
         </>
       );
   }

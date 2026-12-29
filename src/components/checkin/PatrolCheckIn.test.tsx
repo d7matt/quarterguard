@@ -150,7 +150,7 @@ describe("PatrolCheckIn end-to-end PIN-verified check-in", () => {
     });
 
     // 2. Select the guard via the GuardLookupInput type-ahead.
-    const guardInput = screen.getByPlaceholderText("Search guard by name or force number");
+    const guardInput = screen.getByPlaceholderText("Name or force #");
     fireEvent.change(guardInput, { target: { value: "Tendo" } });
     await waitFor(() => {
       expect(screen.getByText("Tendo Muwanga").textContent).toBe("Tendo Muwanga");

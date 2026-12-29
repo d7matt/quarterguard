@@ -69,7 +69,7 @@ export function GuardVerificationQrModal({ guard, open, onClose }: GuardVerifica
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 text-2xl leading-none px-1"
+            className="text-slate-600 text-2xl leading-none px-1"
             aria-label="Close badge modal"
           >
             &times;
@@ -102,7 +102,7 @@ export function GuardVerificationQrModal({ guard, open, onClose }: GuardVerifica
         <div className="text-left text-xs bg-slate-50 rounded-2xl p-3 border border-slate-100 space-y-1">
           <p><span className="text-slate-500">Specialization:</span> <span className="font-semibold text-navy-950">{publicPayload.specialization}</span></p>
           <p><span className="text-slate-500">Company:</span> <span className="font-semibold text-navy-950">{publicPayload.companyName}</span></p>
-          <p className="text-[10px] text-slate-400 break-all pt-1">{badgeUrl}</p>
+          <p className="text-[10px] text-slate-600 break-all pt-1">{badgeUrl}</p>
         </div>
 
         <p className="text-[10px] text-slate-500">

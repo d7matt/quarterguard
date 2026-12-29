@@ -10,6 +10,7 @@ import { generateMorningReport, type ReportPeriodType, getPoliceLicencePackData 
 import { DirectorReportView } from "./DirectorReportView";
 import { ClientReportView } from "./ClientReportView";
 import { SiteProfitabilityCard } from "./SiteProfitabilityCard";
+import { BackupRestorePanel } from "../sites/BackupRestorePanel";
 
 type MorningReportProps = {
   subState?: string;
@@ -83,7 +84,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
           <span className="text-4xl font-bold">🚫</span>
         </div>
         <h1 className="text-3xl font-bold mb-2">Account Suspended</h1>
-        <p className="text-slate-400 mb-6 text-lg">Overdue Subscription — Balance Due</p>
+        <p className="text-slate-200 mb-6 text-lg">Overdue Subscription — Balance Due</p>
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 w-full max-w-sm mb-8">
           <p className="text-sm text-slate-500 uppercase tracking-wider mb-1">Unpaid Balance</p>
           <p className="text-2xl font-mono font-bold text-red-400">{(unpaidBalance ?? 0).toLocaleString()} UGX</p>
@@ -270,6 +271,8 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
           </div>
         </div>
       )}
+
+      <BackupRestorePanel compact />
     </div>
   );
 }

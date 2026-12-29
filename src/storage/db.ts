@@ -226,6 +226,52 @@ export async function closeDatabase(): Promise<void> {
 }
 
 /**
+ * Counts local records across all operational tables (and audit logs)
+ * that have not yet been synced to the server (syncedAtUtc is null/empty).
+ */
+export async function countUnsentLocalRecords(): Promise<number> {
+  const db = await initDatabase();
+  const tables = [
+    db.logs,
+    db.incidents,
+    db.sites,
+    db.guards,
+    db.rosterAssignments,
+    db.armouryLogs,
+    db.payStatements,
+    db.leaveRequests,
+    db.occurrenceBookEntries,
+    db.facilityChecks,
+    db.rapidResponseDispatches,
+    db.k9Units,
+    db.visitorLogs,
+  ];
+  const isUnsent = (row: unknown): boolean => {
+    const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
+    return synced == null || synced === "";
+  };
+  let total = 0;
+  for (const table of tables) {
+    const rows = await table.toArray();
+    total += rows.filter(isUnsent).length;
+  }
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem("askaripulse:auditEvents");
+      if (raw) {
+        const auditRows = JSON.parse(raw) as unknown[];
+        if (Array.isArray(auditRows)) {
+          total += auditRows.filter(isUnsent).length;
+        }
+      }
+    } catch {
+      // Ignore malformed audit cache.
+    }
+  }
+  return total;
+}
+
+/**
  * Wipes all local company records in IndexedDB (used on sign-out,
  * revocation, or switching companies).
  */

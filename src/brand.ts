@@ -5,15 +5,15 @@ export const brand = {
     name: "Zamu",
     tagline: "Every shift accounted for.",
   },
-  version: "4.8.0",
+  version: "4.9.0",
 } as const;
 
 /** Pilot-mode flag: hide Armoury card until legal/custody sign-off. */
 export const PILOT_HIDE_ARMOURY = true;
 
 export const theme = {
-  navy: "#0F172A",
-  emerald: "#059669",
+  navy: "#08233f",
+  emerald: "#0f766e",
   invertedNavy: "#ffffff",
   invertedEmerald: "#34d399",
 } as const;

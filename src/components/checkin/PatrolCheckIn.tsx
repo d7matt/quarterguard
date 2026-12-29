@@ -481,6 +481,12 @@ export function PatrolCheckIn({
       setPinConfirmationMsg(`✓ PIN Verified for ${selectedGuard.name}`);
     }
 
+    const isManualCheckIn = source === "MANUAL_SITE" || source === "MANUAL_CODE";
+    if (isManualCheckIn && !notes.trim()) {
+      setVerifyError("Manual site or gate-code check-ins require a written reason in Notes.");
+      return;
+    }
+
     const input = {
       siteId: selectedSiteId,
       guardId: selectedGuardId,
@@ -641,8 +647,8 @@ export function PatrolCheckIn({
               )}
             </p>
           )}
-          <p className="text-xs text-slate-500">
-            VERIFIED requires: camera QR scan + live GPS inside site geofence + verified 4-digit Guard PIN (entered beside Save check-in).
+          <p className="text-sm text-slate-600 leading-snug">
+            VERIFIED requires: camera QR scan + live GPS inside site geofence + 4-digit Guard PIN.
           </p>
         </div>
       ) : (
@@ -664,39 +670,56 @@ export function PatrolCheckIn({
               <video ref={videoRef} autoPlay playsInline className="w-full rounded-2xl bg-black aspect-video hidden" />
             )}
             <div className="flex gap-2">
-              <button onClick={startCamera} className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold min-h-[44px]">Start camera</button>
-              <button onClick={stopCamera} className="flex-1 rounded-2xl border border-slate-300 py-2 font-semibold min-h-[44px]">Stop</button>
+              <button type="button" onClick={startCamera} className="flex-1 min-h-[48px] rounded-2xl bg-emerald-600 text-white py-3 text-sm font-semibold">Start camera</button>
+              <button type="button" onClick={stopCamera} className="flex-1 min-h-[48px] rounded-2xl border border-slate-300 py-3 text-sm font-semibold text-navy-950">Stop</button>
               {nfcSupported && (
                 <button
+                  type="button"
                   onClick={handleTapNfcTag}
                   disabled={nfcReading}
-                  className={`flex-1 rounded-2xl bg-indigo-600 text-white py-2 font-semibold min-h-[44px] disabled:opacity-50 ${nfcReading ? "bg-indigo-400" : ""}`}
+                  className={`flex-1 min-h-[48px] rounded-2xl bg-navy-950 text-white py-3 text-sm font-semibold disabled:opacity-50 ${nfcReading ? "opacity-70" : ""}`}
                 >
                   {nfcReading ? "Reading NFC…" : "Tap NFC Tag"}
                 </button>
               )}
             </div>
-            {cameraError && <p className="text-sm text-red-600">{cameraError}</p>}
-            {nfcSupported && nfcError && <p className="text-sm text-red-600">{nfcError}</p>}
+            {cameraError && <p className="text-sm text-red-700">{cameraError}</p>}
+            {nfcSupported && nfcError && <p className="text-sm text-red-700">{nfcError}</p>}
             {!nfcSupported && (
-              <p className="text-xs text-slate-400 italic">NFC not supported on this device — use Camera QR or manual entry.</p>
+              <p className="text-sm text-slate-600">NFC not supported on this device — use Camera QR or manual entry.</p>
             )}
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
-            <p className="text-sm font-semibold text-navy-950">Manual site select</p>
-            <select onChange={(e) => e.target.value && handleManualSite(e.target.value)} className="w-full rounded-2xl border border-slate-300 px-3 py-2">
+            <label htmlFor="manual-site-select" className="block text-sm font-semibold text-navy-950">Manual site select</label>
+            <select
+              id="manual-site-select"
+              onChange={(e) => e.target.value && handleManualSite(e.target.value)}
+              className="w-full min-h-[48px] rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
               <option value="">Choose site</option>
               {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <p className="text-xs text-red-600">Manual site pick — Scan QR to verify. Saves as UNVERIFIED until scanned.</p>
+            <p className="text-sm text-red-700">Manual site pick — Scan QR to verify. Saves as UNVERIFIED until scanned.</p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
-            <p className="text-sm font-semibold text-navy-950">Manual gate code</p>
-            <div className="flex gap-2">
-              <input value={manualCode} onChange={(e) => setManualCode(e.target.value)} className="flex-1 rounded-2xl border border-slate-300 px-3 py-2" placeholder="Gate code" />
-              <button onClick={handleManualCode} className="rounded-2xl bg-navy-900 text-white px-4 py-2 font-semibold min-h-[44px]">Go</button>
+            <label htmlFor="manual-gate-code" className="block text-sm font-semibold text-navy-950">Manual gate code</label>
+            <div className="flex items-center gap-2">
+              <input
+                id="manual-gate-code"
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value)}
+                className="min-w-0 flex-1 min-h-[48px] rounded-2xl border border-slate-300 px-3 py-3 text-sm text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                placeholder="Gate code"
+              />
+              <button
+                type="button"
+                onClick={handleManualCode}
+                className="shrink-0 min-h-[48px] min-w-[60px] rounded-2xl bg-navy-950 text-white px-4 py-3 text-sm font-semibold hover:bg-navy-900"
+              >
+                Go
+              </button>
             </div>
           </div>
         </>
@@ -718,28 +741,28 @@ export function PatrolCheckIn({
           </div>
 
           {selectedSite && (
-            <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="font-semibold text-xs">Patrol Route Progress</p>
-                <span className="text-xs font-mono font-bold">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-navy-950 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-sm">Patrol Route Progress</p>
+                <span className="text-xs font-mono font-bold text-slate-700">
                   {scannedCheckpointIds.size} of {getOrderedCheckpoints(selectedSite).length} checkpoints scanned
                 </span>
               </div>
               {outOfSequence && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs font-bold text-rose-800">
-                  ⚠️ OUT_OF_SEQUENCE — Checkpoints scanned out of sequence order.
+                <div className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm font-bold text-red-800">
+                  OUT_OF_SEQUENCE — Checkpoints scanned out of sequence order.
                 </div>
               )}
               {checkpointScanMsg && !outOfSequence && (
-                <p className="text-xs text-emerald-800 font-semibold">{checkpointScanMsg}</p>
+                <p className="text-sm text-emerald-800 font-semibold">{checkpointScanMsg}</p>
               )}
               <div className="space-y-1 pt-1">
                 {getOrderedCheckpoints(selectedSite).map((cp) => {
                   const isScanned = scannedCheckpointIds.has(cp.id);
                   return (
-                    <div key={cp.id} className="flex items-center justify-between text-xs bg-white/70 px-2 py-1.5 rounded-lg border border-indigo-100">
+                    <div key={cp.id} className="flex items-center justify-between text-sm bg-white px-2.5 py-2 rounded-lg border border-slate-200">
                       <span>#{cp.sequenceOrder} {cp.label} ({cp.code})</span>
-                      <span className={`font-bold ${isScanned ? "text-emerald-700" : "text-slate-400"}`}>
+                      <span className={`font-bold ${isScanned ? "text-emerald-700" : "text-slate-600"}`}>
                         {isScanned ? "✓ Scanned" : "Pending"}
                       </span>
                     </div>
@@ -750,15 +773,15 @@ export function PatrolCheckIn({
           )}
 
           {selectedSite?.postOrders && (
-             <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 space-y-2">
+             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-navy-950 space-y-2">
                <p className="font-semibold">Post Orders / Assignment Instructions</p>
                <p className="whitespace-pre-wrap">{selectedSite.postOrders}</p>
                {requirePostOrdersAck ? (
-                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
-                   ⚠️ Updated Post Orders (v{selectedSite.postOrdersVersion}) require fresh acknowledgment before check-in.
+                 <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+                   Updated Post Orders (v{selectedSite.postOrdersVersion}) require fresh acknowledgment before check-in.
                  </div>
                ) : (
-                 <div className="text-[10px] text-slate-500">Post Orders v{selectedSite.postOrdersVersion ?? 1} acknowledged.</div>
+                 <div className="text-xs text-slate-600">Post Orders v{selectedSite.postOrdersVersion ?? 1} acknowledged.</div>
                )}
                <label className="flex items-center gap-2 text-xs font-semibold">
                  <input
@@ -795,10 +818,24 @@ export function PatrolCheckIn({
             </div>
           </div>
 
-          {(status === "INCIDENT" || status === "RELIEF_LATE") && (
+          {(status === "INCIDENT" || status === "RELIEF_LATE" || source === "MANUAL_SITE" || source === "MANUAL_CODE") && (
             <div>
-              <label className="block text-sm font-semibold text-navy-950">Notes (required)</label>
-              <textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full rounded-2xl border border-slate-300 px-3 py-2" rows={3} />
+              <label className="block text-sm font-semibold text-navy-950">
+                {source === "MANUAL_SITE" || source === "MANUAL_CODE"
+                  ? "Manual check-in reason (required)"
+                  : "Notes (required)"}
+              </label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={
+                  source === "MANUAL_SITE" || source === "MANUAL_CODE"
+                    ? "Explain why QR scan was skipped (e.g. damaged sticker, camera fault)…"
+                    : ""
+                }
+                className="w-full rounded-2xl border border-slate-300 px-3 py-2"
+                rows={3}
+              />
             </div>
           )}
 

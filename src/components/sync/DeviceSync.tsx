@@ -127,8 +127,9 @@ export function DeviceSync() {
         <div className="space-y-4">
           <CommandCenterSettings />
 
+          {!import.meta.env.PROD && (
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
-            <p className="font-semibold text-navy-950 text-indigo-600">Executive Demo Controls</p>
+            <p className="font-semibold text-navy-950 text-emerald-600">Executive Demo Controls</p>
             <div className="flex gap-2">
               <button 
                 onClick={async () => {
@@ -141,7 +142,7 @@ export function DeviceSync() {
                     window.location.reload();
                   }
                 }} 
-                className="flex-1 rounded-2xl bg-indigo-600 text-white py-2 text-sm font-semibold shadow-lg active:scale-95 transition-transform"
+                className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 text-sm font-semibold shadow-lg active:scale-95 transition-transform"
               >
                 Load Exec Demo
               </button>
@@ -158,6 +159,7 @@ export function DeviceSync() {
               </button>
             </div>
           </div>
+          )}
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
             <input value={companyName} onChange={e => setCompanyName(e.target.value)} className="w-full rounded-2xl border px-3 py-2" placeholder="Company name" />

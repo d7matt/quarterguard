@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { Guard, PayStatement, LeaveRequest } from "../../types/domain";
-import { offboardGuard, updateGuard } from "../../storage/repositories/guards";
+import { offboardGuard, updateGuard, setGuardSecrets } from "../../storage/repositories/guards";
 import { syncAll } from "../../storage/cloudSync";
 import { getAuthContext, isSupabaseAuthenticated } from "../../lib/auth";
 import { logAuditEvent } from "../../lib/audit";
@@ -43,6 +43,11 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
   const [standbyAvailable, setStandbyAvailable] = useState(false);
   const [readinessMsg, setReadinessMsg] = useState<string | null>(null);
   const [savingReadiness, setSavingReadiness] = useState(false);
+  const [secretPin, setSecretPin] = useState("");
+  const [secretNin, setSecretNin] = useState("");
+  const [secretNssf, setSecretNssf] = useState("");
+  const [secretMsg, setSecretMsg] = useState<string | null>(null);
+  const [savingSecrets, setSavingSecrets] = useState(false);
   const [directive, setDirective] = useState("");
   const [priority, setPriority] = useState<"NORMAL" | "URGENT">("NORMAL");
   // Offboard & Gear Clearance state (V4 Wave 1)
@@ -74,6 +79,10 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
       setTrainingCompleted(Boolean(guard.trainingCompleted));
       setStandbyAvailable(Boolean(guard.standbyAvailable));
       setReadinessMsg(null);
+      setSecretPin("");
+      setSecretNin(guard.nin ?? "");
+      setSecretNssf(guard.nssfNumber ?? "");
+      setSecretMsg(null);
     }
   }, [guard, tab]);
 
@@ -108,7 +117,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
               {guard.badgeForceId} • {guard.role} • {getCareerRankStep(guard.careerRank).label}
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 text-xl leading-none">&times;</button>
+          <button onClick={onClose} className="text-slate-600 text-xl leading-none">&times;</button>
         </div>
 
         <div className="mb-3">
@@ -146,15 +155,15 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
               </div>
             )}
             <div className="flex items-center gap-2">
-              <span className="text-slate-400">Post:</span>
+              <span className="text-slate-600">Post:</span>
               <span className="font-medium">Assigned post (see roster)</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-slate-400">Shift status:</span>
+              <span className="text-slate-600">Shift status:</span>
               <span className="font-medium">On duty</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-slate-400">Post-orders ack:</span>
+              <span className="text-slate-600">Post-orders ack:</span>
               <span className="font-medium">—</span>
             </div>
             <div>
@@ -171,11 +180,11 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
 
         {tab === "Profile & Readiness" && (
           <div className="space-y-3 text-sm">
-            <div><span className="text-slate-400">Force ID:</span> <span className="font-medium">{guard.badgeForceId}</span></div>
-            <div><span className="text-slate-400">NIN:</span> <span className="font-medium">{mask(guard.nin)}</span></div>
-            <div><span className="text-slate-400">NSSF:</span> <span className="font-medium">{mask(guard.nssfNumber)}</span></div>
+            <div><span className="text-slate-600">Force ID:</span> <span className="font-medium">{guard.badgeForceId}</span></div>
+            <div><span className="text-slate-600">NIN:</span> <span className="font-medium">{mask(guard.nin)}</span></div>
+            <div><span className="text-slate-600">NSSF:</span> <span className="font-medium">{mask(guard.nssfNumber)}</span></div>
             <div>
-              <span className="text-slate-400">Police vetting:</span>{" "}
+              <span className="text-slate-600">Police vetting:</span>{" "}
               <span className={`font-medium ${expiryColor}`}>
                 {guard.policeVettingStatus ?? "PENDING"}
                 {daysToExpiry !== null ? ` (${daysToExpiry}d)` : ""}
@@ -237,6 +246,10 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                   onClick={async () => {
                     setSavingReadiness(true);
                     setReadinessMsg(null);
+      setSecretPin("");
+      setSecretNin(guard.nin ?? "");
+      setSecretNssf(guard.nssfNumber ?? "");
+      setSecretMsg(null);
                     try {
                       const updated = await updateGuard(guard.id, {
                         policeVettingStatus: vettingStatus,
@@ -262,10 +275,88 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                 <p className="text-[11px] font-semibold text-emerald-700">{readinessMsg}</p>
               )}
             </div>
+            {canEditReadiness && (
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Protected Secrets (PIN, NIN &amp; NSSF)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    New 4-Digit PIN
+                    <input
+                      type="password"
+                      maxLength={4}
+                      value={secretPin}
+                      onChange={(e) => setSecretPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                      placeholder="••••"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    NIN
+                    <input
+                      type="text"
+                      value={secretNin}
+                      onChange={(e) => setSecretNin(e.target.value)}
+                      placeholder="NIN"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    NSSF Number
+                    <input
+                      type="text"
+                      value={secretNssf}
+                      onChange={(e) => setSecretNssf(e.target.value)}
+                      placeholder="NSSF"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSecrets}
+                  onClick={async () => {
+                    if (secretPin && !/^\d{4}$/.test(secretPin)) {
+                      setSecretMsg("PIN must be exactly 4 digits.");
+                      return;
+                    }
+                    setSavingSecrets(true);
+                    setSecretMsg(null);
+                    try {
+                      const res = await setGuardSecrets(guard.id, {
+                        pin: secretPin || undefined,
+                        nin: secretNin.trim() || undefined,
+                        nssfNumber: secretNssf.trim() || undefined,
+                      });
+                      if (!res.ok) {
+                        setSecretMsg(res.error ?? "Failed to update secrets.");
+                        return;
+                      }
+                      const updated = await updateGuard(guard.id, {
+                        nin: secretNin.trim() || undefined,
+                        nssfNumber: secretNssf.trim() || undefined,
+                      });
+                      if (updated) onUpdated?.(updated);
+                      setSecretPin("");
+                      setSecretMsg("Secrets updated via secure server RPC.");
+                    } catch (err) {
+                      setSecretMsg(err instanceof Error ? err.message : "Failed to update secrets.");
+                    } finally {
+                      setSavingSecrets(false);
+                    }
+                  }}
+                  className="w-full rounded-lg bg-slate-800 text-white py-2 text-xs font-semibold disabled:opacity-60 min-h-[38px]"
+                >
+                  {savingSecrets ? "Updating Secrets..." : "Save PIN / NIN / NSSF"}
+                </button>
+                {secretMsg && (
+                  <p className="text-[11px] font-semibold text-emerald-700">{secretMsg}</p>
+                )}
+              </div>
+            )}
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[10px] font-bold uppercase text-slate-400">Career Rank</p>
+                  <p className="text-[10px] font-bold uppercase text-slate-600">Career Rank</p>
                   <p className="text-sm font-bold text-navy-950">{getCareerRankStep(guard.careerRank).label}</p>
                 </div>
                 <span className="px-2 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
@@ -294,12 +385,12 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
               })()}
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Issued kit</label>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Issued kit</label>
               <div className="flex flex-wrap gap-2">
                 {(guard.issuedKit || []).map((k) => (
                   <span key={k} className="bg-slate-50 px-2 py-1 rounded-lg border border-slate-100 text-[11px]">{k}</span>
                 ))}
-                {(guard.issuedKit || []).length === 0 && <span className="text-xs text-slate-400">None issued</span>}
+                {(guard.issuedKit || []).length === 0 && <span className="text-xs text-slate-600">None issued</span>}
               </div>
             </div>
           </div>
@@ -340,7 +431,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Month</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">Month</label>
                     <input
                       type="text"
                       value={editingStatement.monthLabel}
@@ -349,7 +440,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Base Pay (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">Base Pay (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.basePayUgx}
@@ -362,7 +453,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Overtime (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">Overtime (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.overtimeUgx}
@@ -375,7 +466,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">Allowances (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">Allowances (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.allowancesUgx}
@@ -388,7 +479,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase text-rose-500">Advances (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase text-rose-500">Advances (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.advancesUgx}
@@ -401,7 +492,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">NSSF (5%) (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">NSSF (5%) (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.nssfEmployeeUgx}
@@ -414,7 +505,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase">PAYE (UGX)</label>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase">PAYE (UGX)</label>
                     <input
                       type="number"
                       value={editingStatement.payeTaxUgx}
@@ -536,13 +627,13 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                   {commendations.map((c) => (
                     <div key={c.id} className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                       <div className="flex justify-between items-center mb-1">
-                        <span className="text-[10px] font-black text-indigo-700 uppercase">{c.badgeTag}</span>
+                        <span className="text-[10px] font-black text-emerald-700 uppercase">{c.badgeTag}</span>
                         <div className="text-amber-400 text-[10px]">
                           {Array.from({ length: c.rating }).map((_, i) => <span key={i}>★</span>)}
                         </div>
                       </div>
                       <p className="text-xs text-slate-700 leading-relaxed">{c.comment}</p>
-                      <p className="text-[10px] text-slate-400 mt-2">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
+                      <p className="text-[10px] text-slate-600 mt-2">{new Date(c.createdAtUtc).toLocaleDateString()}</p>
                     </div>
                   ))}
                 </div>
@@ -601,10 +692,10 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                   and clears their PIN hash.
                 </p>
                 <div className="space-y-2">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Issued Gear</label>
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Issued Gear</label>
                   <div className="space-y-1">
                     {(guard.issuedKit || []).length === 0 ? (
-                      <p className="text-xs text-slate-400">No kit issued.</p>
+                      <p className="text-xs text-slate-600">No kit issued.</p>
                     ) : (
                       (guard.issuedKit || []).map((item) => (
                         <label
@@ -626,7 +717,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Clearance Notes</label>
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Clearance Notes</label>
                   <textarea
                     value={clearanceNotes}
                     onChange={(e) => setClearanceNotes(e.target.value)}

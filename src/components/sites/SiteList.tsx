@@ -110,7 +110,7 @@ export function SiteList({
           className={`rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0 min-h-[44px] ${showAddSiteButton() ? "" : "opacity-50 cursor-not-allowed"}`}
           disabled={!showAddSiteButton()}
         >
-          {showAddSiteButton() ? "+ Add Site" : <span className="text-sm text-slate-400">+ Add Site</span>}
+          {showAddSiteButton() ? "+ Add Site" : <span className="text-sm text-slate-600">+ Add Site</span>}
         </button>
       </div>
 
@@ -226,7 +226,7 @@ export function SiteList({
                 {onOpenOb && (
                   <button
                     onClick={() => onOpenOb(site)}
-                    className="rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-sm hover:bg-indigo-100"
+                    className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-900 shadow-sm hover:bg-emerald-100"
                   >
                     OB
                   </button>

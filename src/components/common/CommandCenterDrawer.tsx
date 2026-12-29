@@ -46,89 +46,103 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-navy-950">Command Center</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm font-semibold">✕</button>
+          <button
+            type="button"
+            aria-label="Close Command Center"
+            onClick={onClose}
+            className="min-h-[48px] min-w-[48px] rounded-full text-slate-600 hover:bg-slate-100 hover:text-navy-950 text-base font-semibold"
+          >
+            ✕
+          </button>
         </div>
         {!getOpsManagerPhone() && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium">
-            ⚠️ Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts.
+          <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-sm text-amber-900 font-medium">
+            Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts.
           </div>
         )}
 
         <button
+          type="button"
           onClick={() => {
             if (onNavigate) onNavigate("rapid-response");
             onClose();
           }}
-          className="w-full py-3 rounded-2xl bg-rose-600 text-white font-semibold text-sm shadow-md hover:bg-rose-700 flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-red-600 text-white font-semibold text-sm shadow-md hover:bg-red-700 flex items-center justify-center gap-2"
         >
           <span>🚨</span> Rapid Response &amp; Alarm Dispatch
         </button>
 
         <button
+          type="button"
           onClick={() => {
             if (onNavigate) onNavigate("k9-registry");
             onClose();
           }}
-          className="w-full py-3 rounded-2xl bg-amber-600 text-white font-semibold text-sm shadow-md hover:bg-amber-700 flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-sm hover:bg-navy-900 flex items-center justify-center gap-2"
         >
           <span>🐕</span> K9 Dog Registry &amp; Vet Clearance
         </button>
 
         <button
+          type="button"
           onClick={() => {
             if (onNavigate) onNavigate("gate-log");
             onClose();
           }}
-          className="w-full py-3 rounded-2xl bg-indigo-600 text-white font-semibold text-sm shadow-md hover:bg-indigo-700 flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-slate-800 text-white font-semibold text-sm shadow-sm hover:bg-slate-700 flex items-center justify-center gap-2"
         >
-          <span>📋</span> Visitor & Delivery Gate Log
+          <span>📋</span> Visitor &amp; Delivery Gate Log
         </button>
 
         <button
+          type="button"
           onClick={() => {
             if (onNavigate) onNavigate("occurrence-book");
             onClose();
           }}
-          className="w-full py-3 rounded-2xl bg-slate-900 text-white font-semibold text-sm shadow-md hover:bg-slate-800 flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-slate-900 text-white font-semibold text-sm shadow-sm hover:bg-slate-800 flex items-center justify-center gap-2"
         >
           <span>📒</span> Digital Occurrence Book (OB)
         </button>
 
         <button
+          type="button"
           onClick={() => {
             if (onNavigate) onNavigate("command-settings");
             onClose();
           }}
-          className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2 border border-slate-200"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2 border border-slate-200"
         >
-          <span>⚙️</span> Command Center &amp; Escalation Contacts
+          <span>⚙️</span> Command Center &amp; Backup Settings
         </button>
 
         <button
+          type="button"
           disabled={!phone}
           onClick={() => phone && sendWhatsAppAlert(phone, msg)}
-          className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-sm hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           <span>💬</span> {phone ? "WhatsApp Control Room / Duty Officer" : "Configure Control Room Duty Officer Phone"}
         </button>
 
         <a
           href="tel:+256762900282"
-          className="w-full py-3 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-md hover:bg-navy-900 flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-sm hover:bg-navy-900 flex items-center justify-center gap-2"
         >
           <span>📞</span> Call Control Room
         </a>
 
         <a
           href="tel:+256762900282"
-          className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-navy-950 font-semibold text-sm flex items-center justify-center gap-2"
         >
           <span>🛠️</span> QuarterGuard Technical Support (+256 762 900 282)
         </a>
 
         <button
+          type="button"
           onClick={onClose}
-          className="w-full py-2.5 text-center text-xs text-slate-500 hover:text-navy-950 font-medium"
+          className="w-full min-h-[48px] py-2.5 text-center text-sm text-slate-600 hover:text-navy-950 font-semibold"
         >
           Close
         </button>
