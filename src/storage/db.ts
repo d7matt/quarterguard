@@ -245,6 +245,11 @@ export async function countUnsentLocalRecords(): Promise<number> {
     db.rapidResponseDispatches,
     db.k9Units,
     db.visitorLogs,
+    db.clientTickets,
+    db.guardCommendations,
+    db.extraGuardRequests,
+    db.publishedClientEvents,
+    db.clientNotifications,
   ];
   const isUnsent = (row: unknown): boolean => {
     const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
@@ -254,6 +259,19 @@ export async function countUnsentLocalRecords(): Promise<number> {
   for (const table of tables) {
     const rows = await table.toArray();
     total += rows.filter(isUnsent).length;
+  }
+  const welfareMetaRows = await db.meta.filter((r) => r.key.startsWith("welfare-out:")).toArray();
+  for (const row of welfareMetaRows) {
+    try {
+      const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string };
+      const unsent =
+        typeof parsed.syncStatus === "string"
+          ? parsed.syncStatus !== "sent"
+          : parsed.syncedAtUtc == null || parsed.syncedAtUtc === "";
+      if (unsent) total += 1;
+    } catch {
+      // Ignore malformed welfare queue row.
+    }
   }
   if (typeof localStorage !== "undefined") {
     try {

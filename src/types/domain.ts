@@ -534,6 +534,8 @@ export interface PayStatement {
   netPayUgx: number;
   notes?: string;
   acknowledgedAtUtc?: string;
+  updatedAt?: string;
+  syncedAtUtc?: string | null;
 }
 
 export interface LeaveRequest {

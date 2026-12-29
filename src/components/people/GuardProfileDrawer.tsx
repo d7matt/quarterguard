@@ -5,6 +5,7 @@ import { hashGuardPin } from "../../lib/pin";
 import { syncAll } from "../../storage/cloudSync";
 import { getAuthContext, isSupabaseAuthenticated } from "../../lib/auth";
 import { logAuditEvent } from "../../lib/audit";
+import { createId } from "../../lib/id";
 import { listPayStatements, savePayStatement } from "../../storage/repositories/payStatements";
 import { listLeaveRequests, updateLeaveRequest } from "../../storage/repositories/leave";
 import { listCommendationsForGuard } from "../../storage/repositories/commendations";
@@ -436,7 +437,7 @@ export function GuardProfileDrawer({ guard, open, onClose, onUpdated }: Props) {
               <h4 className="text-sm font-bold text-navy-950 uppercase">Monthly Statements</h4>
               <button
                 onClick={() => setEditingStatement({
-                  id: `pay-${Date.now()}`,
+                  id: createId(),
                   guardId: guard.id,
                   monthLabel: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
                   basePayUgx: 0,

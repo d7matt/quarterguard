@@ -47,17 +47,22 @@ export function formatSpecialization(spec?: string | null): string {
 
 /**
  * Returns the public origin for QR badge URLs. Uses the live HTTPS origin on
- * web deployments, and falls back to https://vercel.app on localhost/native APKs.
+ * web deployments, and falls back to https://vercel.app on localhost, native
+ * Capacitor builds, non-HTTPS origins, or the bare vercel.app root.
  */
 export function getGuardBadgeBaseUrl(): string {
   if (typeof window !== "undefined" && window.location) {
     const { protocol, hostname, origin } = window.location;
-    const isPublicWeb =
-      protocol === "https:" &&
-      hostname !== "localhost" &&
-      hostname !== "127.0.0.1" &&
-      !hostname.endsWith(".local");
-    if (isPublicWeb && origin) return origin;
+    const isLocalOrNative =
+      !origin ||
+      protocol !== "https:" ||
+      origin.startsWith("http://") ||
+      origin.startsWith("capacitor://") ||
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname.endsWith(".local");
+    const isBareVercelRoot = hostname === "vercel.app" || hostname === "www.vercel.app";
+    if (!isLocalOrNative && !isBareVercelRoot) return origin;
   }
   return DEFAULT_PUBLIC_VERIFY_BASE_URL;
 }

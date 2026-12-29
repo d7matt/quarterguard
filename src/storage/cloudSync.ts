@@ -782,8 +782,18 @@ async function runSync(): Promise<SyncAllResult> {
     await table({ table: "armoury_logs", local: db.armouryLogs, write: FIELD_STAFF,
       localWins: (a, row) => !!a.returnedAtUtc && !row.returned_at_utc && (!row.updated_at || !later(row.updated_at, a.returnedAtUtc)),
       toRow: (a) => map.armouryToRow(a, companyId), fromRow: map.armouryFromRow });
+    // Migrate legacy local pay-* IDs to valid UUID v4 before uploading pay_statements.
+    for (const p of await db.payStatements.toArray()) {
+      if (p.id.startsWith("pay-")) {
+        await db.payStatements.delete(p.id);
+        await db.payStatements.put({ ...p, id: createId(), updatedAt: p.updatedAt ?? nowIso(), syncedAtUtc: undefined });
+      }
+    }
     await table({ table: "pay_statements", local: db.payStatements, write: PAY_WRITERS,
-      localWins: (p, row) => !!p.acknowledgedAtUtc && !row.acknowledged_at_utc && (!row.updated_at || !later(row.updated_at, p.acknowledgedAtUtc)),
+      localWins: (p, row) => {
+        if (p.updatedAt && later(p.updatedAt, row.updated_at)) return true;
+        return !!p.acknowledgedAtUtc && !row.acknowledged_at_utc && (!row.updated_at || !later(row.updated_at, p.acknowledgedAtUtc));
+      },
       toRow: (p) => map.payToRow(p, companyId), fromRow: map.payFromRow });
     await table({ table: "leave_requests", local: db.leaveRequests, write: LEAVE_WRITERS,
       localWins: (l, row) => l.status !== "PENDING" && row.status === "PENDING",
@@ -799,7 +809,7 @@ async function runSync(): Promise<SyncAllResult> {
         local: db.visitorLogs,
         write: FIELD_STAFF,
         localWins: (v: any, row: any) =>
-          later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.time_out_utc ?? row.time_in_utc),
+          later(v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc, row.updated_at ?? row.signed_out_utc ?? row.signed_in_utc),
         toRow: (v) => map.visitorLogToRow(v, companyId, ctx!.userId),
         fromRow: map.visitorLogFromRow,
       }, companyId, role, result, lastPullAt);

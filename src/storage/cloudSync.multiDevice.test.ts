@@ -29,6 +29,9 @@ import { createCheckInLog } from "./repositories/logs";
 import { saveClientTicket } from "./repositories/tickets";
 import { recordWelfareEvent, listMissedChecks } from "../lib/welfare";
 import { getOpsManagerPhone, setOpsManagerPhone } from "../lib/whatsapp";
+import { visitorLogToRow, visitorLogFromRow } from "./cloudMapping";
+import { savePayStatement } from "./repositories/payStatements";
+import { eventHashOf, genesisHash } from "../lib/hash";
 
 const T = "2026-12-26T20:00:00.000Z";
 const site: any = { id: SITE, name: "Kololo", clientName: "Acme", clientId: "comp-acme", areaZone: "Kololo", checkInIntervalMinutes: 60,
@@ -208,5 +211,138 @@ describe("client tickets", () => {
     Object.assign(h.state, { role: "DIRECTOR", clientId: null });
     await syncAll();
     expect(await (await getDatabase()).clientTickets.count()).toBe(1);
+  });
+});
+
+describe("V4.9.3 visitor_logs mapping, pay_statements UUID/edit sync, and single-ID check-in hash", () => {
+  it("maps visitor_logs strictly to live Postgres column names with zero rejected rows", async () => {
+    const v = {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      siteId: SITE,
+      visitorName: "John Doe",
+      idNumberOrPlate: "UAB 123C",
+      visitType: "VISITOR" as const,
+      hostUnitOrDept: "Unit 4B",
+      hostPhoneMasked: "077****567",
+      timeInUtc: T,
+      timeOutUtc: "2026-12-26T21:00:00.000Z",
+      approvedByHost: true,
+      overstayFlagged: false,
+      updatedAt: "2026-12-26T21:00:00.000Z",
+    };
+
+    const row = visitorLogToRow(v, C, "55555555-5555-4555-8555-555555555555");
+    expect(Object.keys(row).sort()).toEqual([
+      "company_id",
+      "host_phone_masked",
+      "host_unit",
+      "id",
+      "id_or_plate",
+      "logged_by_id",
+      "signed_in_utc",
+      "signed_out_utc",
+      "site_id",
+      "updated_at",
+      "visitor_name",
+      "visitor_type",
+    ]);
+    expect(visitorLogFromRow(row)).toMatchObject({
+      id: v.id,
+      siteId: SITE,
+      visitorName: "John Doe",
+      idNumberOrPlate: "UAB 123C",
+      visitType: "VISITOR",
+      hostUnitOrDept: "Unit 4B",
+      hostPhoneMasked: "077****567",
+      timeInUtc: T,
+      timeOutUtc: "2026-12-26T21:00:00.000Z",
+    });
+
+    await phoneWithSiteAndGuard();
+    const db = await getDatabase();
+    await db.visitorLogs.put(v);
+    const res = await syncAll();
+    expect(res.errors).toEqual([]);
+    expect(h.fake.data.visitor_logs).toHaveLength(1);
+    expect(h.fake.data.visitor_logs[0]).toMatchObject({
+      visitor_type: "VISITOR",
+      id_or_plate: "UAB 123C",
+      host_unit: "Unit 4B",
+      host_phone_masked: "077****567",
+      signed_in_utc: T,
+    });
+  });
+
+  it("migrates legacy pay-* IDs to UUID v4 and syncs edits made via savePayStatement", async () => {
+    await phoneWithSiteAndGuard();
+    const db = await getDatabase();
+    await db.payStatements.put({
+      id: "pay-1798300000000",
+      guardId: GUARD,
+      monthLabel: "December 2026",
+      basePayUgx: 300000,
+      overtimeUgx: 0,
+      allowancesUgx: 0,
+      nssfEmployeeUgx: 15000,
+      payeTaxUgx: 0,
+      advancesUgx: 0,
+      kitDeductionsUgx: 0,
+      netPayUgx: 285000,
+    });
+
+    const firstSync = await syncAll();
+    expect(firstSync.errors).toEqual([]);
+    expect(h.fake.data.pay_statements).toHaveLength(1);
+    const syncedId = h.fake.data.pay_statements[0].id as string;
+    expect(syncedId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    expect(await db.payStatements.get("pay-1798300000000")).toBeUndefined();
+
+    // Edit the synced statement via savePayStatement and verify the update uploads cleanly.
+    const saved = (await db.payStatements.get(syncedId))!;
+    h.fake.data.pay_statements[0].updated_at = "2020-01-01T00:00:00.000Z";
+    await savePayStatement({ ...saved, overtimeUgx: 50000, netPayUgx: 335000 });
+    const updatedLocal = (await db.payStatements.get(syncedId))!;
+    expect(updatedLocal.updatedAt).toBeTruthy();
+    expect(updatedLocal.syncedAtUtc).toBeUndefined();
+
+    const secondSync = await syncAll();
+    expect(secondSync.errors).toEqual([]);
+    expect(h.fake.data.pay_statements[0].overtime_ugx).toBe(50000);
+    expect(h.fake.data.pay_statements[0].net_pay_ugx).toBe(335000);
+  });
+
+  it("uses the exact same generated ID for both eventHash and stored log in createCheckInLog", async () => {
+    await phoneWithSiteAndGuard();
+    const log = await createCheckInLog({
+      siteId: SITE,
+      guardId: GUARD,
+      timestampUtc: T,
+      status: "ALL_CLEAR",
+      locationMethod: "MANUAL",
+      source: "MANUAL_SITE",
+    });
+
+    const prevHash = await genesisHash("comp-demo", GUARD);
+    const expectedHash = await eventHashOf([
+      log.id,
+      "SCAN",
+      null,
+      "comp-demo",
+      "dev-1",
+      1,
+      prevHash,
+      SITE,
+      1,
+      GUARD,
+      T,
+      "",
+      1000,
+      1,
+      null,
+      null,
+      10,
+      null,
+    ]);
+    expect(log.eventHash).toBe(expectedHash);
   });
 });

@@ -1,4 +1,5 @@
 import { getDatabase } from "../db";
+import { nowIso } from "../../lib/id";
 import type { PayStatement } from "../../types/domain";
 
 export async function listPayStatements(guardId: string): Promise<PayStatement[]> {
@@ -13,10 +14,18 @@ export async function listAllPayStatements(): Promise<PayStatement[]> {
 
 export async function savePayStatement(statement: PayStatement): Promise<void> {
   const db = await getDatabase();
-  await db.payStatements.put(statement);
+  await db.payStatements.put({
+    ...statement,
+    updatedAt: nowIso(),
+    syncedAtUtc: undefined,
+  });
 }
 
 export async function acknowledgePayStatement(id: string, timestampUtc: string): Promise<void> {
   const db = await getDatabase();
-  await db.payStatements.update(id, { acknowledgedAtUtc: timestampUtc });
+  await db.payStatements.update(id, {
+    acknowledgedAtUtc: timestampUtc,
+    updatedAt: timestampUtc,
+    syncedAtUtc: undefined,
+  });
 }

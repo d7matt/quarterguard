@@ -68,9 +68,12 @@ export async function createCheckInLog(input: CheckInInput): Promise<CheckInLog>
     }
   }
 
-  // 2. Compute the new event hash using all event fields (same order as hash.ts eventHashOf)
+  // 2. Generate the event ID once so the hash and stored record always match.
+  const id = input.eventId ?? createId();
+
+  // Compute the new event hash using all event fields (same order as hash.ts eventHashOf)
   const eventFields = [
-    input.eventId ?? createId(),  // eventId
+    id,                           // eventId
     input.kind ?? "SCAN",         // PatrolEventKind (default to SCAN for backward compat)
     input.voidsEventId ?? null,   // voidsEventId (null for non-VOID events)
     input.companyId ?? "comp-demo",
@@ -95,7 +98,7 @@ export async function createCheckInLog(input: CheckInInput): Promise<CheckInLog>
   const timestamp = nowIso();
   const log: CheckInLog = {
     ...input,
-    id: input.eventId ?? createId(),
+    id,
     createdAt: timestamp,
     schemaVersion: 1,
     sequenceNumber: newSequenceNumber,

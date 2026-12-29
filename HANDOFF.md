@@ -1,5 +1,24 @@
 ﻿# HANDOFF.md
 
+## V4.9.3 Release Summary (Final Pre-Release Client Fixes)
+1. **Fix `visitor_logs` Column Mapping (`src/storage/cloudMapping.ts`, `src/storage/testing/dbSchema.json`, `src/storage/cloudSync.ts`):**
+   - Mapped `visitorLogToRow` strictly to live Postgres `public.visitor_logs` columns: `id`, `company_id`, `site_id`, `visitor_name`, `visitor_type`, `id_or_plate`, `host_unit`, `host_phone_masked`, `logged_by_id`, `signed_in_utc`, `signed_out_utc`, `updated_at`.
+   - Updated `visitorLogFromRow`, `dbSchema.json` (`checks.visitor_type` + exact 12 columns), and `cloudSync.ts` `localWins` comparator to match.
+2. **Fix Payroll Statement UUIDs & Edit Syncing (`src/components/people/GuardProfileDrawer.tsx`, `src/storage/repositories/payStatements.ts`, `src/storage/cloudSync.ts`, `src/storage/cloudMapping.ts`, `src/types/domain.ts`):**
+   - Replaced `` `pay-${Date.now()}` `` with `createId()` (UUID v4) in `GuardProfileDrawer.tsx`.
+   - Added automatic migration of legacy local `pay-*` IDs in Dexie to fresh UUIDs inside `syncAll()` before uploading `pay_statements`.
+   - Added optional `updatedAt` and `syncedAtUtc` fields on `PayStatement`, stamped `updatedAt: nowIso()` and cleared `syncedAtUtc: undefined` in `savePayStatement()` (and `acknowledgePayStatement()`), included `updated_at` in `payToRow`/`payFromRow`, and updated `pay_statements` `localWins` so edits upload cleanly.
+3. **Fix Badge Verification Domain (`src/lib/guardBadge.ts`):**
+   - Tightened `getGuardBadgeBaseUrl()` to default to `https://vercel.app` on `localhost`, `127.0.0.1`, `.local`, `capacitor://`, `http://`, and the bare `vercel.app` / `www.vercel.app` root.
+4. **Fix Check-In Double ID, Unsent Counter & CSV Formula Injection (`src/storage/repositories/logs.ts`, `src/storage/db.ts`, `src/lib/momoExport.ts`):**
+   - Generated `const id = input.eventId ?? createId()` once in `createCheckInLog` and reused it in both the event hash and stored log record.
+   - Updated `countUnsentLocalRecords()` to also count unsent `clientTickets`, `guardCommendations`, `extraGuardRequests`, `publishedClientEvents`, `clientNotifications`, and unsent `welfare-out:` queue records in `db.meta`.
+   - Sanitized CSV string cells starting with `=`, `+`, `-`, or `@` in `momoExport.ts` by prefixing a leading single quote `'`.
+5. **Version Bump & Verification:**
+   - Bumped version to `4.9.3` (`versionCode 493`, `versionName "4.9.3"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Added unit tests in `src/lib/v492.test.ts` and `src/storage/cloudSync.multiDevice.test.ts`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (30 test files, 246 tests passing), `npm run build`, and `npx cap sync`.
+
 ## V4.9.2 Release Summary (Unified Brand Emblem, MoMo/Airtel Bulk Payout, Per-Site Parade Cutoff & Kabiriti Fallback)
 1. **Unified Brand Logo & Android Launcher Icons (`public/zamu-logo.svg`, `src/components/BrandMark.tsx`, `android/app/src/main/res/`):**
    - Designed one unified vector emblem: deep navy shield (`#08233f`) with a crisp teal inner rim (`#0f766e`), beacon crest + pulse wave (`#14b8a6`), and geometric white `"Z"` monogram.

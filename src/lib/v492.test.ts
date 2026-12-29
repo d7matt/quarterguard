@@ -6,6 +6,7 @@ import {
 } from "./momoExport";
 import { findEmptyPostsForRescue } from "./rescue";
 import { buildFallbackPhoneCheckInInput } from "./fallbackPhone";
+import { buildGuardVerificationUrl, DEFAULT_PUBLIC_VERIFY_BASE_URL, getGuardBadgeBaseUrl } from "./guardBadge";
 import type { Guard, PayStatement, RosterAssignment, Site } from "../types/domain";
 
 function makeGuard(
@@ -154,5 +155,49 @@ describe("V4.9.2 Kabiriti Missed-Call / SMS Fallback", () => {
     expect(input.locationMethod).toBe("MANUAL");
     expect(input.fraudFlags).toContain("FALLBACK_PHONE_CALL");
     expect(input.status).toBe("ALL_CLEAR");
+  });
+});
+
+describe("V4.9.3 Pre-Release Security & Domain Fixes", () => {
+  it("sanitizes CSV formula injection characters (=, +, -, @) with a leading single quote", () => {
+    const guards: Array<Guard & { isActive?: boolean }> = [
+      makeGuard({ id: "g-eq", name: "=SUM(A1:A2)", badgeForceId: "+CMD", personalPhone: "0771234567" }),
+      makeGuard({ id: "g-at", name: "@RISK", badgeForceId: "-001", personalPhone: "0701234567" }),
+    ];
+    const payStatements: PayStatement[] = [
+      makePayStatement({ id: "p-eq", guardId: "g-eq", netPayUgx: 100000 }),
+      makePayStatement({ id: "p-at", guardId: "g-at", netPayUgx: 120000 }),
+    ];
+
+    const batch = buildMobileMoneyDisbursementBatches(guards, payStatements, "December 2026");
+    expect(batch.mtnCsv).toContain("'=SUM(A1:A2)");
+    expect(batch.mtnCsv).toContain("'+CMD");
+    expect(batch.airtelCsv).toContain("'@RISK");
+    expect(batch.airtelCsv).toContain("'-001");
+  });
+
+  it("defaults guard badge verification URL to https://vercel.app on local, native, http, and bare vercel.app origins", () => {
+    const originalWindow = (globalThis as any).window;
+    const cases = [
+      { protocol: "http:", hostname: "localhost", origin: "http://localhost:5173" },
+      { protocol: "capacitor:", hostname: "localhost", origin: "capacitor://localhost" },
+      { protocol: "http:", hostname: "example.com", origin: "http://example.com" },
+      { protocol: "https:", hostname: "vercel.app", origin: "https://vercel.app" },
+    ];
+    try {
+      for (const loc of cases) {
+        (globalThis as any).window = { location: loc };
+        expect(getGuardBadgeBaseUrl()).toBe(DEFAULT_PUBLIC_VERIFY_BASE_URL);
+        expect(buildGuardVerificationUrl("guard-123", getGuardBadgeBaseUrl())).toBe(
+          "https://vercel.app/?verifyGuard=guard-123",
+        );
+      }
+      (globalThis as any).window = {
+        location: { protocol: "https:", hostname: "zamu-app.vercel.app", origin: "https://zamu-app.vercel.app" },
+      };
+      expect(getGuardBadgeBaseUrl()).toBe("https://zamu-app.vercel.app");
+    } finally {
+      (globalThis as any).window = originalWindow;
+    }
   });
 });

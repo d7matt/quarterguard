@@ -245,6 +245,7 @@ export const payToRow = (p: PayStatement, companyId: string): Row => ({
   net_pay_ugx: p.netPayUgx,
   notes: p.notes ?? null,
   acknowledged_at_utc: p.acknowledgedAtUtc ?? null,
+  ...(p.updatedAt ? { updated_at: p.updatedAt } : {}),
 });
 
 export const payFromRow = (r: Row, old?: PayStatement): PayStatement => ({
@@ -262,6 +263,7 @@ export const payFromRow = (r: Row, old?: PayStatement): PayStatement => ({
   netPayUgx: r.net_pay_ugx,
   notes: opt(r.notes),
   acknowledgedAtUtc: opt(r.acknowledged_at_utc),
+  updatedAt: opt(r.updated_at) ?? old?.updatedAt,
 });
 
 export const leaveToRow = (l: LeaveRequest, companyId: string): Row => ({
@@ -507,20 +509,18 @@ export const companyCommandCenterFromRow = (r: Row): CompanyCommandCenterSetting
   commandCenterPhone3: opt(r.command_center_phone_3),
 });
 
-export const visitorLogToRow = (v: VisitorLog, companyId: string, loggedByUserId?: string | null): Row => ({
+export const visitorLogToRow = (v: VisitorLog, companyId: string, loggedById?: string | null): Row => ({
   id: v.id,
   company_id: companyId,
   site_id: v.siteId,
   visitor_name: v.visitorName,
-  visit_type: v.visitType,
-  id_or_plate_number: v.idNumberOrPlate,
-  resident_unit: v.hostUnitOrDept,
-  resident_phone_masked: v.hostPhoneMasked,
-  logged_by_user_id: uuidOrNull(loggedByUserId),
-  time_in_utc: v.timeInUtc,
-  time_out_utc: v.timeOutUtc ?? null,
-  approved_by_host: v.approvedByHost,
-  overstay_flagged: Boolean(v.overstayFlagged),
+  visitor_type: v.visitType,
+  id_or_plate: v.idNumberOrPlate ?? null,
+  host_unit: v.hostUnitOrDept ?? null,
+  host_phone_masked: v.hostPhoneMasked ?? null,
+  logged_by_id: uuidOrNull(loggedById) ?? (loggedById || ""),
+  signed_in_utc: v.timeInUtc,
+  signed_out_utc: v.timeOutUtc ?? null,
   updated_at: v.updatedAt ?? v.timeOutUtc ?? v.timeInUtc,
 });
 
@@ -529,15 +529,15 @@ export const visitorLogFromRow = (r: Row, old?: VisitorLog): VisitorLog => ({
   id: r.id,
   siteId: r.site_id,
   visitorName: r.visitor_name ?? "",
-  idNumberOrPlate: r.id_or_plate_number ?? r.id_number_or_plate ?? "",
-  visitType: r.visit_type ?? "VISITOR",
-  hostUnitOrDept: r.resident_unit ?? r.host_unit_or_dept ?? "",
-  hostPhoneMasked: r.resident_phone_masked ?? r.host_phone_masked ?? "",
-  timeInUtc: r.time_in_utc,
-  timeOutUtc: opt(r.time_out_utc),
-  approvedByHost: Boolean(r.approved_by_host),
-  overstayFlagged: Boolean(r.overstay_flagged),
-  updatedAt: opt(r.updated_at) ?? opt(r.time_out_utc) ?? r.time_in_utc,
+  idNumberOrPlate: r.id_or_plate ?? old?.idNumberOrPlate ?? "",
+  visitType: r.visitor_type ?? old?.visitType ?? "VISITOR",
+  hostUnitOrDept: r.host_unit ?? old?.hostUnitOrDept ?? "",
+  hostPhoneMasked: r.host_phone_masked ?? old?.hostPhoneMasked ?? "",
+  timeInUtc: r.signed_in_utc,
+  timeOutUtc: opt(r.signed_out_utc),
+  approvedByHost: old?.approvedByHost ?? true,
+  overstayFlagged: old?.overstayFlagged ?? false,
+  updatedAt: opt(r.updated_at) ?? opt(r.signed_out_utc) ?? r.signed_in_utc,
 });
 
 export const visitorToRow = visitorLogToRow;

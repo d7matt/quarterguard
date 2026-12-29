@@ -68,7 +68,11 @@ export function classifyUgandaNetwork(msisdn: string | null): MobileMoneyNetwork
 }
 
 function csvCell(value: string | number): string {
-  const str = String(value);
+  let str = String(value);
+  // Prevent spreadsheet formula injection (=, +, -, @) on string cells.
+  if (typeof value === "string" && /^[=+\-@]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
