@@ -336,6 +336,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
             onMouseLeave={cancelSos}
             onTouchStart={startDirectEmergencySos}
             onTouchEnd={cancelSos}
+            onTouchCancel={cancelSos}
             className={`w-full min-h-[56px] rounded-2xl font-black text-base tracking-wide text-white shadow-sm transition ${
               sosTimer ? "bg-rose-700 scale-[0.99]" : "bg-rose-600 hover:bg-rose-700"
             }`}

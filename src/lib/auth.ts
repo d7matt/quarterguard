@@ -373,6 +373,14 @@ export async function verifyGuardPinOnlineOrLocal(guard: Guard, pin: string): Pr
       if (msg.includes("lock") || msg.includes("too many") || msg.includes("attempt")) {
         return false;
       }
+      // On weak 2G/3G signal (network/timeout/fetch failure), fall back to cached local PBKDF2 verifier.
+      const isNetworkError =
+        !data &&
+        Boolean(error) &&
+        /network|fetch|timeout|timed out|offline|abort|econn/i.test(msg);
+      if (isNetworkError && hasLocalHash) {
+        return verifyPinHash(pin, localSalt, localHash);
+      }
       // When online and the guard is already synced, do not bypass server error with local hash.
       if (!isUnsyncedLocalGuard) return false;
     } catch {

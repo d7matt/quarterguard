@@ -492,6 +492,8 @@ async function pullForClient(companyId: string, clientId: string, result: SyncAl
       .range(0, PAGE - 1);
     if (!egErr && remoteExtraGuards) {
       for (const row of remoteExtraGuards) {
+        const localRow = await db.extraGuardRequests.get(row.id);
+        if (localRow && !localRow.syncedAtUtc) continue;
         await db.extraGuardRequests.put(map.extraGuardRequestFromRow(row, now));
         result.pulled += 1;
       }
@@ -1195,9 +1197,11 @@ async function runSync(): Promise<SyncAllResult> {
         .range(0, 499);
       if (!egError && remoteExtraGuards) {
         for (const row of remoteExtraGuards) {
+          const localRow = await db.extraGuardRequests.get(row.id);
+          if (localRow && !localRow.syncedAtUtc) continue;
           await db.extraGuardRequests.put(map.extraGuardRequestFromRow(row, now));
+          result.pulled += 1;
         }
-        result.pulled += remoteExtraGuards.length;
       }
 
       const { data: remoteCommendations, error: commError } = await supabase!
@@ -1327,7 +1331,7 @@ async function runSync(): Promise<SyncAllResult> {
       const remoteDispatches = await fetchAll("rapid_response_dispatches", "company_id", companyId);
       for (const row of remoteDispatches) {
         const existing = await db.rapidResponseDispatches.get(row.id);
-        if (existing && existing.syncedAtUtc == null && later(existing.updatedAtUtc, row.updated_at_utc)) {
+        if (existing && !existing.syncedAtUtc) {
           continue;
         }
         await db.rapidResponseDispatches.put(map.fromRemoteRapidResponse(row, now));
@@ -1359,7 +1363,7 @@ async function runSync(): Promise<SyncAllResult> {
       const remoteK9 = await fetchAll("k9_units", "company_id", companyId);
       for (const row of remoteK9) {
         const existing = await db.k9Units.get(row.id);
-        if (existing && existing.syncedAtUtc == null && later(existing.updatedAtUtc, row.updated_at_utc)) {
+        if (existing && !existing.syncedAtUtc) {
           continue;
         }
         await db.k9Units.put(map.fromRemoteK9Unit(row, now));

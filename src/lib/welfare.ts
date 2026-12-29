@@ -231,6 +231,7 @@ export async function pushWelfareEvents(companyId: string): Promise<number> {
     scanned_by_id: e.guardId,
     guard_on_post_id: uuidOrNull(e.guardId),
     device_timestamp_utc: e.occurredAtUtc,
+    device_upload_utc: new Date().toISOString(),
     fraud_flags: [],
     verification_status: "UNVERIFIED",
     source: "MANUAL_SITE",

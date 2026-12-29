@@ -1,5 +1,18 @@
 ﻿# HANDOFF.md
 
+## V4.9.8 Release Summary (Final Pass-2 Edge-Case Polish)
+1. **Add `device_upload_utc` to Welfare Uploads (`src/lib/welfare.ts` — 1b):**
+   - Added `device_upload_utc: new Date().toISOString()` to the `patrol_events` row built in `pushWelfareEvents()` so delayed welfare uploads are evaluated against upload-time clock skew.
+2. **Strict Outbox Overwrite Protection (`src/storage/cloudSync.ts` — 4b):**
+   - Guarded `extra_guard_requests` pulls (both client and staff/company sync paths), `rapid_response_dispatches` pulls, and `k9_units` pulls so any local Dexie row where `!localRow.syncedAtUtc` is never overwritten by a server pull.
+   - Preserved the explicit reset of unconfirmed `acknowledgedAtUtc` on `GUARD` `pay_statements` pulls when the server has `acknowledged_at_utc == null`.
+3. **Add `onTouchCancel` to Pre-Login Hold-to-SOS & Weak-Signal PIN Fallback (`src/components/guard/GuardPortal.tsx`, `src/lib/auth.ts` — 5b & 2c):**
+   - Added `onTouchCancel={cancelSos}` to the pre-login Hold-to-SOS button in `GuardPortal.tsx` so interrupted touches cancel the 3-second SOS countdown cleanly.
+   - Updated `verifyGuardPinOnlineOrLocal()` in `src/lib/auth.ts` so if `verify_guard_pin` fails with a network/timeout/fetch error (`!data && error`) and the guard has a cached local PBKDF2 verifier (`guard.pinSalt && guard.pinHash`), it falls back to verifying against the local cached verifier.
+4. **Bump Version to `4.9.8` & Verification:**
+   - Bumped version to `4.9.8` (`versionCode 498`, `versionName "4.9.8"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (30 test files / 247 tests passed), `npm run build` (0 errors), and `npx cap sync` (finished in `0.415s`; note sandboxed `EPERM` when Capacitor tried to read `AppData\Roaming\capacitor\Config\sysconfig.json` after sync completed).
+
 ## V4.9.7 Release Summary (Final Release Candidate)
 1. **Fix GUARD Batch `23505` Partial-Drop Bug (`src/storage/cloudSync.ts`, `src/storage/cloudSync.multiDevice.test.ts` — High #1):**
    - In `pushUnsyncedEvents()` (`GUARD` branch), whenever the batch `.insert(rows)` returns any error (including `23505` unique violation) for a multi-row batch, fall back to inserting row-by-row: a row is marked synced only if its individual `.insert(row)` succeeds or returns `23505`; any failing row is recorded in `failed` so no unsent patrol is ever dropped.
