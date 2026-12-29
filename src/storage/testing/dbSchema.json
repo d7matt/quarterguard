@@ -661,6 +661,14 @@
     "type": "timestamp with time zone",
     "required": false
    },
+   "server_seq": {
+    "type": "bigint",
+    "required": false
+   },
+   "device_upload_utc": {
+    "type": "timestamp with time zone",
+    "required": false
+   },
    "event_id": {
     "type": "uuid",
     "required": true

@@ -226,18 +226,16 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
       }
     };
     const error = await batchInsert();
-    if (error && error.code !== "23505") {
-      if (error.code && rows.length > 1) {
+    if (error) {
+      if (rows.length > 1) {
         for (const row of rows) {
           const rowError = await insertOne(row);
           if (rowError && rowError.code !== "23505") {
             failed.set(row.event_id, rowError.message || String(rowError));
           }
         }
-      } else {
-        for (const row of rows) {
-          failed.set(row.event_id, error.message || String(error));
-        }
+      } else if (error.code !== "23505") {
+        failed.set(rows[0].event_id, error.message || String(error));
       }
     }
   } else {
@@ -839,43 +837,21 @@ async function runSync(): Promise<SyncAllResult> {
         await db.payStatements.put({ ...p, id: createId(), updatedAt: p.updatedAt ?? nowIso(), syncedAtUtc: undefined });
       }
     }
-    // H4: Allow GUARD accounts to upload pay_statements acknowledgments (acknowledged_at_utc).
+    // H1/H4: GUARD accounts acknowledge pay_statements strictly online via RPC (no direct table update fallback).
     if (role === "GUARD") {
-      await step("pay_statements acknowledgments (GUARD)", async () => {
+      await step("pay_statements pull (GUARD)", async () => {
         const remoteRows = await fetchAll("pay_statements", "company_id", companyId);
-        const remoteById = new Map(remoteRows.map((r) => [r.id, r]));
         const localPays = await db.payStatements.toArray();
         const now = nowIso();
-        const tableApi = supabase!.from("pay_statements") as any;
-        for (const p of localPays) {
-          if (!p.acknowledgedAtUtc || p.syncedAtUtc) continue;
-          const remote = remoteById.get(p.id);
-          if (!remote || remote.acknowledged_at_utc) continue;
-          let err: any = null;
-          try {
-            if (typeof tableApi.update === "function") {
-              err = (await tableApi.update({
-                acknowledged_at_utc: p.acknowledgedAtUtc,
-                updated_at: p.updatedAt ?? p.acknowledgedAtUtc,
-              }).eq("id", p.id))?.error ?? null;
-            } else {
-              err = (await tableApi.upsert([map.payToRow(p, companyId)], { onConflict: "id" }))?.error ?? null;
-            }
-          } catch (e) {
-            err = e;
-          }
-          if (!err) {
-            await db.payStatements.update(p.id, { syncedAtUtc: now });
-            result.pushed += 1;
-          } else {
-            result.errors.push(`pay_statements: ${err.message || String(err)}`);
-          }
-        }
         const mine = new Map(localPays.map((p) => [p.id, p]));
         for (const row of remoteRows) {
           const old = mine.get(row.id);
-          if (old && !old.syncedAtUtc) continue;
-          await db.payStatements.put({ ...map.payFromRow(row, old), syncedAtUtc: now });
+          const mapped = map.payFromRow(row, old);
+          // If the server has acknowledged_at_utc = null, reset any unconfirmed local acknowledgedAtUtc so states match.
+          if (row.acknowledged_at_utc == null) {
+            mapped.acknowledgedAtUtc = undefined;
+          }
+          await db.payStatements.put({ ...mapped, syncedAtUtc: now });
           result.pulled += 1;
         }
       });

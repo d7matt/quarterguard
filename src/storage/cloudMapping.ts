@@ -671,6 +671,7 @@ export const eventToRow = (
   scanned_by_id: l.guardId,
   guard_on_post_id: uuidOrNull(l.guardId),
   device_timestamp_utc: l.timestampUtc,
+  device_upload_utc: new Date().toISOString(),
   lat: l.gps?.lat ?? null,
   lng: l.gps?.lng ?? null,
   accuracy_meters: l.gps?.accuracyMeters ?? null,

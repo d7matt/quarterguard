@@ -23,7 +23,7 @@ vi.mock("../lib/auth", () => ({
   signOut: vi.fn(),
 }));
 
-import { syncAll } from "./cloudSync";
+import { syncAll, pushUnsyncedEvents } from "./cloudSync";
 import { getDatabase } from "./db";
 import { createCheckInLog } from "./repositories/logs";
 import { saveClientTicket } from "./repositories/tickets";
@@ -345,5 +345,36 @@ describe("V4.9.3 visitor_logs mapping, pay_statements UUID/edit sync, and single
       null,
     ]);
     expect(log.eventHash).toBe(expectedHash);
+  });
+
+  it("falls back to row-by-row insert on GUARD batch 23505 so new events are never dropped", async () => {
+    await phoneWithSiteAndGuard();
+    // Upload first event so it already exists on the server.
+    const existingLog = await checkIn();
+    await syncAll();
+    expect(h.fake.data.patrol_events).toHaveLength(1);
+
+    // Simulate the existing event being locally unsynced alongside a brand-new event in the same GUARD batch.
+    const db = await getDatabase();
+    await db.logs.update(existingLog.id, { syncedAtUtc: null });
+    const newLog = await createCheckInLog({
+      siteId: SITE,
+      guardId: GUARD,
+      timestampUtc: "2026-12-26T21:00:00.000Z",
+      status: "ALL_CLEAR",
+      locationMethod: "GPS",
+      source: "QR",
+    });
+
+    h.state.role = "GUARD";
+    const res = await pushUnsyncedEvents();
+
+    expect(res).toEqual({ pushed: 2, failed: 0 });
+    expect(h.fake.data.patrol_events).toHaveLength(2);
+    const serverIds = h.fake.data.patrol_events.map((r: any) => r.event_id);
+    expect(serverIds).toContain(existingLog.id);
+    expect(serverIds).toContain(newLog.id);
+    expect((await db.logs.get(existingLog.id))?.syncedAtUtc).toBeTruthy();
+    expect((await db.logs.get(newLog.id))?.syncedAtUtc).toBeTruthy();
   });
 });

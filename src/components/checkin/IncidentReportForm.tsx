@@ -194,10 +194,10 @@ export function IncidentReportForm({ sites, onSaved, onCancel }: IncidentReportF
     lines.push("");
     lines.push("--- TIMELINE ---");
     lines.push(`1. [INCIDENT] ${new Date(incident.occurredAtUtc).toLocaleString()} UTC — ${incident.category}: ${incident.summary}`);
-    if (incident.photoUrl) {
-      lines.push(`2. [PHOTO EVIDENCE] Uploaded URL: ${incident.photoUrl}`);
+    if (incident.photoPath || incident.photoUrl) {
+      lines.push("2. [PHOTO EVIDENCE] Photo attached (encrypted cloud storage).");
     } else if (incident.photoDataUrl) {
-      lines.push(`2. [PHOTO EVIDENCE] Photo saved locally on device (${incident.photoDataUrl.length} bytes base64).`);
+      lines.push("2. [PHOTO EVIDENCE] Photo queued for encrypted sync.");
     }
     lines.push(`3. [SUPERVISOR INSPECTION] Action taken: ${incident.actionTaken}`);
     lines.push(`4. [FOLLOW-UP] Client notified: ${incident.clientNotified ? "Yes" : "No"}`);

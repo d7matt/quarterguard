@@ -11,6 +11,7 @@ import {
   QUARTERGUARD_SOFTWARE_SUPPORT_PHONE,
 } from "../../lib/whatsapp";
 import { getAuthContext } from "../../lib/auth";
+import { getIncidentPhotoSignedUrl } from "../../lib/incidentMedia";
 import { buildMobileMoneyDisbursementBatches, exportMobileMoneyCsv } from "../../lib/momoExport";
 import { ScreenHeader } from "../ScreenHeader";
 import type { Site, CheckInLog, Guard, StructuredIncident, RosterAssignment, PayStatement } from "../../types/domain";
@@ -24,6 +25,51 @@ type MorningReportProps = {
   subState?: string;
   unpaidBalance?: number;
 };
+
+function IncidentPhotoPreview({ incident }: { incident: StructuredIncident }) {
+  const [signedUrl, setSignedUrl] = useState<string | undefined>(incident.photoDataUrl);
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const remotePath = incident.photoPath ?? incident.photoUrl;
+    if (!remotePath) {
+      setSignedUrl(incident.photoDataUrl);
+      return;
+    }
+    setLoadingPhoto(true);
+    getIncidentPhotoSignedUrl(remotePath)
+      .then((url) => {
+        if (!active) return;
+        setSignedUrl(url ?? incident.photoDataUrl);
+      })
+      .finally(() => {
+        if (active) setLoadingPhoto(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [incident.photoPath, incident.photoUrl, incident.photoDataUrl]);
+
+  if (!incident.photoPath && !incident.photoUrl && !incident.photoDataUrl) return null;
+  if (loadingPhoto && !signedUrl) {
+    return <p className="text-[11px] text-slate-500">Loading photo evidence…</p>;
+  }
+  if (!signedUrl) {
+    return (
+      <p className="text-[11px] text-slate-500 italic">
+        Photo attached (connect to internet to view encrypted preview).
+      </p>
+    );
+  }
+  return (
+    <img
+      src={signedUrl}
+      alt={`Incident ${incident.category} evidence`}
+      className="mt-2 max-h-48 w-full max-w-xs rounded-xl border border-slate-200 object-cover"
+    />
+  );
+}
 
 export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   const [sites, setSites] = useState<Site[]>([]);
@@ -221,6 +267,41 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
             clients={clients}
             sites={sites}
           />
+          {incidents.length > 0 && (
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <div>
+                <h3 className="text-base font-bold text-navy-950">Incident Details &amp; Photo Evidence</h3>
+                <p className="text-xs text-slate-500">
+                  Signed evidence previews load freshly when online. Local queued photos remain visible offline.
+                </p>
+              </div>
+              <div className="space-y-3">
+                {incidents
+                  .filter((inc) => siteId === "all" || inc.siteId === siteId)
+                  .slice(0, 10)
+                  .map((inc) => {
+                    const site = sites.find((s) => s.id === inc.siteId);
+                    return (
+                      <div key={inc.incidentId} className="rounded-2xl border border-slate-100 bg-slate-50 p-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-navy-950">
+                            {site?.name ?? "Unknown Site"} · {inc.category}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {new Date(inc.occurredAtUtc).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700">{inc.summary}</p>
+                        {inc.actionTaken && (
+                          <p className="text-[11px] text-slate-600">Action: {inc.actionTaken}</p>
+                        )}
+                        <IncidentPhotoPreview incident={inc} />
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
           {canExportMomo && (
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

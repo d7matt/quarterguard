@@ -1100,31 +1100,36 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
                           setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "" }));
                           try {
                             const now = new Date().toISOString();
-                            if (supabase && isSupabaseAuthenticated() && isOnline()) {
-                              const { data, error: rpcErr } = await supabase.rpc("acknowledge_pay_statement", {
-                                p_statement_id: s.id,
-                                p_pin: pin,
-                              });
-                              const ok = !rpcErr && (data === true || (data && typeof data === "object" && (data as any).ok === true));
-                              if (!ok) {
-                                const msg = rpcErr?.message || (data as any)?.error || "Wrong PIN — acknowledgement rejected.";
-                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: msg }));
-                                return;
-                              }
-                              const ackTime = (data && typeof data === "object" && (data as any).acknowledged_at_utc) || now;
-                              await acknowledgePayStatement(s.id, ackTime, now);
-                            } else {
-                              if (!selectedGuard) {
-                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "Guard profile not loaded." }));
-                                return;
-                              }
-                              const pinOk = await verifyGuardPin(selectedGuard, pin);
-                              if (!pinOk) {
-                                setAckErrorByStmt((prev) => ({ ...prev, [s.id]: "Wrong PIN — acknowledgement rejected." }));
-                                return;
-                              }
-                              await acknowledgePayStatement(s.id, now, undefined);
+                            if (!supabase || !isSupabaseAuthenticated() || !isOnline()) {
+                              setAckErrorByStmt((prev) => ({
+                                ...prev,
+                                [s.id]: "Connect to internet to sign payslip with your 4-digit PIN",
+                              }));
+                              return;
                             }
+                            const { data, error: rpcErr } = await supabase.rpc("acknowledge_pay_statement", {
+                              p_statement_id: s.id,
+                              p_pin: pin,
+                            });
+                            const ok = !rpcErr && (data === true || (data && typeof data === "object" && (data as any).ok === true));
+                            if (!ok) {
+                              const reason = data && typeof data === "object" ? (data as any).reason : undefined;
+                              const reasonMap: Record<string, string> = {
+                                LOCKED: "PIN locked — try again later",
+                                INVALID_PIN: "Wrong 4-digit PIN",
+                                NO_PIN_SET: "No 4-digit PIN set — contact HR",
+                                NOT_FOUND: "Payslip not found",
+                              };
+                              const msg =
+                                (reason && reasonMap[reason]) ||
+                                rpcErr?.message ||
+                                (data as any)?.error ||
+                                "Wrong 4-digit PIN";
+                              setAckErrorByStmt((prev) => ({ ...prev, [s.id]: msg }));
+                              return;
+                            }
+                            const ackTime = (data && typeof data === "object" && (data as any).acknowledged_at_utc) || now;
+                            await acknowledgePayStatement(s.id, ackTime, now);
                             setAckPinByStmt((prev) => ({ ...prev, [s.id]: "" }));
                             listPayStatements(selectedGuard!.id).then(setPayStatements);
                           } finally {

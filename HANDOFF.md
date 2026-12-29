@@ -1,5 +1,24 @@
 ﻿# HANDOFF.md
 
+## V4.9.7 Release Summary (Final Release Candidate)
+1. **Fix GUARD Batch `23505` Partial-Drop Bug (`src/storage/cloudSync.ts`, `src/storage/cloudSync.multiDevice.test.ts` — High #1):**
+   - In `pushUnsyncedEvents()` (`GUARD` branch), whenever the batch `.insert(rows)` returns any error (including `23505` unique violation) for a multi-row batch, fall back to inserting row-by-row: a row is marked synced only if its individual `.insert(row)` succeeds or returns `23505`; any failing row is recorded in `failed` so no unsent patrol is ever dropped.
+   - Added unit test `"falls back to row-by-row insert on GUARD batch 23505 so new events are never dropped"` verifying both an existing (`23505`) event and a new event in the same GUARD batch reach the server with zero dropped rows.
+2. **Send `device_upload_utc` on Patrol Uploads (`src/storage/cloudMapping.ts`, `src/storage/testing/dbSchema.json` — High #2):**
+   - Added `device_upload_utc: new Date().toISOString()` to `eventToRow()` so offline QR/NFC scans uploaded later are evaluated against upload-time clock skew and remain `VERIFIED`.
+   - Added `device_upload_utc` and `server_seq` columns to `patrol_events` in `src/storage/testing/dbSchema.json`.
+3. **Wire `getIncidentPhotoSignedUrl` on Incident View & Clean Form Label (`src/components/checkin/IncidentReportForm.tsx`, `src/components/reports/MorningReport.tsx` — H5 Follow-Up):**
+   - Replaced the raw storage path `"Uploaded URL: ..."` text in `IncidentReportForm.tsx` with clean labels (`"Photo attached (encrypted cloud storage)."` / `"Photo queued for encrypted sync."`).
+   - Added `IncidentPhotoPreview` and an Incident Details & Photo Evidence section in `MorningReport.tsx` (Director tab) calling `getIncidentPhotoSignedUrl(incident.photoPath ?? incident.photoUrl)` to render fresh signed photo previews when online (falling back to local `photoDataUrl` offline).
+4. **Require Online Connection for Payslip PIN Acknowledgement & Map `reason` (`src/components/guard/GuardPortal.tsx`, `src/storage/cloudSync.ts` — H1 Follow-Up):**
+   - Required an active online connection in `GuardPortal.tsx` to acknowledge a payslip (`"Connect to internet to sign payslip with your 4-digit PIN"` when offline) and mapped RPC `data.reason` (`LOCKED`, `INVALID_PIN`, `NO_PIN_SET`, `NOT_FOUND`) to clear user messages (`"PIN locked — try again later"`, `"Wrong 4-digit PIN"`, etc.).
+   - Removed the direct `pay_statements` table update/upsert fallback for `GUARD` accounts in `cloudSync.ts`.
+   - When pulling `pay_statements` for `GUARD`, if the server has `acknowledged_at_utc = null`, any unconfirmed local `acknowledgedAtUtc` is reset to `undefined` so local and server states always match.
+5. **Ignore `audit/`, Bump Version to `4.9.7` & Verification:**
+   - Added `audit/` to `.gitignore`.
+   - Bumped version to `4.9.7` (`versionCode 497`, `versionName "4.9.7"`) in `src/brand.ts`, `package.json`, and `android/app/build.gradle`.
+   - Verified `npx tsc --noEmit` (0 errors), `npx vitest run` (30 test files / 247 tests passed), `npm run build` (0 errors), and `npx cap sync`.
+
 ## V4.9.6 Release Summary (Final Release Candidate)
 1. **Send & Pull `source` on `patrol_events` (`src/storage/cloudMapping.ts`, `src/storage/cloudSync.ts`, `src/lib/welfare.ts` — C1):**
    - Added `eventToRow` and `eventFromRow` in `src/storage/cloudMapping.ts` mapping `source` (`l.source ?? "MANUAL_SITE"` on push, reading `row.source` back on pull with legacy `fraud_flags` fallback).
