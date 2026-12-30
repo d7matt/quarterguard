@@ -9,7 +9,7 @@ import { GuardLookupInput } from "../common/GuardLookupInput";
 import { createNotification } from "../../storage/repositories/publishedEvents";
 
 const FIELD_CLASS =
-  "w-full min-w-0 box-border rounded-xl border border-emerald-700 bg-emerald-800 p-3 text-white placeholder-emerald-300 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-1 focus:ring-offset-emerald-900";
+  "w-full min-w-0 box-border rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-500 min-h-[48px] focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-1 focus:ring-offset-slate-900";
 
 const LABEL_CLASS = "mb-1 block text-[0.6875rem] font-semibold uppercase tracking-wide text-emerald-200";
 
@@ -49,7 +49,7 @@ export function ArmouryLedger() {
       return;
     }
     // Guard 4-digit PIN must be verified against pinSalt/pinHash before unlocking.
-    if (verifiedGuardId !== selectedGuardId) {
+    if (!selectedGuardId || verifiedGuardId !== selectedGuardId) {
       alert("Please verify the Guard's 4-digit PIN before issuing.");
       return;
     }
@@ -267,7 +267,7 @@ export function ArmouryLedger() {
           </div>
 
           <div className="flex gap-2">
-            {verifiedGuardId !== selectedGuardId ? (
+             {!selectedGuardId || verifiedGuardId !== selectedGuardId ? (
               <p className="text-[10px] text-red-600 mt-2 leading-none">Enter Guard PIN above and tap Unlock guard.</p>
             ) : (
               <p className="text-[10px] text-emerald-600 mt-2 leading-none">Guard PIN verified — ready to issue.</p>

@@ -120,7 +120,7 @@ export function CommandSeatsPanel() {
       if (isCloud && supabase) {
         let query = supabase
           .from("user_memberships")
-          .select("user_id, role, region_id, zone_id, is_active, full_name, email, phone")
+          .select("user_id, role, region_id, zone_id, is_active, full_name, phone")
           .eq("company_id", callerCompanyId);
 
         if (callerRole === "REGIONAL_MANAGER" && callerRegionId) {

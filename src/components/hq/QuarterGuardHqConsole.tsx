@@ -162,7 +162,7 @@ export function QuarterGuardHqConsole() {
       }
 
       const [payRes, annRes] = await Promise.all([
-        supabase.from("saas_payments").select("*").order("created_at", { ascending: false }).limit(20),
+        supabase.from("saas_payments").select("*").order("paid_at_utc", { ascending: false }).limit(20),
         supabase.from("platform_announcements").select("*").order("created_at_utc", { ascending: false }).limit(20),
       ]);
 
@@ -175,7 +175,7 @@ export function QuarterGuardHqConsole() {
             paymentMethod: (p.payment_method ?? "MTN_MOMO") as HqPaymentMethod,
             referenceCode: String(p.reference_code ?? ""),
             daysExtended: Number(p.days_extended ?? 30),
-            recordedAtUtc: String(p.created_at ?? new Date().toISOString()),
+            recordedAtUtc: String(p.paid_at_utc ?? new Date().toISOString()),
             recordedBy: p.recorded_by ?? null,
           })),
         );
