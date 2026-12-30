@@ -227,8 +227,15 @@ export async function closeDatabase(): Promise<void> {
 /**
  * Counts local records across all operational tables (and audit logs)
  * that have not yet been synced to the server (syncedAtUtc is null/empty).
+ * If companyId is provided, demo seed records (id or companyId starting with
+ * "demo-" or "seed-", or comp- records from other companies) are excluded.
  */
-export async function countUnsentLocalRecords(): Promise<number> {
+export async function countUnsentLocalRecords(companyId?: string): Promise<number> {
+  function isDemoId(id: string | null | undefined): boolean {
+    if (!id) return false;
+    const lower = id.toLowerCase();
+    return lower.startsWith("demo-") || lower.startsWith("seed-") || id.startsWith("comp-");
+  }
   const db = await initDatabase();
   const tables = [
     db.logs,
@@ -252,6 +259,20 @@ export async function countUnsentLocalRecords(): Promise<number> {
   ];
   const isUnsent = (row: unknown): boolean => {
     const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
+    if (companyId && (synced == null || synced === "")) {
+      const rowClientId = (row as any)?.clientId;
+      if (rowClientId && isDemoId(rowClientId)) {
+        return false; // skip demo/seed/comp- records from other companies
+      }
+      if (rowClientId && rowClientId !== companyId) {
+        return false;
+      }
+    }
+    // Also skip rows whose own id starts with demo- or seed-
+    const rowId = (row as any)?.id;
+    if (isDemoId(rowId)) {
+      return false;
+    }
     return synced == null || synced === "";
   };
   let total = 0;
@@ -262,12 +283,19 @@ export async function countUnsentLocalRecords(): Promise<number> {
   const welfareMetaRows = await db.meta.filter((r) => r.key.startsWith("welfare-out:")).toArray();
   for (const row of welfareMetaRows) {
     try {
-      const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string };
+      const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string; clientId?: string };
       const unsent =
         typeof parsed.syncStatus === "string"
           ? parsed.syncStatus !== "sent"
           : parsed.syncedAtUtc == null || parsed.syncedAtUtc === "";
-      if (unsent) total += 1;
+      if (unsent) {
+        if (!companyId || (parsed.clientId && parsed.clientId === companyId)) {
+          // Exclude welfare rows whose clientId starts with demo- or seed-
+          if (!isDemoId(parsed.clientId)) {
+            total += 1;
+          }
+        }
+      }
     } catch {
       // Ignore malformed welfare queue row.
     }
@@ -278,7 +306,17 @@ export async function countUnsentLocalRecords(): Promise<number> {
       if (raw) {
         const auditRows = JSON.parse(raw) as unknown[];
         if (Array.isArray(auditRows)) {
-          total += auditRows.filter(isUnsent).length;
+          if (companyId) {
+            total += auditRows.filter(isUnsent).filter((row: any) => {
+              const rowClientId = (row as any)?.clientId;
+              return !rowClientId || rowClientId === companyId;
+            }).filter((row: any) => {
+              const rowId = (row as any)?.id;
+              return !isDemoId(rowId);
+            }).length;
+          } else {
+            total += auditRows.filter(isUnsent).filter((row: any) => !isDemoId((row as any)?.id)).length;
+          }
         }
       }
     } catch {
@@ -291,8 +329,11 @@ export async function countUnsentLocalRecords(): Promise<number> {
 /**
  * Wipes all local company records in IndexedDB (used on sign-out,
  * revocation, or switching companies).
+ * Also purges demo seed records (id or companyId starting with "demo-" or "seed-",
+ * or comp- records from other companies) so they are never counted as unsent
+ * records on real company login.
  */
-export async function wipeLocalCompanyData(): Promise<void> {
+export async function wipeLocalCompanyData(realCompanyId?: string): Promise<void> {
   const db = await initDatabase();
   await Promise.all(db.tables.map((t) => t.clear()));
   if (typeof localStorage !== "undefined") {
@@ -306,4 +347,62 @@ export async function wipeLocalCompanyData(): Promise<void> {
       localStorage.removeItem(k);
     }
   }
+  // Purge any demo/seed/comp- records that don't match the real company.
+  if (realCompanyId) {
+    // Delete sites/guards/meta with clientId starting with demo- or seed-
+    try {
+      const demoSites = await db.sites.where("clientId").anyOf(["demo-ntinda", "demo-namanve", "demo-kololo"]).toArray();
+      for (const s of demoSites) {
+        await db.sites.delete(s.id);
+      }
+    } catch {}
+    try {
+      const demoGuards = await db.guards.where("clientId").anyOf(["demo-ntinda", "demo-namanve", "demo-kololo"]).toArray();
+      for (const g of demoGuards) {
+        await db.guards.delete(g.id);
+      }
+    } catch {}
+    // Clear welfare meta rows with demo/seed clientId
+    try {
+      const allWelfare = await db.meta.where("key").startsWith("welfare-out:").toArray();
+      for (const w of allWelfare) {
+        try {
+          const parsed = JSON.parse(w.value) as { clientId?: string };
+          if (parsed.clientId && (parsed.clientId.startsWith("demo-") || parsed.clientId.startsWith("seed-"))) {
+            await db.meta.delete(w.key);
+          }
+        } catch {
+          // Best-effort: skip if parse fails.
+        }
+      }
+    } catch {}
+  }
+  // Also clean localStorage audit events: remove any with demo/seed/comp- IDs
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem("askaripulse:auditEvents");
+      if (raw) {
+        const auditRows = JSON.parse(raw) as unknown[];
+        if (Array.isArray(auditRows)) {
+          const kept: unknown[] = [];
+          for (const row of auditRows) {
+            const rowId = (row as any)?.id;
+            const rowClientId = (row as any)?.clientId;
+            const keep = !isDemoId(rowId) && (!rowClientId || !isDemoId(rowClientId));
+            if (keep) kept.push(row);
+          }
+          localStorage.setItem("askaripulse:auditEvents", JSON.stringify(kept));
+        }
+      }
+    } catch {
+      // Ignore malformed audit cache.
+    }
+  }
+}
+
+/** Helper to check if an ID is a demo/seed/comp- ID. */
+function isDemoId(id: string | null | undefined): boolean {
+  if (!id) return false;
+  const lower = id.toLowerCase();
+  return lower.startsWith("demo-") || lower.startsWith("seed-") || id.startsWith("comp-");
 }

@@ -171,7 +171,7 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-x-hidden max-w-full">
       <h2 className="text-lg font-semibold text-navy-950">{site ? "Edit Site Details" : "Add New Site"}</h2>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div>
@@ -236,27 +236,27 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
          </label>
          <div className="space-y-1 mt-2">
            {formData.checkpoints?.map((cp, idx) => (
-             <div key={cp.id} className="flex gap-2 items-center">
+             <div key={cp.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                <input
                  type="text"
                  value={cp.label}
                  onChange={e => setFormData({...formData, checkpoints: formData.checkpoints!.map((c, i) => i === idx ? {...c, label: e.target.value} : c)})}
                  placeholder="Label (e.g. Main Gate)"
-                 className="flex-1 rounded-lg border p-2 text-sm"
+                 className="min-w-0 w-full rounded-lg border p-2 text-sm"
                />
                <input
                  type="text"
                  value={cp.code}
                  onChange={e => setFormData({...formData, checkpoints: formData.checkpoints!.map((c, i) => i === idx ? {...c, code: e.target.value} : c)})}
                  placeholder="Code"
-                 className="w-24 rounded-lg border p-2 text-sm font-mono"
+                 className="min-w-0 w-full rounded-lg border p-2 text-sm font-mono"
                />
                <input
                  type="number"
                  value={cp.sequenceOrder}
                  onChange={e => setFormData({...formData, checkpoints: formData.checkpoints!.map((c, i) => i === idx ? {...c, sequenceOrder: parseInt(e.target.value) || i + 1} : c)})}
                  min={1}
-                 className="w-16 rounded-lg border p-2 text-sm"
+                 className="min-w-0 w-full rounded-lg border p-2 text-sm"
                />
                <button
                  type="button"
@@ -282,8 +282,8 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
       <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <p className="text-xs font-semibold text-slate-700">Site GPS & Geofence</p>
         <div className="flex gap-2">
-          <input type="number" step="0.000001" value={formData.lat} onChange={e => setFormData({...formData, lat: parseFloat(e.target.value) || 0})} className="flex-1 rounded-lg border p-2 text-sm" placeholder="Latitude" />
-          <input type="number" step="0.000001" value={formData.lng} onChange={e => setFormData({...formData, lng: parseFloat(e.target.value) || 0})} className="flex-1 rounded-lg border p-2 text-sm" placeholder="Longitude" />
+          <input type="number" step="0.000001" value={formData.lat} onChange={e => setFormData({...formData, lat: parseFloat(e.target.value) || 0})} className="min-w-0 w-full rounded-lg border p-2 text-sm" placeholder="Latitude" />
+          <input type="number" step="0.000001" value={formData.lng} onChange={e => setFormData({...formData, lng: parseFloat(e.target.value) || 0})} className="min-w-0 w-full rounded-lg border p-2 text-sm" placeholder="Longitude" />
         </div>
         {/* GPS best-fix countdown with early-accept */}
         <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
@@ -375,18 +375,18 @@ export function SiteForm({ site, onSave, onCancel }: { site?: Site; onSave: () =
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
-          <div className="flex-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
             <label className="block text-xs font-medium text-slate-700">Shift start</label>
-            <input type="time" value={formData.shiftStart} onChange={e => setFormData({...formData, shiftStart: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+            <input type="time" value={formData.shiftStart} onChange={e => setFormData({...formData, shiftStart: e.target.value})} className="w-full rounded-lg border p-2 text-sm min-w-0" />
           </div>
-          <div className="flex-1">
+          <div>
             <label className="block text-xs font-medium text-slate-700">Shift end</label>
-            <input type="time" value={formData.shiftEnd} onChange={e => setFormData({...formData, shiftEnd: e.target.value})} className="w-full rounded-lg border p-2 text-sm" />
+            <input type="time" value={formData.shiftEnd} onChange={e => setFormData({...formData, shiftEnd: e.target.value})} className="w-full rounded-lg border p-2 text-sm min-w-0" />
           </div>
-          <div className="flex-1">
+          <div>
             <label className="block text-xs font-medium text-slate-700">Parade Cutoff Time</label>
-            <input type="time" value={formData.paradeCutoffLocal || "18:15"} onChange={e => setFormData({...formData, paradeCutoffLocal: e.target.value || "18:15"})} className="w-full rounded-lg border p-2 text-sm" />
+            <input type="time" value={formData.paradeCutoffLocal || "18:15"} onChange={e => setFormData({...formData, paradeCutoffLocal: e.target.value || "18:15"})} className="w-full rounded-lg border p-2 text-sm min-w-0" />
           </div>
         </div>
         <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">

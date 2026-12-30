@@ -26,7 +26,7 @@ import {
 } from "../../lib/welfare";
 import { formatKampalaDate } from "../../lib/time";
 import { GuardVerificationQrModal } from "../people/GuardVerificationQrModal";
-import { isSupabaseAuthenticated, signOut, verifyGuardPin } from "../../lib/auth";
+import { isSupabaseAuthenticated, signOutUser, verifyGuardPin } from "../../lib/auth";
 import { triggerAutomaticSosAlert } from "../../lib/sosAlert";
 import { supabase } from "../../lib/supabase";
 import { isOnline } from "../../storage/cloudSync";
@@ -295,7 +295,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   };
 
   const handlePortalSignOut = async () => {
-    const res = await signOut();
+    const res = await signOutUser();
     if (!res.ok) {
       setError(`Cannot sign out yet: ${res.unsentCount ?? 1} unsent record(s) waiting to sync.`);
       return;

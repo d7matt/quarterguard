@@ -45,7 +45,7 @@ describe("signing in", () => {
     render(<App />);
     await waitFor(() => screen.getByText("Open Sign In / Guard PIN Login"), { timeout: 4000 });
     fireEvent.click(screen.getByText("Open Sign In / Guard PIN Login"));
-    fireEvent.click(screen.getByText(/Cloud Sign In/));
+    fireEvent.click(screen.getByText(/Management, Supervisor/));
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "d@x.ug" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret1" } });
     fireEvent.click(screen.getByRole("button", { name: /^Sign in$/i }));

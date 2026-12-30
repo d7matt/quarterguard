@@ -1,3 +1,5 @@
+import { formatKampalaDate } from "../../lib/time";
+import { determineShiftType } from "../../lib/roster";
 import { WelfareAlertsCard } from "./WelfareAlertsCard";
 import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
 import { useEffect, useState } from "react";
@@ -7,7 +9,7 @@ import { shareOrDownloadText } from "../../lib/exportImport";
 import { listExtraGuardRequests, updateExtraGuardRequestStatus } from "../../storage/repositories/extraGuards";
 import type { Site, CheckInLog, Guard, StructuredIncident, ArmouryLog, RosterAssignment, ClientContract, ClientInvoice, CompanySubscription, ExtraGuardRequest, PlatformAnnouncement } from "../../types/domain";
 import type { TabId } from "../../brand";
-import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOut } from "../../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated, isDemoSandboxActivated, signOutUser } from "../../lib/auth";
 import { getSyncStatus, syncAll } from "../../storage/cloudSync";
 import { supabase, isCloudConfigured } from "../../lib/supabase";
 import { isUserCcOnAlert } from "../../lib/whatsapp";
@@ -69,31 +71,6 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
       return next;
     });
   };
-
-  const auth = getAuthContext();
-  const isDirector = auth?.membership?.role === 'DIRECTOR';
-  const showHqConsoleButton = canAccessHqConsole(auth);
-  const isRiskRadarRole =
-    auth?.membership?.role === 'DIRECTOR' ||
-    auth?.membership?.role === 'REGIONAL_MANAGER' ||
-    auth?.membership?.role === 'MANAGER';
-  const isGuardOrClient = auth?.membership?.role === 'GUARD' || auth?.membership?.role === 'CLIENT';
-
-  // --- Subscription state banner logic ---
-  const showGraceBanner = (): boolean => {
-    if (isGuardOrClient) return false;
-    if (subState === 'GRACE_PERIOD') return true;
-    if (subState === 'ACTIVE' || subState === 'RESTRICTED' || subState === 'SUSPENDED') return false;
-    return false;
-  };
-
-  const showRestrictedBanner = (): boolean => {
-    if (isGuardOrClient) return false;
-    if (subState === 'RESTRICTED') return true;
-    if (subState === 'SUSPENDED') return true;
-    return false;
-  };
-  // --------------------------------
 
   const refreshDashboard = async () => {
     const [s, l, g, i, a, r, c, inv, sub, egr] = await Promise.all([
@@ -174,11 +151,41 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     return () => window.clearInterval(interval);
   }, []);
 
+  const auth = getAuthContext();
+  const isDirector = auth?.membership?.role === 'DIRECTOR';
+  const showHqConsoleButton = canAccessHqConsole(auth);
+  const isRiskRadarRole =
+    auth?.membership?.role === 'DIRECTOR' ||
+    auth?.membership?.role === 'REGIONAL_MANAGER' ||
+    auth?.membership?.role === 'MANAGER';
+  const isGuardOrClient = auth?.membership?.role === 'GUARD' || auth?.membership?.role === 'CLIENT';
+
+  // --- Subscription state banner logic ---
+  const showGraceBanner = (): boolean => {
+    if (isGuardOrClient) return false;
+    if (subState === 'GRACE_PERIOD') return true;
+    if (subState === 'ACTIVE' || subState === 'RESTRICTED' || subState === 'SUSPENDED') return false;
+    return false;
+  };
+
+  const showRestrictedBanner = (): boolean => {
+    if (isGuardOrClient) return false;
+    if (subState === 'RESTRICTED') return true;
+    if (subState === 'SUSPENDED') return true;
+    return false;
+  };
+  // --------------------------------
+
+  const todayStr = formatKampalaDate();
+  const activeShift = determineShiftType(new Date());
+
   const activeSites = sites.filter((s) => s.active);
-  const covered = activeSites.filter((site) =>
-    logs.some((l) => l.siteId === site.id)
+  const shiftRosters = rosters.filter((r) => r.shiftDate === todayStr && r.shiftType === activeShift);
+  const coveredCount = activeSites.filter((site) =>
+    shiftRosters.some((r) => r.siteId === site.id && (r.status === 'CLOCKED_IN' || r.status === 'REPLACED'))
   ).length;
-  const postsCovered = `${covered}/${activeSites.length || 0}`;
+  
+  const postsCovered = `${coveredCount}/${activeSites.length || 0}`;
   const activeAlerts = logs.filter((l) => l.status === "INCIDENT").length;
   const weaponsOut = armoury.filter((a) => a.status === "ISSUED" || a.status === "OVERDUE").length;
 
@@ -190,7 +197,6 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   const recent = [...logs].sort((a, b) => b.timestampUtc.localeCompare(a.timestampUtc)).slice(0, 3);
 
   const totalSites = activeSites.length;
-  const coveredCount = covered;
   const rosterAllCovered = coveredCount === totalSites && totalSites > 0;
   const rosterPending = totalSites - coveredCount;
   const rosterBadge = rosterAllCovered
@@ -562,7 +568,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
               onClick={async () => {
                 setSigningOut(true);
                 setBackupNotice(null);
-                const res = await signOut();
+                const res = await signOutUser();
                 setSigningOut(false);
                 if (!res.ok) {
                   setSignOutBlockedCount(res.unsentCount ?? 0);
@@ -585,7 +591,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
           onClick={async () => {
             setSigningOut(true);
             setBackupNotice(null);
-            const res = await signOut();
+            const res = await signOutUser();
             setSigningOut(false);
             if (!res.ok) {
               setSignOutBlockedCount(res.unsentCount ?? 0);

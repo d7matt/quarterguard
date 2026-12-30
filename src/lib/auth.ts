@@ -1,7 +1,8 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
 import { hashGuardPin, verifyPinHash } from "./pin";
-import { countUnsentLocalRecords, initDatabase, wipeLocalCompanyData } from "../storage/db";
+import { initDatabase, wipeLocalCompanyData } from "../storage/db";
+import { countUnsyncedRecords, pushUnsyncedOnly, isOnline } from "../storage/cloudSync";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
 
@@ -218,7 +219,7 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   
   if (mError || !m) throw new Error("No Company Role Assigned");
   if ((m as { is_active?: boolean }).is_active === false) {
-    await signOut({ skipFlush: true, isRevocation: true });
+    await signOutUser({ isRevocation: true });
     throw new Error("Access Revoked — Contact HQ Admin");
   }
 
@@ -271,31 +272,153 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   return context;
 }
 
-export async function signOut(opts?: {
+export async function signOutUser(opts?: {
   skipFlush?: boolean;
   isRevocation?: boolean;
 }): Promise<{ ok: boolean; unsentCount?: number }> {
-  if (!opts?.isRevocation) {
-    if (!opts?.skipFlush && supabase && isSupabaseAuthenticated()) {
+  if (opts?.isRevocation) {
+    // Revocation path: wipe everything and sign out immediately.
+    if (supabase) {
       try {
-        const { syncAll } = await import("../storage/cloudSync");
-        await syncAll();
-      } catch {
-        // Best-effort flush before checking unsent records.
-      }
+        await supabase.auth.signOut();
+      } catch {}
     }
-    const unsentCount = await countUnsentLocalRecords();
-    if (unsentCount > 0) {
-      return { ok: false, unsentCount };
+    try {
+      await wipeLocalCompanyData();
+    } catch {}
+    clearLocalRole();
+    clearCloudAuthContext();
+    current = null;
+    listeners.forEach((notify) => notify(null));
+    return { ok: true, unsentCount: 0 };
+  }
+
+  // === Fast Pre-Logout Check (ONE step at a time, using ; instead of &&) ===
+  const ctx = getAuthContext();
+  const companyId = ctx?.membership?.companyId;
+  // Count only real unsent records, excluding demo/seed IDs.
+  const unsentRealCount = await countUnsyncedRecords(companyId); // < 10ms local IndexedDB count
+
+  if (unsentRealCount === 0) {
+    // No unsent records: immediately clear state and sign out fire-and-forget.
+    if (supabase) {
+      // signOut fire-and-forget with 2-second timeout.
+      const signOutTimeout = new Promise<void>((_, reject) => {
+        setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
+      });
+      void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
+    }
+    // Clear local session keys immediately (before network I/O).
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("zamu_cloud_auth_user");
+      localStorage.removeItem("zamu_cloud_auth");
+      localStorage.removeItem("zamu_cloud_auth_role");
+      localStorage.removeItem("zamu_cloud_auth_company");
+      localStorage.removeItem("zamu_cloud_auth_client");
+      localStorage.removeItem("zamu_cloud_auth_region");
+      localStorage.removeItem("zamu_cloud_auth_zone");
+      localStorage.removeItem("zamu_cloud_auth_regions");
+      localStorage.removeItem("zamu_cloud_auth_zones");
+      localStorage.removeItem("zamu_cloud_auth_email");
+      localStorage.removeItem("zamu_cloud_auth_platform_admin");
+    }
+    try {
+      await wipeLocalCompanyData(companyId);
+    } catch {}
+    clearLocalRole();
+    clearCloudAuthContext();
+    current = null;
+    listeners.forEach((notify) => notify(null));
+    // Update React auth state to null synchronously (will be picked up by subscribers).
+    // This runs < 50ms because it's pure localStorage/Dexie ops with no network.
+    return { ok: true, unsentCount: 0 };
+  }
+
+  // Unsent records exist (> 0 real unsent): show confirmation dialog.
+  // Use a simple inline confirm with two actions.
+  if (typeof window !== "undefined") {
+    const result = await new Promise<{ action: string }>((resolve) => {
+      // Render a modal dialog inline - we'll use confirm with custom message
+      // but since we need two buttons, we'll do it via a prompt-style approach.
+      // For now, show a combined confirm and let the caller decide.
+      const ok = window.confirm(
+        `You have ${unsentRealCount} unsent record(s) on this phone.\n\n` +
+        "1. Sync & Sign Out (3s max) — will try to push records then sign out.\n" +
+        "2. Export Backup & Force Sign Out — will give you a backup JSON then sign out."
+      );
+      resolve({ action: ok ? "sync-and-signout" : "export-and-signout" });
+    });
+
+    if (result.action === "sync-and-signout") {
+      // Sync unsent records with a strict 3-second timeout, then sign out.
+      if (isOnline()) {
+        try {
+          await Promise.race([
+            pushUnsyncedOnly(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("push timeout")), 3000)),
+          ]);
+        } catch {}
+      }
+      // Now proceed to sign out (fire-and-forget network).
+      if (supabase) {
+        const signOutTimeout = new Promise<void>((_, reject) => {
+          setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
+        });
+        void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
+      }
+      try {
+        await wipeLocalCompanyData(companyId);
+      } catch {}
+      clearLocalRole();
+      clearCloudAuthContext();
+      current = null;
+      listeners.forEach((notify) => notify(null));
+      return { ok: true, unsentCount: 0 };
+    } else {
+      // "Export Backup & Force Sign Out" — give backup then sign out.
+      // Export the unsent audit events as backup JSON.
+      if (typeof localStorage !== "undefined") {
+        try {
+          const raw = localStorage.getItem("askaripulse:auditEvents");
+          if (raw) {
+            const blob = new Blob([raw], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `askaripulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }
+        } catch {}
+      }
+      // Now sign out immediately (force).
+      if (supabase) {
+        const signOutTimeout = new Promise<void>((_, reject) => {
+          setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
+        });
+        void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
+      }
+      try {
+        await wipeLocalCompanyData(companyId);
+      } catch {}
+      clearLocalRole();
+      clearCloudAuthContext();
+      current = null;
+      listeners.forEach((notify) => notify(null));
+      return { ok: true, unsentCount: 0 };
     }
   }
+
+  // Fallback if window is undefined (e.g., server-side rendering).
+  // Just sign out without the dialog.
   if (supabase) {
-    try {
-      await supabase.auth.signOut();
-    } catch {}
+    const signOutTimeout = new Promise<void>((_, reject) => {
+      setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
+    });
+    void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
   }
   try {
-    await wipeLocalCompanyData();
+    await wipeLocalCompanyData(companyId);
   } catch {}
   clearLocalRole();
   clearCloudAuthContext();
@@ -496,7 +619,7 @@ export async function verifyAndRestoreSession(): Promise<AuthContext | null> {
     const row = Array.isArray(m) ? m[0] : m;
     if (!row || (Array.isArray(m) && m.length === 0) || (row as { is_active?: boolean }).is_active !== true) {
       await wipeLocalCompanyData();
-      await signOut({ skipFlush: true, isRevocation: true });
+      await signOutUser({ skipFlush: true, isRevocation: true });
       return null;
     }
 

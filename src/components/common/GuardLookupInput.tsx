@@ -258,7 +258,7 @@ export function GuardLookupInput({
 
   return (
     <div className={`space-y-1 ${className}`}>
-      <label htmlFor="guard-lookup-input" className="block text-sm font-semibold text-slate-700">{label}</label>
+      <label htmlFor="guard-lookup-input" className="block text-slate-900 font-bold text-sm mb-1">{label}</label>
         <div className="relative">
           <input
             id="guard-lookup-input"
@@ -277,7 +277,7 @@ export function GuardLookupInput({
             autoCapitalize="words"
             spellCheck={false}
             autoComplete="off"
-            className="w-full min-h-[48px] rounded-2xl border border-slate-300 px-3 py-3 text-sm text-navy-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-white text-slate-900 border-2 border-slate-400 placeholder:text-slate-500 min-h-[48px] rounded-2xl px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
           />
         {selectedGuard && !disabled && !requirePin ? (
           <button

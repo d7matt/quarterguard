@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { signIn, signOut, getAuthContext, requestPasswordReset } from "../../lib/auth";
+import { signIn, signOutUser, getAuthContext, requestPasswordReset } from "../../lib/auth";
 import { isCloudConfigured } from "../../lib/supabase";
 
 export function CloudLoginModal({ onClose }: { onClose: () => void }) {
@@ -41,7 +41,7 @@ export function CloudLoginModal({ onClose }: { onClose: () => void }) {
   }
 
   async function handleSignOut() {
-    await signOut();
+    await signOutUser();
     onClose();
   }
 

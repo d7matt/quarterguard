@@ -43,7 +43,10 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
           reject(new Error("canvas context unavailable"));
           return;
         }
-        ctx.drawImage(img, 0, 0);
+        const qrSize = Math.min(canvas.width, canvas.height) * 0.8;
+        const qrX = Math.round((canvas.width - qrSize) / 2);
+        const qrY = Math.round((canvas.height - qrSize) / 2);
+        ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
         resolve(canvas.toDataURL("image/png"));
       };
       img.onerror = reject;
@@ -55,14 +58,15 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
     async (pngDataUrl: string) => {
       const fileName = `Zamu-${currentSite.gateCode}.png`;
       const base64Data = pngDataUrl.split(",")[1];
+      // Write to Documents directory for reliable access across apps
       await Filesystem.writeFile({
         path: fileName,
         data: base64Data,
-        directory: Directory.Cache,
+        directory: Directory.Documents,
       });
       const uri = await Filesystem.getUri({
         path: fileName,
-        directory: Directory.Cache,
+        directory: Directory.Documents,
       });
       await Share.share({
         title: `Gate QR - ${currentSite.name}`,
@@ -130,15 +134,40 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
         const png = await renderQrToPng();
         const fileName = `Zamu-${currentSite.gateCode}.png`;
         const base64Data = png.split(",")[1];
+        // Write to Documents directory for reliable access
         await Filesystem.writeFile({
           path: fileName,
           data: base64Data,
-          directory: Directory.Cache,
+          directory: Directory.Documents,
         });
-        alert("QR saved to device cache.");
+        // Trigger platform share or browser download
+        if (Capacitor.isNativePlatform()) {
+          const uri = await Filesystem.getUri({
+            path: fileName,
+            directory: Directory.Documents,
+          });
+          await Share.share({
+            title: `Gate QR - ${currentSite.name}`,
+            text: `Gate QR code for ${currentSite.name}`,
+            url: uri.uri,
+            dialogTitle: "Share Gate QR",
+          });
+        } else {
+          // Web fallback: download PNG
+          const a = document.createElement("a");
+          a.href = qrUrl;
+          a.download = fileName;
+          a.click();
+        }
+        alert("QR saved to device.");
         return;
       } catch (err) {
         console.warn("Save failed:", err);
+        // Web fallback: download PNG
+        const a = document.createElement("a");
+        a.href = qrUrl;
+        a.download = `Zamu-${currentSite.gateCode}.png`;
+        a.click();
         alert("Could not save QR to device.");
       }
     }
@@ -151,7 +180,7 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
   };
 
   return (
-    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       {/* Always-visible top bar (Share / Save hidden only when printing) */}
       <div className="flex items-center justify-between">
         <button onClick={onBack} className="text-sm font-medium text-slate-600 hover:text-navy-950">
@@ -160,13 +189,13 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
         <div className="flex gap-2">
           <button
             onClick={handleShare}
-            className="print:hidden rounded-lg bg-navy-950 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-navy-900"
+            className="print:hidden rounded-lg bg-navy-950 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-navy-900 min-h-[48px]"
           >
             Share QR
           </button>
           <button
             onClick={handleSave}
-            className="print:hidden rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+            className="print:hidden rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 min-h-[48px]"
           >
             Save PNG
           </button>
@@ -175,7 +204,7 @@ export function QrView({ site, onBack, onUpdate }: { site: Site; onBack: () => v
 
       <button
         onClick={handleRegenerate}
-        className="w-full rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200"
+        className="w-full rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200 min-h-[48px]"
       >
         Regenerate QR
       </button>

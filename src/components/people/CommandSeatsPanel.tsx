@@ -72,7 +72,20 @@ export function CommandSeatsPanel() {
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
+  const [createAccountModalOpen, setCreateAccountModalOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState("");
+  
+  // Create account fields
+  const [createFullName, setCreateFullName] = useState("");
+  const [createEmail, setCreateEmail] = useState("");
+  const [createPassword, setCreatePassword] = useState("");
+  const [createPhone, setCreatePhone] = useState("");
+  const [createRole, setCreateRole] = useState<Role>("GUARD");
+  const [createRegionId, setCreateRegionId] = useState(callerRegionId ?? "");
+  const [createZoneId, setCreateZoneId] = useState(callerZoneId ?? "");
+  const [createGuardId, setCreateGuardId] = useState("");
+  const [credentials, setCredentials] = useState<{ email: string; pass: string; role: string } | null>(null);
+  
   const [targetRole, setTargetRole] = useState<Role>("SUPERVISOR");
   const [targetRegionId, setTargetRegionId] = useState("");
   const [targetZoneId, setTargetZoneId] = useState("");
@@ -307,6 +320,41 @@ export function CommandSeatsPanel() {
     }
   }
 
+  async function handleCreateAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const { error } = await supabase.functions.invoke('create-company-user', {
+        body: {
+          email: createEmail,
+          password: createPassword,
+          fullName: createFullName,
+          phone: createPhone,
+          role: createRole,
+          regionId: createRegionId,
+          zoneId: createZoneId,
+          guardId: createGuardId || null,
+          canPatrol: true
+        }
+      });
+      if (error) throw new Error(error.message);
+      
+      setCredentials({ email: createEmail, pass: createPassword, role: createRole });
+      setCreateAccountModalOpen(false);
+      await loadData();
+      setBanner({ kind: "success", text: "Account created successfully." });
+    } catch (err) {
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not create account.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleRevokeSeat(member: CommandSeatMember) {
     if (!canRevokeCommandSeat(callerRole, callerRegionId, member.role, member.regionId)) {
       setBanner({
@@ -362,10 +410,19 @@ export function CommandSeatsPanel() {
         <button
           type="button"
           onClick={() => openHandoverModal()}
-          className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold min-h-[44px] hover:bg-emerald-700"
+          className="px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-semibold min-h-[44px] hover:bg-slate-200"
         >
           Promote / Hand Over Seat
         </button>
+        {isCloud && (callerRole === 'DIRECTOR' || callerRole === 'REGIONAL_MANAGER') && (
+          <button
+            type="button"
+            onClick={() => setCreateAccountModalOpen(true)}
+            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold min-h-[44px] hover:bg-emerald-700"
+          >
+            + Create Staff / Client Account
+          </button>
+        )}
       </div>
 
       {banner && (
@@ -512,6 +569,99 @@ export function CommandSeatsPanel() {
             </div>
           </section>
         </>
+      )}
+
+      {createAccountModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateAccount}
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-navy-950">Create Staff / Client Account</h3>
+                <p className="text-xs text-slate-500">
+                  Provision new user login.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateAccountModalOpen(false)}
+                className="text-slate-600 hover:text-slate-700 text-sm font-bold px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+                <input type="text" value={createFullName} onChange={(e) => setCreateFullName(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+                <input type="email" value={createEmail} onChange={(e) => setCreateEmail(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Password</label>
+                <div className="flex gap-2">
+                  <input type="text" value={createPassword} onChange={(e) => setCreatePassword(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2" required minLength={8} />
+                  <button type="button" onClick={() => setCreatePassword(Math.random().toString(36).slice(-8))} className="px-3 bg-slate-100 rounded-xl">Gen</button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Phone</label>
+                <input type="tel" value={createPhone} onChange={(e) => setCreatePhone(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2" placeholder="+256..." />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Role</label>
+                <select value={createRole} onChange={(e) => setCreateRole(e.target.value as Role)} className="w-full border border-slate-300 rounded-xl px-3 py-2">
+                  {(callerRole === 'DIRECTOR' ? ["REGIONAL_MANAGER", "MANAGER", "SUPERVISOR", "DUTY_OFFICER", "GUARD", "CLIENT"] : ["MANAGER", "SUPERVISOR", "DUTY_OFFICER", "GUARD", "CLIENT"]).map(r => <option key={r} value={r}>{roleLabel(r as Role)}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Region</label>
+                <select value={createRegionId} onChange={(e) => { setCreateRegionId(e.target.value); setCreateZoneId(""); }} disabled={callerRole === 'REGIONAL_MANAGER'} className="w-full border border-slate-300 rounded-xl px-3 py-2 disabled:bg-slate-100">
+                  {regions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </div>
+              {createRole !== 'REGIONAL_MANAGER' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Division</label>
+                  <select value={createZoneId} onChange={(e) => setCreateZoneId(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2">
+                    {zones.filter(z => z.regionId === createRegionId).map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
+                  </select>
+                </div>
+              )}
+              {createRole === 'GUARD' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Link to Guard (Optional)</label>
+                  <input type="text" value={createGuardId} onChange={(e) => setCreateGuardId(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2" placeholder="Guard ID" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCreateAccountModalOpen(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Cancel</button>
+              <button type="submit" disabled={submitting} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold">{submitting ? "Creating..." : "Create Account"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {credentials && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+            <h3 className="text-base font-bold text-navy-950">Credentials Created</h3>
+            <div className="bg-slate-50 p-3 rounded-xl text-sm font-mono space-y-1">
+              <p>Email: {credentials.email}</p>
+              <p>Pass: {credentials.pass}</p>
+              <p>Role: {roleLabel(credentials.role as Role)}</p>
+              <p>URL: https://vercel.app</p>
+            </div>
+            <button onClick={() => { navigator.clipboard.writeText(`Email: ${credentials.email}\nPass: ${credentials.pass}\nRole: ${roleLabel(credentials.role as Role)}\nURL: https://vercel.app`); setCredentials(null); }} className="w-full px-4 py-2 bg-emerald-600 text-white rounded-xl">Copy to Clipboard</button>
+          </div>
+        </div>
       )}
 
       {modalOpen && (

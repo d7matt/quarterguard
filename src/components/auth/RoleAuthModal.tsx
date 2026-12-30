@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAuthContext, setLocalRole, signOut, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role, activateDemoSandbox } from "../../lib/auth";
+import { getAuthContext, setLocalRole, signOutUser, isSupabaseAuthenticated, isLocalDemoMode, regionName, zoneName, type Role, activateDemoSandbox } from "../../lib/auth";
 import { CloudLoginModal } from "./CloudLoginModal";
 import { GuardPortal } from "../guard/GuardPortal";
 
@@ -130,7 +130,7 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
               )}
               <button
                 onClick={async () => {
-                  await signOut();
+                  await signOutUser();
                   onClose();
                 }}
                 className="flex-1 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-semibold text-xs"

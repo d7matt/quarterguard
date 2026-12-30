@@ -12,7 +12,7 @@ import { getDatabase } from "../../storage/db";
 import { FACILITY_CHECK_ITEMS, formatMaintenanceAlert, hasMaintenanceAlert } from "../../lib/facilityChecks";
 import { formatSlaBadgeLabel, formatTriggerSource } from "../../lib/rapidResponse";
 import { computeClientSecurityHealthScore } from "../../lib/riskRadar";
-import { signOut } from "../../lib/auth";
+import { signOutUser } from "../../lib/auth";
 import { getClientDeskPhone } from "../../lib/whatsapp";
 import { ScreenHeader } from "../ScreenHeader";
 
@@ -476,7 +476,7 @@ export function ClientPortal({ clientId = "c-ntinda", subState }: { clientId?: s
         />
         <button
           type="button"
-          onClick={() => { void signOut(); }}
+          onClick={() => void signOutUser()}
           className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
         >
           Sign Out

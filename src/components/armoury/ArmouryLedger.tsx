@@ -205,7 +205,7 @@ export function ArmouryLedger() {
       <div className="bg-emerald-900 text-white p-4 sm:p-6 rounded-3xl shadow-xl">
         <h3 className="text-base sm:text-lg font-bold mb-4">Issue Weapon (16:30 Shift)</h3>
         <div className="space-y-4">
-          <div>
+          <div className="bg-white p-4 rounded-2xl">
             <GuardLookupInput
               label="Guard"
               requirePin

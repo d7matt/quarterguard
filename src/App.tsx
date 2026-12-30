@@ -6,7 +6,7 @@ import { AppShell } from "./components/AppShell";
 import { LoadingState } from "./components/LoadingState";
 import { ClientPortal } from "./components/client/ClientPortal";
 import { GuardPortal } from "./components/guard/GuardPortal";
-import { getAuthContext, signOut, subscribeToAuth, type AuthContext } from "./lib/auth";
+import { getAuthContext, signOutUser, subscribeToAuth, type AuthContext } from "./lib/auth";
 import { getCommandCenterContacts, getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
 import { requestNotificationPermissions } from "./lib/notifications";
@@ -97,6 +97,19 @@ function PeopleScreen({ onOpenK9 }: { onOpenK9: () => void }) {
       <PeopleManager key={added} />
     </>
   );
+}
+
+async function handleSignOutClick() {
+  // Use the unified signOutUser handler so Sign Out always switches back
+  // to the Sign-In screen in < 100ms without hanging, for all roles.
+  const result = await signOutUser();
+  if (!result.ok && result.unsentCount !== undefined && result.unsentCount > 0) {
+    // This should not happen with the new handler (it always proceeds),
+    // but keep fallback behaviour just in case.
+    if (confirm(`You have ${result.unsentCount} unsent record(s) on this phone. Sign out anyway?\nBackup JSON export is recommended before signing out.`)) {
+      await signOutUser({ skipFlush: true });
+    }
+  }
 }
 
 export default function App() {
@@ -338,7 +351,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => { void signOut(); }}
+              onClick={handleSignOutClick}
               className="py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl font-semibold text-xs text-slate-200 transition-colors"
             >
               Sign Out

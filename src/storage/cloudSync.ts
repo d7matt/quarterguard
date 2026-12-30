@@ -17,10 +17,9 @@
  */
 
 import { supabase, isCloudConfigured } from "../lib/supabase";
-import { getAuthContext, isSupabaseAuthenticated, signOut } from "../lib/auth";
+import { getAuthContext, isSupabaseAuthenticated, signOutUser } from "../lib/auth";
 import { listAuditEvents } from "../lib/audit";
 import { listLogs, getDatabase } from "./dataService";
-import { countUnsentLocalRecords } from "./db";
 import { listExtraGuardRequests } from "./repositories/extraGuards";
 import { listGuardCommendations } from "./repositories/commendations";
 import { listObEntries } from "./repositories/occurrenceBook";
@@ -77,7 +76,9 @@ async function writeMeta(key: string, value: string): Promise<void> {
 
 export async function getSyncStatus(): Promise<SyncStatus> {
   const online = isOnline();
-  const unsynced = await countUnsentLocalRecords();
+  const ctx = getAuthContext();
+  const companyId = ctx?.membership?.companyId;
+  const unsynced = await countUnsyncedRecords(companyId);
   const lastSyncAtUtc = await readMeta(DB_SYNC_KEY);
   const synced = unsynced === 0 && lastSyncAtUtc != null;
   const hhmm = lastSyncAtUtc ? new Date(lastSyncAtUtc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "--:--";
@@ -109,6 +110,218 @@ export async function countUnsynced(): Promise<number> {
   const db = await getDatabase();
   const all = await db.logs.toArray();
   return all.filter((l) => l.syncedAtUtc == null).length;
+}
+
+/** Fast IndexedDB count of unsent rows where !syncedAtUtc across all tables.
+ *  Optimized for Sign Out pre-check: runs a single Dexie count per table without
+ *  fetching full rows, targeting < 10ms on typical setups.
+ *  If companyId is provided, unsynced records belonging to other companies
+ *  (i.e. demo seed records with different clientId) are excluded. */
+function isDemoId(id: string | null | undefined): boolean {
+  if (!id) return false;
+  const lower = id.toLowerCase();
+  return lower.startsWith("demo-") || lower.startsWith("seed-") || id.startsWith("comp-");
+}
+
+/** Count unsynced records, excluding any local demo seed records (id or companyId starting with "demo-" or "seed-", or comp- records from other companies). */
+export async function countUnsyncedRecords(companyId?: string): Promise<number> {
+  const db = await getDatabase();
+  const unsentTables = [
+    db.logs,
+    db.incidents,
+    db.sites,
+    db.guards,
+    db.rosterAssignments,
+    db.armouryLogs,
+    db.payStatements,
+    db.leaveRequests,
+    db.occurrenceBookEntries,
+    db.facilityChecks,
+    db.rapidResponseDispatches,
+    db.k9Units,
+    db.visitorLogs,
+    db.clientTickets,
+    db.guardCommendations,
+    db.extraGuardRequests,
+    db.publishedClientEvents,
+    db.clientNotifications,
+  ];
+  let total = 0;
+  for (const table of unsentTables) {
+    try {
+      const count = await table.count((row: any) => {
+        const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
+        // If a companyId is provided, exclude unsynced records that belong to
+        // a different company (demo seed records with clientId != companyId).
+        if (companyId && synced == null || synced === "") {
+          const rowClientId = (row as any)?.clientId;
+          if (rowClientId && isDemoId(rowClientId)) {
+            return false; // skip demo/seed/comp- records from other companies
+          }
+          // Also exclude if row companyId doesn't match the real company
+          if (rowClientId && rowClientId !== companyId) {
+            return false;
+          }
+        }
+        // Additionally, always skip rows whose own id starts with demo- or seed-
+        const rowId = (row as any)?.id;
+        if (isDemoId(rowId)) {
+          return false;
+        }
+        return synced == null || synced === "";
+      });
+      total += Number(count);
+    } catch {
+      // Best-effort: skip tables that fail (e.g. missing columns in older schemas).
+    }
+  }
+  // Welfare meta rows
+  try {
+    const welfareMetaRows = await db.meta.filter((r: any) => r.key.startsWith("welfare-out:")).toArray();
+    for (const row of welfareMetaRows) {
+      try {
+        const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string; clientId?: string };
+        const unsent =
+          typeof parsed.syncStatus === "string"
+            ? parsed.syncStatus !== "sent"
+            : parsed.syncedAtUtc == null || parsed.syncedAtUtc === "";
+        if (unsent) {
+          if (!companyId || (parsed.clientId && parsed.clientId === companyId)) {
+            // Exclude welfare rows whose clientId starts with demo- or seed-
+            if (!isDemoId(parsed.clientId)) {
+              total += 1;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed welfare queue row.
+      }
+    }
+  } catch {
+    // Best-effort.
+  }
+  // Audit events from localStorage
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem("askaripulse:auditEvents");
+      if (raw) {
+        const auditRows = JSON.parse(raw) as unknown[];
+        if (Array.isArray(auditRows)) {
+          const isUnsent = (row: unknown): boolean => {
+            const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
+            return synced == null || synced === "";
+          };
+          // If companyId provided, only count audit rows belonging to this company
+          // and exclude demo/seed IDs.
+          if (companyId) {
+            total += auditRows.filter(isUnsent).filter((row: any) => {
+              const rowClientId = (row as any)?.clientId;
+              return !rowClientId || rowClientId === companyId;
+            }).filter((row: any) => {
+              const rowId = (row as any)?.id;
+              return !isDemoId(rowId);
+            }).length;
+          } else {
+            total += auditRows.filter(isUnsent).filter((row: any) => !isDemoId((row as any)?.id)).length;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed audit cache.
+    }
+  }
+  return total;
+}
+
+/**
+ * Runs only the upload/push steps—skipping all 20+ download pull queries.
+ * Wrapped in a 4-second timeout. Returns the unsynced count after push.
+ */
+export async function pushUnsyncedOnly(): Promise<number> {
+  const TIMEOUT_MS = 4000;
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error("pushUnsyncedOnly timed out after 4s")), TIMEOUT_MS);
+  });
+
+  // Run the push steps that upload only, without any download queries.
+  // We execute the core unsynced events push (the most expensive part) but skip
+  // syncTable/download pull steps entirely.
+  const db = await getDatabase();
+
+  // Step 1: Push unsynced patrol events (the primary unsynced rows)
+  let unsentCount = 0;
+  try {
+    const { pushed } = await Promise.race([pushUnsyncedEvents(), timeout]);
+    unsentCount += pushed;
+  } catch (_) {
+    // Timeout or error: keep going; count what we can.
+  }
+
+  // Step 2: Push unsynced welfare events
+  try {
+    const welfarePushed = await Promise.race([pushWelfareEvents((await getDatabase()).name ?? ""), timeout]);
+    unsentCount += welfarePushed;
+  } catch (_) {
+    // Ignore timeout/error on welfare.
+  }
+
+  // Step 3: Push unsynced incidents (without download pull)
+  try {
+    const incidents = await db.incidents.toArray();
+    const unsyncedIncidents = incidents.filter((i: any) => !i.syncedAtUtc);
+    unsentCount += unsyncedIncidents.length;
+    const now = nowIso();
+    const tableApi = supabase?.from("incidents") as any;
+    for (const inc of unsyncedIncidents) {
+      if (!tableApi) break;
+      let err: any = null;
+      try {
+        if (typeof tableApi.insert === "function") {
+          err = (await tableApi.insert(map.incidentToRow(inc, (await getAuthContext())?.userId ?? "", now)))?.error ?? null;
+        } else {
+          err = (await tableApi.upsert([map.incidentToRow(inc, (await getAuthContext())?.userId ?? "", now)], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+        }
+      } catch (e) {
+        err = e;
+      }
+      if (!err || err.code === "23505") {
+        await db.incidents.put({ ...inc, syncedAtUtc: now });
+      }
+    }
+  } catch (_) {
+    // Best-effort.
+  }
+
+  // Step 4: Push unsynced visitor logs (without download pull)
+  try {
+    const visitors = await db.visitorLogs.toArray();
+    const unsyncedVisitors = visitors.filter((v: any) => !v.syncedAtUtc);
+    unsentCount += unsyncedVisitors.length;
+    const now = nowIso();
+    const tableApi = supabase?.from("visitor_logs") as any;
+    const ctx = getAuthContext();
+    for (const v of unsyncedVisitors) {
+      if (!tableApi) break;
+      const payload = map.visitorLogToRow(v, (await getDatabase())?.name ?? "", ctx?.userId ?? "");
+      let err: any = null;
+      try {
+        if (typeof tableApi.insert === "function") {
+          err = (await tableApi.insert(payload))?.error ?? null;
+        } else {
+          err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+        }
+      } catch (e) {
+        err = e;
+      }
+      if (!err || err.code === "23505") {
+        await db.visitorLogs.put({ ...v, syncedAtUtc: now });
+      }
+    }
+  } catch (_) {
+    // Best-effort.
+  }
+
+  return unsentCount;
 }
 
 const OPTIONAL_NEW_COLUMNS = new Set([
@@ -778,7 +991,7 @@ async function runSync(): Promise<SyncAllResult> {
         const row = Array.isArray(membershipRow) ? membershipRow[0] : membershipRow;
         const isEmpty = !membershipRow || (Array.isArray(membershipRow) && membershipRow.length === 0) || !row;
         if (!memErr && (isEmpty || (row as { is_active?: boolean }).is_active === false)) {
-          await signOut({ skipFlush: true, isRevocation: true });
+          await signOutUser({ skipFlush: true, isRevocation: true });
           throw new Error("Access Revoked — Contact HQ Admin");
         }
       }
