@@ -12,7 +12,6 @@ import { getSyncStatus, syncAll } from "../../storage/cloudSync";
 import { supabase, isCloudConfigured } from "../../lib/supabase";
 import { isUserCcOnAlert } from "../../lib/whatsapp";
 import { canAccessHqConsole } from "../../lib/hq";
-import { PILOT_HIDE_ARMOURY } from "../../brand";
 import { MoneyAtRiskCard } from "./MoneyAtRiskCard";
 import { RiskRadarCard } from "./RiskRadarCard";
 
@@ -227,7 +226,7 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     { title: "Rapid Response", subtitle: "Alarm & SOS SLA", badge: "Live SLA", badgeClass: "bg-rose-50 text-rose-800", tab: "rapid-response", icon: "ops" },
     { title: "K9 Dog Registry", subtitle: "Vet clearance & feed", badge: "K9 Units", badgeClass: "bg-amber-50 text-amber-900", tab: "k9-registry", icon: "shield" },
     { title: "People & Kit", subtitle: "Staff & vetting", badge: `${incompleteVetting} incomplete`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "people", icon: "people" },
-    ...(PILOT_HIDE_ARMOURY ? [] : [{ title: "Armoury", subtitle: "Weapons ledger", badge: `${weaponsOut} issued`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "armoury" as TabId, icon: "armoury" }]),
+    { title: "Armoury", subtitle: "Weapons ledger", badge: `${weaponsOut} issued`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "armoury" as TabId, icon: "armoury" },
   ];
 
   if (loading) return <div className="p-4">Loading dashboard…</div>;
@@ -379,11 +378,13 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
         guards={guards}
         onDispatched={() => void refreshDashboard()}
       />
-      <MoneyAtRiskCard 
-        rosters={rosters} 
-        contracts={contracts} 
-        invoices={invoices} 
-      />
+      { (auth?.membership?.role === 'DIRECTOR' || auth?.membership?.role === 'REGIONAL_MANAGER') && (
+        <MoneyAtRiskCard 
+          rosters={rosters} 
+          contracts={contracts} 
+          invoices={invoices} 
+        />
+      )}
       {isRiskRadarRole && (
         <RiskRadarCard
           incidents={incidents}

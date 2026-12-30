@@ -56,7 +56,7 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           Skip to content
         </a>
 
-        <header className="border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
+        <header className="border-b border-slate-200 bg-white pt-[max(env(safe-area-inset-top),24px)]">
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
             <div className="flex min-w-0 items-center gap-2">
               {onBack && (

@@ -145,13 +145,13 @@ export function RoleAuthModal({ onClose }: { onClose: () => void }) {
               onClick={() => setMode("cloud")}
               className="w-full py-3 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-md hover:bg-navy-900 flex items-center justify-center gap-2"
             >
-              <span>☁️</span> Cloud Sign In (Supabase)
+              <span>☁️</span> Management, Supervisor &amp; Client Sign-In
             </button>
             <button
               onClick={() => setMode("guard")}
               className="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-md hover:bg-emerald-700 flex items-center justify-center gap-2"
             >
-              <span>🛡️</span> Guard / Supervisor PIN Login
+              <span>🛡️</span> Guard / Askari PIN Login
             </button>
             {import.meta.env.VITE_ENABLE_DEMO_SANDBOX === 'true' && (
             <button

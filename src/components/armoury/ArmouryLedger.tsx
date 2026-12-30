@@ -54,10 +54,31 @@ export function ArmouryLedger() {
       return;
     }
 
+    // M4: Derive latest record per weaponSerial
+    const logs = await listArmouryLogs();
+    const latestMap = new Map<string, ArmouryLog>();
+    for (const entry of logs) {
+      const prev = latestMap.get(entry.weaponSerial.trim().toLowerCase());
+      if (!prev || new Date(entry.issuedAtUtc).getTime() >= new Date(prev.issuedAtUtc).getTime()) {
+        latestMap.set(entry.weaponSerial.trim().toLowerCase(), entry);
+      }
+    }
+    const latestEntry = latestMap.get(serial.trim().toLowerCase());
+    if (latestEntry) {
+      if (latestEntry.status === 'ISSUED' || latestEntry.status === 'OVERDUE') {
+        alert(`Weapon ${serial} is currently ISSUED and must be returned first`);
+        return;
+      }
+      if (latestEntry.assetLocked) {
+        alert(`Weapon ${serial} is LOCKED (Lost/Stolen) and cannot be reissued`);
+        return;
+      }
+    }
+
     await createArmouryLog({
       guardId: selectedGuardId,
       siteId: selectedSiteId,
-      weaponSerial: serial,
+      weaponSerial: serial.trim(),
       roundsIssued: rounds,
       issuedAtUtc: nowIso(),
       status: 'ISSUED',
@@ -70,6 +91,10 @@ export function ArmouryLedger() {
   }
 
   async function handleReturn(log: ArmouryLog, returnedRounds: number) {
+    if (!Number.isInteger(returnedRounds) || returnedRounds < 0) {
+      alert("Please enter a valid non-negative integer for returned rounds.");
+      return;
+    }
     const status = returnedRounds === log.roundsIssued ? 'RETURNED' : 'DISCREPANCY';
     await createArmouryLog({
       guardId: log.guardId,

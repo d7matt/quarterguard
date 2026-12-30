@@ -9,6 +9,7 @@ import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, signOut, subscribeToAuth, type AuthContext } from "./lib/auth";
 import { getCommandCenterContacts, getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
+import { requestNotificationPermissions } from "./lib/notifications";
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { Dashboard } from "./components/dashboard/Dashboard";
@@ -129,6 +130,13 @@ export default function App() {
   }, [refreshSubscription, auth]);
 
   useEffect(() => subscribeToAuth(setAuth), []);
+
+  // Request notification permissions and set up local notifications after login.
+  useEffect(() => {
+    if (auth?.membership) {
+      void requestNotificationPermissions();
+    }
+  }, [auth]);
 
   // Send queued records again when signal returns or the app comes back to the front.
   useEffect(() => registerSyncTriggers(() => {
@@ -457,7 +465,7 @@ export default function App() {
   return (
     <ErrorBoundary onReload={() => window.location.reload()}>
       <AppShell activeTab={activeTab} onNavigate={handleNavigate} onBack={activeTab !== "dashboard" ? goBack : undefined}>
-        <div className="space-y-4">
+        <div className="space-y-4 pb-24">
           {screen}
           <CommandCenterDrawer
             open={showCommandDrawer}

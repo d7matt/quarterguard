@@ -1217,6 +1217,7 @@ async function runSync(): Promise<SyncAllResult> {
         if (typeof localStorage !== "undefined") {
           if (cc.commandCenterPhone2) localStorage.setItem("zamu_command_center_phone_2", cc.commandCenterPhone2.trim().replace(/\s+/g, ""));
           if (cc.commandCenterPhone3) localStorage.setItem("zamu_command_center_phone_3", cc.commandCenterPhone3.trim().replace(/\s+/g, ""));
+          if (cc.dutyOfficerPhone) localStorage.setItem("zamu_cached_duty_phone", cc.dutyOfficerPhone.trim().replace(/\s+/g, ""));
         }
       }
     });

@@ -50,6 +50,7 @@ export function GuardPortal({ onExit }: { onExit: () => void }) {
   const [assignedSite, setAssignedSite] = useState<Site | null>(null);
   const [selectedGuard, setSelectedGuard] = useState<Guard | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [statement, setStatement] = useState<any>(null);
   const [payStatements, setPayStatements] = useState<PayStatement[]>([]);

@@ -9,7 +9,7 @@ export const brand = {
 } as const;
 
 /** Pilot-mode flag: hide Armoury card until legal/custody sign-off. */
-export const PILOT_HIDE_ARMOURY = true;
+export const PILOT_HIDE_ARMOURY = false;
 
 export const theme = {
   navy: "#08233f",

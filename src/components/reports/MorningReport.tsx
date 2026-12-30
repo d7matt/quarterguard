@@ -227,7 +227,7 @@ export function MorningReport({ subState, unpaidBalance }: MorningReportProps) {
   if (loading) return <div className="p-4">Loading report…</div>;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24">
       <ScreenHeader
         title="Morning & Shift Reports"
         description="Two-tier reports: Director Report (Internal, Exception-First) and Client Report (External, Strictly Sanitized)."

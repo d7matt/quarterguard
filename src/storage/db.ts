@@ -7,8 +7,6 @@ import type { AppMetaRecord, CheckInLog, Guard, Site, RosterAssignment, Structur
 
 const DB_NAME = "askaripulse";
 
-const DB_VERSION = 14;
-
 class AskariPulseDb extends Dexie {
   sites!: Table<Site, string>;
   guards!: Table<Guard, string>;
@@ -177,7 +175,7 @@ class AskariPulseDb extends Dexie {
       facilityChecks: "id, siteId, clientId, publishedToClient, checkedAtUtc",
       meta: "key",
     });
-    this.version(DB_VERSION).stores({
+    this.version(14).stores({
       sites: "id, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId",
       guards: "id, active, badgeForceId, role, policeVettingStatus, regionId, zoneId",
       logs: "id, siteId, guardId, timestampUtc, status, sequenceNumber",
@@ -203,6 +201,7 @@ class AskariPulseDb extends Dexie {
       k9Units: "id, companyId, dogCode, assignedHandlerId, assignedSiteId, vetClearanceStatus, isActive",
       meta: "key",
     });
+    this.version(15).stores({ sites: "id, clientId, active, clientName, name, areaZone, checkInIntervalMinutes, gateCode, regionId, zoneId" });
   }
 }
 
