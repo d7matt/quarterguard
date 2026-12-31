@@ -425,6 +425,23 @@ export async function countUnsentLocalRecords(companyId?: string): Promise<numbe
  */
 export async function wipeLocalCompanyData(realCompanyId?: string): Promise<void> {
   const db = await initDatabase();
+  // Before clearing, preserve the device sequence counter and reset deviceId
+  // so patrol numbering never restarts at 1 under an old deviceId.
+  if (typeof localStorage !== "undefined") {
+    // Read current patrol seq cursor before wipe
+    const companyId = realCompanyId || (typeof localStorage !== "undefined" ? localStorage.getItem("zamu_cloud_auth_company") : null);
+    if (companyId) {
+      const seqKey = `zamu_last_patrol_seq:${companyId}`;
+      const currentSeq = localStorage.getItem(seqKey);
+      if (currentSeq !== null) {
+        // Preserve the last known sequence counter; it will be reused when the
+        // same deviceId re-authenticates. On a fresh deviceId, it naturally resets.
+        localStorage.setItem(seqKey, currentSeq);
+      }
+      // Clear the deviceId so a fresh UUID is generated on next sign-in
+      localStorage.removeItem("zamu_device_id");
+    }
+  }
   await Promise.all(db.tables.map((t) => t.clear()));
   if (typeof localStorage !== "undefined") {
     localStorage.removeItem("askaripulse:auditEvents");

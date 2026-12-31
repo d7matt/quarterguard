@@ -322,9 +322,8 @@ export async function signOutUser(opts?: {
       localStorage.removeItem("zamu_cloud_auth_email");
       localStorage.removeItem("zamu_cloud_auth_platform_admin");
     }
-    try {
-      await wipeLocalCompanyData(companyId);
-    } catch {}
+    // DO NOT call wipeLocalCompanyData when there are no unsent records and user chooses pure sign-out.
+    // Only wipe on revocation path.
     clearLocalRole();
     clearCloudAuthContext();
     current = null;
@@ -338,9 +337,6 @@ export async function signOutUser(opts?: {
   // Use a simple inline confirm with two actions.
   if (typeof window !== "undefined") {
     const result = await new Promise<{ action: string }>((resolve) => {
-      // Render a modal dialog inline - we'll use confirm with custom message
-      // but since we need two buttons, we'll do it via a prompt-style approach.
-      // For now, show a combined confirm and let the caller decide.
       const ok = window.confirm(
         `You have ${unsentRealCount} unsent record(s) on this phone.\n\n` +
         "1. Sync & Sign Out (3s max) — will try to push records then sign out.\n" +
@@ -360,6 +356,15 @@ export async function signOutUser(opts?: {
         } catch {}
       }
       // Now proceed to sign out (fire-and-forget network).
+      // IMPORTANT: Only sign out if all unsent records were successfully synced.
+      // If pushUnsyncedOnly left unsent records, abort sign-out and keep records intact.
+      const postSyncUnsents = await countUnsyncedRecords(companyId);
+      if (postSyncUnsents > 0) {
+        // Sync failed or records remain — abort sign-out, keep all unsent records intact.
+        // Do NOT call wipeLocalCompanyData(); do NOT clear auth state.
+        // Just return success with the unsent count so the UI can re-prompt later.
+        return { ok: true, unsentCount: postSyncUnsents };
+      }
       if (supabase) {
         const signOutTimeout = new Promise<void>((_, reject) => {
           setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
@@ -391,7 +396,7 @@ export async function signOutUser(opts?: {
           }
         } catch {}
       }
-      // Now sign out immediately (force).
+      // Now sign out immediately (force) — this path wipes everything.
       if (supabase) {
         const signOutTimeout = new Promise<void>((_, reject) => {
           setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);

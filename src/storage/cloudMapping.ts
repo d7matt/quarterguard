@@ -81,24 +81,29 @@ export const siteFromRow = (r: Row, old?: Site): Site => ({
   schemaVersion: old?.schemaVersion ?? 1,
 });
 
-export const guardToRow = (g: Guard, companyId: string): Row => ({
-  id: g.id,
-  company_id: companyId,
-  region_id: uuidOrNull(g.regionId),
-  zone_id: uuidOrNull(g.zoneId),
-  full_name: g.name,
-  force_number: g.badgeForceId,
-  role: g.role,
-  specialization: g.specialization ?? null,
-  career_rank: g.careerRank ?? null,
-  police_vetting_status: g.policeVettingStatus ?? "PENDING",
-  vetting_expiry_date: g.vettingExpiryDate || null,
-  issued_kit: g.issuedKit ?? [],
-  standby_available: g.standbyAvailable ?? false,
-  personal_phone: g.personalPhone ?? null,
-  is_active: g.active,
-  updated_at: g.updatedAt,
-});
+export const guardToRow = (g: Guard, companyId: string): Row => {
+  // Blocker #5: Always default careerRank to 'ASKARI' (never empty "") when
+  // creating/upserting a guard, so the server never sees a NULL/empty career_rank.
+  const careerRank = g.careerRank ?? "ASKARI";
+  return {
+    id: g.id,
+    company_id: companyId,
+    region_id: uuidOrNull(g.regionId),
+    zone_id: uuidOrNull(g.zoneId),
+    full_name: g.name,
+    force_number: g.badgeForceId,
+    role: g.role,
+    specialization: g.specialization ?? null,
+    career_rank: careerRank,
+    police_vetting_status: g.policeVettingStatus ?? "PENDING",
+    vetting_expiry_date: g.vettingExpiryDate || null,
+    issued_kit: g.issuedKit ?? [],
+    standby_available: g.standbyAvailable ?? false,
+    personal_phone: g.personalPhone ?? null,
+    is_active: g.active,
+    updated_at: g.updatedAt,
+  };
+};
 
 export const guardFromRow = (r: Row, old?: Guard): Guard => ({
   ...old,
@@ -124,7 +129,7 @@ export const guardFromRow = (r: Row, old?: Guard): Guard => ({
       : typeof r.standby_available === "boolean"
         ? r.standby_available
         : old?.standbyAvailable ?? false,
-  careerRank: r.career_rank ?? old?.careerRank ?? "PROBATIONARY",
+  careerRank: r.career_rank ?? old?.careerRank ?? "ASKARI",
   completedDrillsCount:
     typeof r.completed_drills_count === "number"
       ? r.completed_drills_count

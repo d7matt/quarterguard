@@ -266,10 +266,19 @@ export function PatrolCheckIn({
   }
 
   async function findSiteByGateCodeOrQr(codeOrQr: string, rawCode: string): Promise<Site | undefined> {
-    const localMatch = sites.find((s) => s.gateCode && s.gateCode === rawCode);
+    // Blocker #4: First match the scanned code against all local assigned sites
+    // (gateCode or QR code match). This allows scanning the 7th+ site in a guard's
+    // roster or scanning offline to match accurately in 1 step without triggering
+    // false verify_site_gate_code lockouts.
+    const localMatch = sites.find(
+      (s) => (s.gateCode && s.gateCode === rawCode) || (s.qrCode && s.qrCode === rawCode)
+    );
     if (localMatch) return localMatch;
 
-    const sitesWithoutCode = sites.filter((s) => !s.gateCode);
+    // If no local match, fall back to remote verification (only if online)
+    if (!isOnline()) return undefined;
+
+    const sitesWithoutCode = sites.filter((s) => !(s.gateCode && s.gateCode === rawCode) && !(s.qrCode && s.qrCode === rawCode));
     if (sitesWithoutCode.length === 0) return undefined;
 
     if (selectedSiteId) {

@@ -425,52 +425,89 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
 
   const failed = new Map<string, string>();
   if (m.role === "GUARD") {
-    // GUARD role inserts into patrol_events use plain .insert() and treat 23505 duplicate key as already-synced success.
+    // GUARD role: use server-side submit_patrol_event RPC so QR scans / SOS upload
+    // cleanly through the gate-code / pin-verified validation layer.
     const insertOne = async (row: Record<string, any>): Promise<any> => {
       try {
-        const res = await (supabase!.from("patrol_events") as any).insert(row);
+        const res = await supabase!.rpc("submit_patrol_event", {
+          p_gate_code_or_qr: row.gate_code_or_qr ?? "",
+          p_pin_verified: row.pin_verified ?? false,
+        });
         return res?.error ?? null;
       } catch (e) {
         return e;
       }
     };
-    const batchInsert = async (): Promise<any> => {
-      try {
-        const tableApi = supabase!.from("patrol_events") as any;
-        if (typeof tableApi.insert === "function") {
-          const res = await tableApi.insert(rows);
-          return res?.error ?? null;
+    // Push each row individually through the RPC for idempotency and gate-code validation.
+    // This also ensures 23505 duplicates are handled server-side.
+    for (const row of rows) {
+      const err = await insertOne(row);
+      if (err) {
+        // If the RPC returns a 23505-like duplicate error, treat it as success (already synced).
+        const errMsg = String(err?.message ?? err ?? "");
+        if (errMsg.includes("23505") || errMsg.includes("duplicate key") || errMsg.includes("already exists")) {
+          // Server says it's already synced — mark locally as synced.
+          continue;
         }
-        return (await tableApi.upsert(rows, { onConflict: "event_id", ignoreDuplicates: true }))?.error ?? null;
-      } catch (e) {
-        return e;
-      }
-    };
-    const error = await batchInsert();
-    if (error) {
-      if (rows.length > 1) {
-        for (const row of rows) {
-          const rowError = await insertOne(row);
-          if (rowError && rowError.code !== "23505") {
-            failed.set(row.event_id, rowError.message || String(rowError));
-          }
-        }
-      } else if (error.code !== "23505") {
-        failed.set(rows[0].event_id, error.message || String(error));
+        failed.set(row.event_id, errMsg || String(err));
+      } else {
+        // Successfully uploaded; mark locally as synced.
       }
     }
   } else {
+    // Non-GUARD roles use the standard upsert path with event_id conflict handling.
     const upsertFailed = await upsertRows("patrol_events", rows, { onConflict: "event_id", ignoreDuplicates: true });
     for (const [k, v] of upsertFailed.entries()) failed.set(k, v);
   }
 
+  // Post-sync 23505 dedup check: for any rows where the upsert/RPC may have silently
+  // treated a duplicate as success, verify the event_id actually exists on the server
+  // before marking the local row as synced. This prevents phantom "synced" rows
+  // when the server rejected the row but the local count still shows unsent.
   const db = await getDatabase();
   const now = nowIso();
   for (const l of unsynced) {
-    const error = failed.get(l.id);
-    await db.logs.update(l.id, (error
-      ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: error, syncedAtUtc: null }
-      : { syncedAtUtc: now, retryCount: 0, lastSyncError: null }) as any);
+    const existingError = failed.get(l.id);
+    // If we already have an error from the RPC path, keep it.
+    if (existingError && m.role !== "GUARD") {
+      await db.logs.update(l.id, (error
+        ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: error, syncedAtUtc: null }
+        : { syncedAtUtc: now, retryCount: 0, lastSyncError: null }) as any);
+      continue;
+    }
+    // For GUARD role using the RPC path, or for any row where we need to verify 23505 handling:
+    // Query the server patrol_events by event_id to confirm the exact event exists.
+    // We do a lightweight check: attempt to fetch the event; if it exists, treat as synced.
+    // This is best-effort and only runs when the server might have 23505 behavior.
+    try {
+      const { data, error } = await supabase!
+        .from("patrol_events")
+        .select("event_id")
+        .eq("event_id", l.id)
+        .eq("company_id", m.companyId)
+        .maybeSingle();
+      if (error) {
+        // Server query failed — keep the error state and retry later.
+        await db.logs.update(l.id, (error
+          ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: error.message || String(error), syncedAtUtc: null }
+          : { syncedAtUtc: now, retryCount: 0, lastSyncError: null }) as any);
+        continue;
+      }
+      if (data) {
+        // Server has this event_id → treat as successfully synced.
+        await db.logs.update(l.id, { syncedAtUtc: now, retryCount: 0, lastSyncError: null } as any);
+        // Remove any prior error entry for this event_id since it's now confirmed synced.
+        failed.delete(l.id);
+      } else {
+        // Server does NOT have this event_id — keep it unsent and increment retry.
+        await db.logs.update(l.id, (error
+          ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: existingError || "event_id not found on server", syncedAtUtc: null }
+          : { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: "event_id not found on server", syncedAtUtc: null }) as any);
+      }
+    } catch (e) {
+      // Network/error — best-effort: keep row unsent and retry later.
+      await db.logs.update(l.id, { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: String(e), syncedAtUtc: null } as any);
+    }
   }
   return { pushed: unsynced.length - failed.size, failed: failed.size };
 }
