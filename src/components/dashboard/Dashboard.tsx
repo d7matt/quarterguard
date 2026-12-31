@@ -132,17 +132,87 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
     }
   };
 
+  const refreshDashboardSilent = async () => {
+    // Minimal silent refresh: only update unsent count and last sync time
+    // without re-fetching all dashboard data, preventing scroll jump on home screen.
+    void getSyncStatus()
+      .then((status) => {
+        setUnsentCount(status.queued);
+        setLastSyncAtUtc(status.lastSyncAtUtc);
+      })
+      .catch(() => {});
+  };
+      listSites(),
+      listLogs(),
+      listGuards(),
+      listIncidents(),
+      listArmouryLogs(),
+      listRosterAssignments(),
+      listClientContracts(),
+      listClientInvoices(),
+      listCompanySubscriptions(),
+      listExtraGuardRequests(),
+    ]);
+    setSites(s);
+    setLogs(l);
+    setGuards(g);
+    setIncidents(i);
+    setArmoury(a);
+    setRosters(r);
+    setContracts(c);
+    setInvoices(inv);
+    setSubscriptions(sub);
+    setExtraGuardRequests(egr);
+    setLoading(false);
+
+    void getSyncStatus()
+      .then((status) => {
+        setUnsentCount(status.queued);
+        setLastSyncAtUtc(status.lastSyncAtUtc);
+      })
+      .catch(() => {});
+
+    if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
+      void (async () => {
+        try {
+          const { data: annData, error: annErr } = await supabase!
+            .from("platform_announcements")
+            .select("*")
+            .order("created_at_utc", { ascending: false })
+            .limit(5);
+          if (!annErr && Array.isArray(annData)) {
+            setAnnouncements(
+              annData
+                .map((a: any) => ({
+                  id: String(a.id),
+                  title: String(a.title ?? ""),
+                  message: String(a.message ?? ""),
+                  active: Boolean(a.active ?? a.is_active ?? false),
+                  createdAtUtc: String(a.created_at ?? new Date().toISOString()),
+                }))
+                .filter((a) => a.active),
+            );
+          }
+        } catch {
+          // Non-fatal: announcements table may not exist or device may be offline.
+        }
+      })();
+    }
+  };
+
   useEffect(() => {
     setLoading(true);
     void refreshDashboard();
     // Poll/sync every 20 seconds while active on the Command Hub so incoming SOS alerts appear automatically.
+    // silent: true ensures state updates in-place without toggling loading spinner or unmounting/remounting the dashboard DOM tree,
+    // preventing the home dashboard from jumping back to top during background polling.
     const interval = window.setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (isSupabaseAuthenticated() && isCloudConfigured() && navigator.onLine !== false) {
-        void syncAll()
+        void syncAll({ silent: true })
           .catch(() => {})
           .finally(() => {
-            void refreshDashboard();
+            void refreshDashboardSilent();
           });
       } else {
         void refreshDashboard();

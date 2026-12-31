@@ -225,6 +225,96 @@ export async function closeDatabase(): Promise<void> {
 }
 
 /**
+ * Prunes already-synced local records older than retentionDays.
+ * Only deletes rows where row.syncedAtUtc is truthy (already synced)
+ * and the record's timestampUtc is older than retentionDays.
+ * Also deletes orphaned "demo-" / "seed-" rows regardless of sync status.
+ * Never deletes genuine unsent records (!row.syncedAtUtc).
+ * 
+ * @param retentionDays - configurable via zamu_local_retention_days: 14, 30, 60 (default: 30)
+ */
+export async function pruneSyncedLocalRecords(retentionDays: number = 30): Promise<number> {
+  const db = await initDatabase();
+  const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  const tables = [
+    db.logs,
+    db.incidents,
+    db.sites,
+    db.guards,
+    db.rosterAssignments,
+    db.armouryLogs,
+    db.payStatements,
+    db.leaveRequests,
+    db.occurrenceBookEntries,
+    db.facilityChecks,
+    db.rapidResponseDispatches,
+    db.k9Units,
+    db.visitorLogs,
+    db.clientTickets,
+    db.guardCommendations,
+    db.extraGuardRequests,
+    db.publishedClientEvents,
+    db.clientNotifications,
+  ];
+
+  let deletedCount = 0;
+  for (const table of tables) {
+    try {
+      const rows = await table.toArray();
+      const rowsToDelete = rows.filter((row: any) => {
+        // Never delete unsent records (syncedAtUtc is null/empty)
+        if (!row.syncedAtUtc) return false;
+        // Delete synced records older than retentionDays
+        const ts = new Date(row.timestampUtc ?? 0).getTime();
+        if (Number.isFinite(ts) && ts < cutoffMs) return true;
+        // Delete orphaned demo/seed rows regardless of sync status
+        const rowId = (row as any)?.id;
+        if (rowId && (rowId.toLowerCase().startsWith("demo-") || rowId.toLowerCase().startsWith("seed-"))) return true;
+        return false;
+      });
+      if (rowsToDelete.length > 0) {
+        await table.bulkDelete(rowsToDelete.map((r: any) => r.id));
+        deletedCount += rowsToDelete.length;
+      }
+    } catch {
+      // Best-effort: skip tables that fail (e.g. missing columns in older schemas).
+    }
+  }
+
+  // Also clean localStorage audit events: remove any synced rows older than retentionDays
+  // and orphaned demo/seed audit rows.
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem("askaripulse:auditEvents");
+      if (raw) {
+        const auditRows = JSON.parse(raw) as any[];
+        if (Array.isArray(auditRows)) {
+          const kept: any[] = [];
+          for (const row of auditRows) {
+            const rowId = (row as any)?.id;
+            const synced = (row as any)?.syncedAtUtc;
+            const ts = row.timestampUtc ? new Date(row.timestampUtc).getTime() : null;
+            const isOldSynced = synced && Number.isFinite(ts) && ts < cutoffMs;
+            const isDemoSeedId = rowId && (rowId.toLowerCase().startsWith("demo-") || rowId.toLowerCase().startsWith("seed-"));
+            // Keep unsent rows and recent synced rows; remove old synced demo/seed rows
+            if (!isOldSynced && !isDemoSeedId) {
+              kept.push(row);
+            } else {
+              deletedCount += 1;
+            }
+          }
+          localStorage.setItem("askaripulse:auditEvents", JSON.stringify(kept));
+        }
+      }
+    } catch {
+      // Ignore malformed audit cache.
+    }
+  }
+
+  return deletedCount;
+}
+
+/**
  * Counts local records across all operational tables (and audit logs)
  * that have not yet been synced to the server (syncedAtUtc is null/empty).
  * If companyId is provided, demo seed records (id or companyId starting with

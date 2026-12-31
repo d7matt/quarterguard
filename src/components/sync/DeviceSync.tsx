@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listSites, listGuards, resetAll, seedExecutiveDemo } from "../../storage/dataService";
+import { listSites, listGuards, resetAll, seedExecutiveDemo, getDatabase } from "../../storage/dataService";
 import { isSupabaseAuthenticated } from "../../lib/auth";
 import { listPinnedDevices, pinDeviceKey, parseApEnrol, exportAskariSetup, serializeAskariSetup, generateDeviceKeypair, loadDeviceMetadata, saveDeviceMetadata, deserializeAskariSetup } from "../../lib/enrolment";
 import { shiftExportFilename } from "../../lib/shiftExport";
@@ -8,6 +8,8 @@ import { mergeShiftFiles } from "../../lib/shiftMerge";
 import { genesisHash } from "../../lib/hash";
 import { renderQrDataUrl } from "../../lib/qr";
 import { CommandCenterSettings } from "../sites/CommandCenterSettings";
+import { setOpsManagerPhone, setClientDeskPhone } from "../../lib/whatsapp";
+import { pruneSyncedLocalRecords } from "../../storage/db";
 import type { Site, Guard } from "../../types/domain";
 
 export function DeviceSync() {
@@ -22,6 +24,8 @@ export function DeviceSync() {
   const [privateKey, setPrivateKey] = useState<CryptoKey | null>(null);
   const [companyId, setCompanyId] = useState("comp-demo");
   const [companyName, setCompanyName] = useState("QuarterGuard Demo");
+  const [retentionDays, setRetentionDays] = useState(30);
+  const [dutyOfficerPhone, setDutyOfficerPhone] = useState(getOpsManagerPhone() || "");
 
   useEffect(() => {
     (async () => {
@@ -158,7 +162,78 @@ export function DeviceSync() {
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
             <input value={companyName} onChange={e => setCompanyName(e.target.value)} className="w-full rounded-2xl border px-3 py-2" placeholder="Company name" />
             <input value={companyId} onChange={e => setCompanyId(e.target.value)} className="w-full rounded-2xl border px-3 py-2" placeholder="Company ID" />
-            <button onClick={handleExportSetup} className="w-full rounded-2xl bg-emerald-600 text-white py-2 font-semibold">Export zamu_setup.json</button>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-navy-950">Duty Officer Phone</label>
+              <input
+                value={dutyOfficerPhone}
+                onChange={e => setDutyOfficerPhone(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2"
+                placeholder="+256 7XXXXXXXX"
+                disabled={signingOut}
+              />
+              <small className="text-xs text-slate-500">SOS alerts and WhatsApp commands use this number</small>
+            </div>
+            <button
+              onClick={async () => {
+                if (signingOut) return;
+                setSigningOut(true);
+                try {
+                  await setOpsManagerPhone(dutyOfficerPhone);
+                  alert("Duty Officer phone updated successfully.");
+                } catch {
+                  alert("Failed to update duty officer phone.");
+                }
+                setSigningOut(false);
+              }}
+              className="w-full rounded-2xl bg-navy-900 text-white py-2 font-semibold shadow-sm hover:bg-navy-800 transition-colors"
+            >
+              Save Duty Officer Phone
+            </button>
+            <button
+              onClick={async () => {
+                if (signingOut) return;
+                setSigningOut(true);
+                try {
+                  await setClientDeskPhone(dutyOfficerPhone);
+                  alert("Client Desk Phone updated successfully.");
+                } catch {
+                  alert("Failed to update client desk phone.");
+                }
+                setSigningOut(false);
+              }}
+              className="w-full rounded-2xl bg-emerald-600 text-white py-2 font-semibold shadow-sm hover:bg-emerald-500 transition-colors"
+            >
+              Save Client Desk Phone
+            </button>
+          </div>
+
+          <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
+            <p className="font-semibold text-navy-950">Auto-Prune Synced Cache Older Than:</p>
+            <select
+              value={retentionDays}
+              onChange={e => setRetentionDays(Number(e.target.value))}
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+            >
+              <option value={14}>14 Days</option>
+              <option value={30} selected>30 Days</option>
+              <option value={60}>60 Days</option>
+            </select>
+            <button
+              onClick={async () => {
+                if (signingOut) return;
+                setSigningOut(true);
+                try {
+                  const deleted = await pruneSyncedLocalRecords(retentionDays);
+                  alert(`Pruned ${deleted} synced records older than ${retentionDays} days.`);
+                } catch {
+                  alert("Failed to prune synced records.");
+                }
+                setSigningOut(false);
+              }}
+              className="w-full rounded-2xl bg-amber-600 text-white py-2 font-semibold shadow-sm hover:bg-amber-500 transition-colors"
+            >
+              Prune Now
+            </button>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
@@ -187,7 +262,176 @@ export function DeviceSync() {
             )}
           </div>
         </div>
-      )}
+      )
+
+      {/* Unsent Outbox Queue Breakdown */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
+        <p className="font-semibold text-navy-950">Unsent Outbox Queue</p>
+        <div className="h-64 overflow-y-auto space-y-2">
+          {(() => {
+            const db = getDatabase();
+            const unsentTables = [
+              "logs",
+              "incidents",
+              "sites",
+              "guards",
+              "rosterAssignments",
+              "armouryLogs",
+              "payStatements",
+              "leaveRequests",
+              "occurrenceBookEntries",
+              "facilityChecks",
+              "rapidResponseDispatches",
+              "k9Units",
+              "visitorLogs",
+              "clientTickets",
+              "guardCommendations",
+              "extraGuardRequests",
+              "publishedClientEvents",
+              "clientNotifications",
+            ];
+            return (
+              <div className="space-y-1 text-sm">
+                {async () => {
+                  const counts: Record<string, number> = {};
+                  for (const table of unsentTables) {
+                    try {
+                      const tbl = db[table as keyof Dexie];
+                      if (tbl) {
+                        const count = await tbl.count((row: any) => !row.syncedAtUtc);
+                        if (count > 0) {
+                          counts[table] = count;
+                        }
+                      }
+                    } catch {}
+                  }
+                  // Also check welfare meta rows
+                  try {
+                    const welfareRows = await db.meta.filter((r: any) => r.key.startsWith("welfare-out:")).toArray();
+                    let welfareCount = 0;
+                    for (const row of welfareRows) {
+                      try {
+                        const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string };
+                        const unsent =
+                          typeof parsed.syncStatus === "string"
+                            ? parsed.syncStatus !== "sent"
+                            : parsed.syncedAtUtc == null || parsed.syncedAtUtc === "";
+                        if (unsent) welfareCount += 1;
+                      } catch {}
+                    }
+                    if (welfareCount > 0) counts["welfare"] = welfareCount;
+                  } catch {}
+                  // Also check audit events
+                  if (typeof localStorage !== "undefined") {
+                    try {
+                      const raw = localStorage.getItem("askaripulse:auditEvents");
+                      if (raw) {
+                        const auditRows = JSON.parse(raw) as any[];
+                        if (Array.isArray(auditRows)) {
+                          const unsentAudit = auditRows.filter((r: any) => !(r as any)?.syncedAtUtc);
+                          if (unsentAudit.length > 0) counts["audit"] = unsentAudit.length;
+                        }
+                      }
+                    } catch {}
+                  }
+                  // Render the counts
+                  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+                  if (Object.keys(counts).length === 0) {
+                    return <p className="text-slate-500">No unsent records.</p>;
+                  }
+                  return (
+                    <div>
+                      <p className="font-medium">Total unsent: {total}</p>
+                      {Object.entries(counts).map(([table, count]) => (
+                        <div key={table} className="flex justify-between text-slate-600">
+                          <span>{table}</span>
+                          <span>{count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }()}
+              </div>
+            );
+          })()}
+        </div>
+        <div className="mt-3 space-y-2">
+          <button
+            onClick={async () => {
+              if (signingOut) return;
+              setSigningOut(true);
+              try {
+                // Retry upload - just trigger syncNow
+                const { pushed } = await (await import("../../storage/cloudSync")).syncNow();
+                alert(`Retry Upload: ${pushed} records re-attempted.`);
+              } catch {
+                alert("Retry upload failed.");
+              }
+              setSigningOut(false);
+            }}
+            className="flex-1 rounded-2xl bg-emerald-600 text-white py-2 font-semibold shadow-sm hover:bg-emerald-500 transition-colors">
+            Retry Upload Now
+          </button>
+          <button
+            onClick={async () => {
+              if (signingOut) return;
+              setSigningOut(true);
+              try {
+                const db = await getDatabase();
+                const setup = await exportAskariSetup(companyName, companyId, await db.sites.toArray(), await db.guards.toArray());
+                await shareOrDownloadText("zamu-unsent-queue-backup.json", JSON.stringify(setup, null, 2), "application/json", "Export Backup JSON");
+                alert("Backup JSON exported.");
+              } catch {
+                alert("Failed to export backup.");
+              }
+              setSigningOut(false);
+            }}
+            className="flex-1 rounded-2xl bg-navy-950 text-white py-2 font-semibold shadow-sm hover:bg-navy-900 transition-colors">
+            Export Backup JSON
+          </button>
+          <button
+            onClick={async () => {
+              if (signingOut) return;
+              setSigningOut(true);
+              try {
+                // Clear stuck rows - delete unsynced records
+                const db = await getDatabase();
+                const unsentTables = [
+                  "logs", "incidents", "sites", "guards", "rosterAssignments",
+                  "armouryLogs", "payStatements", "leaveRequests", "occurrenceBookEntries",
+                  "facilityChecks", "rapidResponseDispatches", "k9Units", "visitorLogs",
+                  "clientTickets", "guardCommendations", "extraGuardRequests",
+                  "publishedClientEvents", "clientNotifications",
+                ];
+                for (const table of unsentTables) {
+                  try {
+                    const tbl = db[table as keyof Dexie];
+                    if (tbl) {
+                      const rows = await tbl.toArray();
+                      const unsent = rows.filter((row: any) => !row.syncedAtUtc);
+                      if (unsent.length > 0) {
+                        await tbl.bulkDelete(unsent.map((r: any) => r.id));
+                      }
+                    }
+                  } catch {}
+                }
+                // Also clear audit events
+                if (typeof localStorage !== "undefined") {
+                  localStorage.removeItem("askaripulse:auditEvents");
+                }
+                alert("Stuck rows cleared.");
+              } catch {
+                alert("Failed to clear stuck rows.");
+              }
+              setSigningOut(false);
+            }}
+            className="flex-1 rounded-2xl border border-red-300 text-red-600 py-2 font-semibold shadow-sm hover:bg-red-100 transition-colors">
+            Clear Stuck Rows
+          </button>
+        </div>
+      </div>
+
+      {mode === "supervisor" && (
 
       {mode === "supervisor" && (
         <div className="space-y-4">

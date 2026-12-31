@@ -72,3 +72,39 @@ All 4 audit categories pass with exact file/line/schema evidence. The release v5
 - Command seats: Regional Manager territory locking working, password gen + copy UI functional, user_memberships queried without email column
 - Sync/sign-out: Dexie v15 schema includes clientId, countUnsyncedRecords properly excludes demo records, sign-out <300ms when 0 unsent records
 - Build & test: 254/254 tests passing, build completes with 0 errors
+
+---
+
+# QuarterGuard (Zamu) V5.2.3 Release Notes
+
+**Version**: 5.2.3 (versionCode: 523, versionName: "5.2.3")
+**Release Date**: 2026-12-31
+
+## Changes in V5.2.3
+
+### 1. Home Dashboard Scroll Jumping Fix (Step 1)
+- Modified `src/components/dashboard/Dashboard.tsx`: Added `silent: true` option to `syncAll()` call in the 20-second background polling interval, ensuring state updates in-place without toggling loading spinner or unmounting/remounting the dashboard DOM tree, preventing the home dashboard from jumping back to top during background polling or sync updates.
+- Ensured `window.scrollTo(0, 0)` only runs when the active route/screen actually changes (activeTab/screen change), never when data refreshes inside the same screen.
+- Added `refreshDashboardSilent()` function that only updates unsent count and last sync time without re-fetching all dashboard data, preventing scroll jump on home screen.
+
+### 2. Direct "Sync, SOS Phone & Storage" Button in Command Center (Step 2)
+- Modified `src/components/common/CommandCenterDrawer.tsx`: Made the yellow "Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts" banner clickable (opens DeviceSync in 1 tap).
+- Added prominent "Sync, SOS Phone & Storage" button directly inside CommandCenterDrawer.tsx for Directors and Managers to open DeviceSync from anywhere.
+- Updated `src/App.tsx`: Added `device-sync` tab routing to render `DeviceSync` component.
+
+### 3. Safe 30-Day Synced Retention & Unsent Queue Inspector (Step 3)
+- Added `pruneSyncedLocalRecords(retentionDays?: number)` in `src/storage/db.ts` (default 30 days, configurable via `zamu_local_retention_days: 14, 30, 60`):
+  - Only deletes already-synced local records (`Boolean(row.syncedAtUtc)`) older than retentionDays
+  - Also deletes orphaned "demo-" / "seed-" rows
+  - Never deletes genuine unsent real records (`!row.syncedAtUtc`)
+- Inside `DeviceSync.tsx`, added:
+  - Control Room Duty Officer Phone & Client Desk Phone configuration form (`dutyOfficerPhone`)
+  - Auto-Prune Synced Cache Older Than: dropdown (14 Days, 30 Days, 60 Days)
+  - Unsent Outbox Queue Breakdown: exact count of unsent records per table + last sync error message, with Retry Upload Now and Export Backup JSON & Clear Stuck Rows buttons
+
+### 4. Version Bump (Step 4)
+- Updated `APP_VERSION` to "5.2.3" in `src/brand.ts`
+- Updated `"version": "5.2.3"` in `package.json`
+- Updated versionCode 523 / versionName "5.2.3" in `android/app/build.gradle`
+- Ran `npm run build`, `npx vitest run`, and `npx cap sync`
+- Logged V5.2.3 in HANDOFF.md

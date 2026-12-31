@@ -59,6 +59,7 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
 
   const phone = getWhatsAppNumberForRole(role as any);
   const msg = `🚨 *QuarterGuard v5.1.1 Command Desk*\n• Role: ${role}\n• User: ${ctx?.email ?? "Demo"}\n• Site: ${ctx?.membership?.zoneId ?? "N/A"}\n• GPS: ${gps || "capturing..."}`;
+  const hasDutyOfficer = phone.length > 0;
 
   return (
     <div
@@ -84,7 +85,10 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
           </button>
         </div>
         {!getOpsManagerPhone() && (
-          <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-sm text-amber-900 font-medium">
+          <div
+            className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-sm text-amber-900 font-medium cursor-pointer hover:bg-amber-100"
+            onClick={() => { if (onNavigate) onNavigate("device-sync"); }}
+          >
             Configure Control Room Duty Officer Phone before sending SOS or WhatsApp alerts.
           </div>
         )}
@@ -190,6 +194,14 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
         >
           <span>🛠️</span> {QUARTERGUARD_SOFTWARE_SUPPORT_LABEL} (+256 762 900 282)
         </a>
+
+        <button
+          type="button"
+          onClick={() => { if (onNavigate) onNavigate("device-sync"); onClose(); }}
+          className="w-full min-h-[48px] py-2.5 rounded-2xl bg-navy-950 text-white font-semibold text-sm shadow-sm hover:bg-navy-900 flex items-center justify-center gap-2"
+        >
+          <span>🔄</span> Sync, SOS Phone & Storage
+        </button>
 
         <button
           type="button"

@@ -34,6 +34,7 @@ import { VerifyGuardBadgeView } from "./components/public/VerifyGuardBadgeView";
 import { QuarterGuardHqConsole } from "./components/hq/QuarterGuardHqConsole";
 import { canAccessHqConsole } from "./lib/hq";
 import { readVerifyGuardIdFromSearch } from "./lib/guardBadge";
+import { DeviceSync } from "./components/sync/DeviceSync";
 import type { Site } from "./types/domain";
 
 type SitesView = { mode: "list" } | { mode: "form"; site?: Site } | { mode: "qr"; site: Site };
@@ -404,6 +405,9 @@ export default function App() {
   switch (activeTab) {
     case "checkin":
       screen = <PatrolCheckIn />;
+      break;
+    case "device-sync":
+      screen = <DeviceSync />;
       break;
     case "sites-qr":
       screen = (
