@@ -434,31 +434,41 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     const insertOne = async (row: Record<string, any>): Promise<any> => {
       try {
         const { data, error } = await supabase!.rpc("submit_patrol_event", {
-          p_event_id: row.id,
-          p_site_id: row.siteId,
-          p_device_id: getDeviceId(),
-          p_sequence_number: row.sequenceNumber ?? 0,
+          p_event_id: row.event_id,
+          p_company_id: row.company_id,
+          p_region_id: row.region_id,
+          p_zone_id: row.zone_id,
+          p_client_id: row.client_id,
+          p_site_id: row.site_id,
+          p_device_id: row.device_id ?? getDeviceId(),
+          p_sequence_number: row.sequence_number ?? 0,
+          p_prev_event_hash: row.prev_event_hash ?? "",
+          p_event_hash: row.event_hash ?? "",
           p_kind: row.kind ?? "SCAN",
           p_source: row.source ?? "MANUAL_SITE",
-          p_guard_on_post_id: row.guardId,
-          p_device_timestamp_utc: row.timestampUtc,
-          p_device_upload_utc: row.deviceUploadUtc ?? new Date().toISOString(),
-          p_lat: row.gps?.lat ?? null,
-          p_lng: row.gps?.lng ?? null,
-          p_accuracy_meters: row.gps?.accuracyMeters ?? null,
-          p_fraud_flags: row.fraudFlags ?? [],
+          p_scanned_by_id: row.scanned_by_id,
+          p_guard_on_post_id: row.guard_on_post_id,
+          p_device_timestamp_utc: row.device_timestamp_utc,
+          p_device_upload_utc: row.device_upload_utc ?? new Date().toISOString(),
+          p_lat: row.lat ?? null,
+          p_lng: row.lng ?? null,
+          p_accuracy_meters: row.accuracy_meters ?? null,
+          p_distance_from_site_meters: row.distance_from_site_meters ?? null,
+          p_fraud_flags: row.fraud_flags ?? [],
           p_status: row.status ?? "ALL_CLEAR",
           p_notes: row.notes ?? "",
+          p_inspection: row.inspection ?? null,
           p_gate_code_or_qr: row.gate_code_or_qr ?? "",
-          p_guard_pin: row.guardPin ?? "",
+          p_guard_pin: row.guard_pin ?? "",
+          p_client_safe_summary: row.client_safe_summary ?? null,
         });
         // V5.4.0: Check data?.ok === true directly from the RPC response
         // (never trying to .select() back from patrol_events as a GUARD).
         if (data?.ok === true) {
           // Update local verificationStatus from the RPC result
-          row.verificationStatus = data.verificationStatus;
+          row.verification_status = data.verificationStatus;
           // Persist verificationStatus to local DB so it survives dedup loop reloads
-          await db.logs.update(row.id, { verificationStatus: data.verificationStatus } as any);
+          await db.logs.update(row.event_id, { verificationStatus: data.verificationStatus } as any);
         }
         return { data, error };
       } catch (e) {
@@ -1282,12 +1292,13 @@ async function runSync(): Promise<SyncAllResult> {
         for (const v of unsyncedVisitors) {
           // V5.4.0: Call supabase.rpc('sign_out_visitor', { p_visitor_id, p_signed_out_utc }) when syncing signed-out visitors
           let err: any = null;
+          const isSignedOut = v.timeOutUtc != null;
           try {
-            if (v.syncedAtUtc == null && payload.signed_out_utc) {
+            if (isSignedOut) {
               // This is a sign-out event - use the RPC
               const { data, error } = await supabase!.rpc("sign_out_visitor", {
                 p_visitor_id: v.id,
-                p_signed_out_utc: payload.signed_out_utc,
+                p_signed_out_utc: v.timeOutUtc!,
               });
               err = error;
               if (!err && data?.ok !== true) {

@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
 import { hashGuardPin, verifyPinHash } from "./pin";
-import { initDatabase, wipeLocalCompanyData, getDatabase } from "../storage/db";
+import { initDatabase, wipeLocalCompanyData } from "../storage/db";
 import { countUnsyncedRecords, pushUnsyncedOnly, isOnline } from "../storage/cloudSync";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
@@ -370,91 +370,98 @@ export async function signOutUser(opts?: {
   // Unsent records exist (> 0 real unsent): show 3-choice in-app modal dialog.
   // Replace browser window.confirm() / window.alert() with clean in-app modal.
   if (typeof window !== "undefined") {
-      // Choose an action below.
-      if (typeof localStorage !== "undefined") {
-        const db = await initDatabase();
+    const result = await new Promise<{ action: string }>((resolve) => {
+      const modal = document.createElement("div");
+      modal.innerHTML = `
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-200 shadow-xl text-center">
+            <h3 className="text-xl font-bold text-navy-950 mb-4">Unsent Records Detected</h3>
+            <p className="text-slate-600 mb-6">You have ${unsentRealCount} unsent record(s) on this phone.</p>
+            <p className="text-slate-600 mb-4">Choose an action below.</p>
+            <div className="space-y-3">
+              <button id="sync-signout" className="w-full py-3 bg-navy-900 text-white rounded-2xl font-semibold hover:bg-navy-950 transition">1. Sync & Sign Out</button>
+              <button id="export-signout" className="w-full py-3 bg-emerald-700 text-white rounded-2xl font-semibold hover:bg-emerald-600 transition">2. Export Full Backup JSON then Sign Out</button>
+              <button id="keep-working" className="w-full py-3 bg-slate-200 text-slate-800 rounded-2xl font-semibold hover:bg-slate-100 transition">3. Keep Working (Dismiss)</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.insertAdjacentHTML("beforeend", modal.innerHTML);
+
+      const syncBtn = document.getElementById("sync-signout") as HTMLButtonElement;
+      const exportBtn = document.getElementById("export-signout") as HTMLButtonElement;
+      const keepBtn = document.getElementById("keep-working") as HTMLButtonElement;
+
+      syncBtn.onclick = () => {
+        document.body.removeChild(modal.firstElementChild!);
+        resolve({ action: "sync-and-signout" });
+      };
+      exportBtn.onclick = () => {
+        document.body.removeChild(modal.firstElementChild!);
+        resolve({ action: "export-and-signout" });
+      };
+      keepBtn.onclick = () => {
+        document.body.removeChild(modal.firstElementChild!);
+        resolve({ action: "keep-working" });
+      };
+    });
+
+    if (result.action === "sync-and-signout") {
+      if (isOnline()) {
         try {
-          // Export unsent patrols
+          await Promise.race([
+            pushUnsyncedOnly(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("push timeout")), 3000)),
+          ]);
+        } catch {}
+      }
+      const postSyncUnsents = await countUnsyncedRecords(companyId);
+      if (postSyncUnsents > 0) {
+        return { ok: true, unsentCount: postSyncUnsents };
+      }
+      if (supabase) {
+        const signOutTimeout = new Promise<void>((_, reject) => {
+          setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
+        });
+        void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
+      }
+      try {
+        await wipeLocalCompanyData(companyId);
+      } catch {}
+      clearLocalRole();
+      clearCloudAuthContext();
+      current = null;
+      listeners.forEach((notify) => notify(null));
+      return { ok: true, unsentCount: 0 };
+    } else if (result.action === "export-and-signout") {
+      if (typeof localStorage !== "undefined") {
+        try {
+          const db = await initDatabase();
           const unsyncedPatrols = await db.logs.filter((l) => !l.syncedAtUtc).toArray();
-          // Export unsincidents
-          const unsyncedIncidents = await db.incidents.filter((i: any) => !i.syncedAtUtc).toArray();
-          // Export visitors
-          const unsyncedVisitors = await db.visitorLogs.filter((v: any) => !v.syncedAtUtc).toArray();
-          // Export armoury logs
-          const unsyncedArmoury = await db.armouryLogs.filter((a: any) => !a.syncedAtUtc).toArray();
-          // Export occurrence book entries
+          const unsyncedIncidents = await db.incidents.filter((i) => !i.syncedAtUtc).toArray();
+          const unsyncedVisitors = await db.visitorLogs.filter((v) => !v.syncedAtUtc).toArray();
+          const unsyncedArmoury = await db.armouryLogs.filter((a) => !a.syncedAtUtc).toArray();
           const unsyncedOB = await db.occurrenceBookEntries.filter((e) => !e.syncedAtUtc).toArray();
-          // Export welfare meta rows
           const unsyncedWelfare = await db.meta.filter((r) => r.key.startsWith("welfare-out:")).toArray();
 
-          const result = await new Promise<{ action: string }>((resolve) => {
-            // Create modal dialog element
-            const modal = document.createElement("div");
-            modal.innerHTML = `
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/60 backdrop-blur-sm">
-                <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-200 shadow-xl text-center">
-                  <h3 className="text-xl font-bold text-navy-950 mb-4">Unsent Records Detected</h3>
-                  <p className="text-slate-600 mb-6">You have ${unsentRealCount} unsent record(s) on this phone.</p>
-                  <p className="text-slate-600 mb-4">Choose an action below.</p>
-                  <div className="space-y-3">
-                    <button
-                      id="sync-signout"
-                      className="w-full py-3 bg-navy-900 text-white rounded-2xl font-semibold hover:bg-navy-950 transition"
-                    >
-                      1. Sync & Sign Out
-                    </button>
-                    <button
-                      id="export-signout"
-                      className="w-full py-3 bg-emerald-700 text-white rounded-2xl font-semibold hover:bg-emerald-600 transition"
-                    >
-                      2. Export Full Backup JSON then Sign Out
-                    </button>
-                    <button
-                      id="keep-working"
-                      className="w-full py-3 bg-slate-200 text-slate-800 rounded-2xl font-semibold hover:bg-slate-100 transition"
-                    >
-                      3. Keep Working (Dismiss)
-                    </button>
-                  </div>
-                </div>
-              </div>
-            `;
-            document.body.insertAdjacentHTML("beforeend", modal.innerHTML);
-
-            // Attach button handlers
-            const syncBtn = document.getElementById("sync-signout") as HTMLButtonElement;
-            const exportBtn = document.getElementById("export-signout") as HTMLButtonElement;
-            const keepBtn = document.getElementById("keep-working") as HTMLButtonElement;
-
-            syncBtn.onclick = () => {
-              document.body.removeChild(modal.firstElementChild!);
-              resolve({ action: "sync-and-signout" });
-            };
-            exportBtn.onclick = () => {
-              document.body.removeChild(modal.firstElementChild!);
-              resolve({ action: "export-and-signout" });
-            };
-            keepBtn.onclick = () => {
-              document.body.removeChild(modal.firstElementChild!);
-              resolve({ action: "keep-working" });
-            };
-          });
-
-          if (result.action === "sync-and-signout") {
-            // ... (rest of the logic)
-          }
-        } catch (e) {
-          // fallback
-        }
-      }
-
+          const backupData = {
+            timestamp: new Date().toISOString(),
+            unsyncedPatrols,
+            unsyncedIncidents,
+            unsyncedVisitors,
+            unsyncedArmoury,
+            unsyncedOB,
+            unsyncedWelfare,
+          };
+          const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
           a.href = url;
           a.download = `askaripulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
           a.click();
           URL.revokeObjectURL(url);
         } catch {}
       }
-      // Now sign out immediately (force) — this path wipes everything.
       if (supabase) {
         const signOutTimeout = new Promise<void>((_, reject) => {
           setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
@@ -470,14 +477,11 @@ export async function signOutUser(opts?: {
       listeners.forEach((notify) => notify(null));
       return { ok: true, unsentCount: 0 };
     } else {
-      // "Keep Working (Dismiss)" — simply closes the dialog, never wipes unsent data.
-      // Just return without doing anything — unsent records remain intact.
       return { ok: true, unsentCount: unsentRealCount };
     }
   }
 
   // Fallback if window is undefined (e.g., server-side rendering).
-  // Just sign out without the dialog.
   if (supabase) {
     const signOutTimeout = new Promise<void>((_, reject) => {
       setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);

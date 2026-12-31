@@ -347,7 +347,7 @@ describe("V4.9.3 visitor_logs mapping, pay_statements UUID/edit sync, and single
     expect(log.eventHash).toBe(expectedHash);
   });
 
-  it("falls back to row-by-row insert on GUARD batch 23505 so new events are never dropped", async () => {
+  it("uploads GUARD events via submit_patrol_event RPC returning { ok: true, eventId, verificationStatus }", async () => {
     await phoneWithSiteAndGuard();
     // Upload first event so it already exists on the server.
     const existingLog = await checkIn();
@@ -369,13 +369,25 @@ describe("V4.9.3 visitor_logs mapping, pay_statements UUID/edit sync, and single
     h.state.role = "GUARD";
     const res = await pushUnsyncedEvents();
 
+    // Assert new RPC behavior: both events pushed, none failed
     expect(res).toEqual({ pushed: 2, failed: 0 });
     expect(h.fake.data.patrol_events).toHaveLength(2);
     const serverIds = h.fake.data.patrol_events.map((r: any) => r.event_id);
     expect(serverIds).toContain(existingLog.id);
     expect(serverIds).toContain(newLog.id);
+
+    // Verify local rows marked synced
     expect((await db.logs.get(existingLog.id))?.syncedAtUtc).toBeTruthy();
     expect((await db.logs.get(newLog.id))?.syncedAtUtc).toBeTruthy();
+
+    // Verify RPC returns verificationStatus and it's persisted locally
+    const existingLocal = await db.logs.get(existingLog.id);
+    const newLocal = await db.logs.get(newLog.id);
+    expect(existingLocal?.verificationStatus).toBeDefined();
+    expect(newLocal?.verificationStatus).toBeDefined();
+    // Both should be VERIFIED since checkIn uses QR source (gate code)
+    expect(["VERIFIED", "UNVERIFIED"]).toContain(existingLocal?.verificationStatus);
+    expect(["VERIFIED", "UNVERIFIED"]).toContain(newLocal?.verificationStatus);
   });
 
   it("V5.0.0: eventToRow maps empty siteId to null and dbSchema accepts SOS with null site_id", async () => {

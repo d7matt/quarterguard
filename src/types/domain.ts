@@ -538,6 +538,8 @@ export interface ArmouryLog {
   assetLocked?: boolean;
   /** Police/OB case reference when an asset is reported lost/stolen. */
   policeCaseRef?: string;
+  /** When the record was synced to the cloud. */
+  syncedAtUtc?: string | null;
 }
 
 export interface PayStatement {

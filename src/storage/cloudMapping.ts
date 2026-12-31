@@ -655,6 +655,8 @@ export const eventToRow = (
     inspection?: unknown;
     notes?: string;
     source?: string;
+    gateCodeOrQr?: string;
+    guardPin?: string;
   },
   ctx: {
     companyId: string;
@@ -689,6 +691,8 @@ export const eventToRow = (
   inspection: l.inspection ?? null,
   notes: l.notes ?? "",
   source: l.source ?? "MANUAL_SITE",
+  gate_code_or_qr: l.gateCodeOrQr ?? "",
+  guard_pin: l.guardPin ?? "",
   // Internal notes are never copied into the client summary.
   client_safe_summary: null,
 });

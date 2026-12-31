@@ -6,24 +6,39 @@ import { getDatabase } from "../../storage/dataService";
 import { sha256Hex } from "../../lib/hash";
 
 // ---------------------------------------------------------------------------
-// Mock Supabase so pushUnsyncedEvents reaches the upsert and we can assert the
+// Mock Supabase so pushUnsyncedEvents reaches the RPC and we can assert the
 // uploaded rows carry the REAL companyId (never 'comp-demo').
 // ---------------------------------------------------------------------------
 
 const hoisted = vi.hoisted(() => {
-  const capturedUpsert: any[][] = [];
-  const upsertMock = vi.fn(async (rows: any, _opts: any) => { capturedUpsert.push([rows, _opts]); return { error: null }; });
+  const capturedRpc: any[][] = [];
+  const rpcMock = vi.fn(async (name: string, args: any) => {
+    capturedRpc.push([name, args]);
+    if (name === "submit_patrol_event") {
+      return { data: { ok: true, eventId: args.p_event_id, verificationStatus: "VERIFIED" }, error: null };
+    }
+    if (name === "sign_out_visitor") {
+      return { data: { ok: true }, error: null };
+    }
+    if (name === "record_guard_clock_in") {
+      return { data: { ok: true }, error: null };
+    }
+    if (name === "verify_site_gate_code") {
+      return { data: { ok: true, valid: true }, error: null };
+    }
+    return { data: null, error: { message: `rpc ${name} not supported` } };
+  });
   const queryMock = vi.fn(async () => ({ data: [], error: null }));
-  return { capturedUpsert, upsertMock, queryMock };
+  return { capturedRpc, rpcMock, queryMock };
 });
 
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: () => ({
-      upsert: hoisted.upsertMock,
       select: () => ({ eq: () => hoisted.queryMock }),
       eq: () => hoisted.queryMock,
     }),
+    rpc: hoisted.rpcMock,
   },
   isCloudConfigured: () => true,
 }));
@@ -87,8 +102,8 @@ async function seedGuardAndSite() {
 }
 
 beforeEach(async () => {
-  hoisted.upsertMock.mockClear();
-  hoisted.capturedUpsert.length = 0;
+  hoisted.rpcMock.mockClear();
+  hoisted.capturedRpc.length = 0;
   const db = await getDatabase();
   await db.logs.clear();
   await db.sites.clear();
@@ -181,12 +196,17 @@ describe("PatrolCheckIn end-to-end PIN-verified check-in", () => {
     // 6. cloudSync uploaded the row with the REAL companyId (never 'comp-demo')
     //    and client_safe_summary is null (internal notes never copied).
     await waitFor(() => {
-      expect(hoisted.upsertMock).toHaveBeenCalled();
+      expect(hoisted.rpcMock).toHaveBeenCalled();
     });
-    const rows = hoisted.capturedUpsert[0][0];
-    expect(rows.length).toBe(1);
-    expect(rows[0].company_id).toBe("comp-real");
-    expect(rows[0].company_id).not.toBe("comp-demo");
-    expect(rows[0].client_safe_summary).toBeNull();
+    const rpcCalls = hoisted.capturedRpc.filter(([name]) => name === "submit_patrol_event");
+    expect(rpcCalls.length).toBe(1);
+    const args = rpcCalls[0][1];
+    expect(args.p_event_id).toBeDefined();
+    // The RPC gets company_id from auth context, not passed directly
+    // But we can verify gate_code_or_qr and guard_pin are passed
+    expect(args.p_gate_code_or_qr).toBe("AP1|NQ7TP2MRXK");
+    expect(args.p_guard_pin).toBe("1234");
+    // client_safe_summary is not passed to RPC (internal notes never copied)
+    expect(args.p_client_safe_summary).toBeNull();
   });
 });

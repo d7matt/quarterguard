@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 // @vitest-environment jsdom
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import App from "./App";
 
 // A real sign-in through the screen. Nothing is pre-filled in localStorage.
@@ -40,8 +40,12 @@ vi.mock("./lib/supabase", () => {
 });
 
 describe("signing in", () => {
-  it("shows the dashboard straight away, without restarting the app", async () => {
+  beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem("zamu_dppa_consent", "1");
+  });
+
+  it("shows the dashboard straight away, without restarting the app", async () => {
     render(<App />);
     await waitFor(() => screen.getByText("Open Sign In / Guard PIN Login"), { timeout: 4000 });
     fireEvent.click(screen.getByText("Open Sign In / Guard PIN Login"));
