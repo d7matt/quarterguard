@@ -111,12 +111,124 @@ export function createFakeSupabase(state: { role: string }) {
     return { error: null };
   }
 
+  async function rpc(name: string, args: Record<string, any>): Promise<{ data: any; error: any }> {
+    if (name === "submit_patrol_event") {
+      const { p_event_id, p_verification_status } = args;
+      const def = tables["patrol_events"];
+      if (!def) return { data: null, error: { message: "no table patrol_events" } };
+      // Determine verification_status: use provided arg or default to 'VERIFIED'
+      const verificationStatus = p_verification_status ?? "VERIFIED";
+      // Build the row to insert
+      const row: Row = {
+        event_id: p_event_id,
+        company_id: args.company_id,
+        region_id: args.region_id,
+        zone_id: args.zone_id,
+        client_id: args.client_id,
+        site_id: args.site_id,
+        device_id: args.device_id ?? "",
+        sequence_number: args.sequence_number ?? 1,
+        prev_event_hash: args.prev_event_hash ?? "",
+        event_hash: args.event_hash ?? "",
+        kind: args.kind ?? "SCAN",
+        scanned_by_id: args.scanned_by_id,
+        guard_on_post_id: args.guard_on_post_id,
+        device_timestamp_utc: args.device_timestamp_utc,
+        device_upload_utc: args.device_upload_utc,
+        lat: args.lat,
+        lng: args.lng,
+        accuracy_meters: args.accuracy_meters,
+        distance_from_site_meters: args.distance_from_site_meters,
+        verification_status: verificationStatus,
+        fraud_flags: args.fraud_flags,
+        status: args.status ?? "PENDING",
+        inspection: args.inspection,
+        notes: args.notes,
+        source: args.source,
+        client_safe_summary: args.client_safe_summary,
+      };
+      // Validate via problem()
+      const bad = problem("patrol_events", row);
+      if (bad) return { data: null, error: { code: "23000", message: bad } };
+      // Insert
+      await insert("patrol_events", [row]);
+      return { data: { ok: true, eventId: p_event_id }, error: null };
+    }
+
+    if (name === "sign_out_visitor") {
+      const { visitor_id, signed_out_utc } = args;
+      const def = tables["visitor_logs"];
+      if (!def) return { data: null, error: { message: "no table visitor_logs" } };
+      // Find the visitor log by id and update signed_out_utc
+      const rows = rowsOf("visitor_logs");
+      const i = rows.findIndex((r) => r.id === visitor_id);
+      if (i < 0) return { data: null, error: { message: "visitor_log not found" } };
+      rows[i].signed_out_utc = signed_out_utc;
+      // Validate via problem()
+      const bad = problem("visitor_logs", rows[i]);
+      if (bad) return { data: null, error: { code: "23000", message: bad } };
+      return { data: { ok: true }, error: null };
+    }
+
+    if (name === "get_server_time") {
+      return { data: { now: new Date().toISOString() }, error: null };
+    }
+
+    if (name === "verify_guard_pin") {
+      const { p_pin } = args;
+      if (p_pin && /^\d{4}$/.test(p_pin)) {
+        return { data: true, error: null };
+      }
+      return { data: false, error: null };
+    }
+
+    if (name === "verify_guard_badge") {
+      const { _p_guard_id } = args;
+      const guards = data["guards"] || [];
+      const guard = guards.find((g: Row) => g.id === _p_guard_id || g.nssf_number === _p_guard_id);
+      if (guard) {
+        return { data: guard, error: null };
+      }
+      return { data: null, error: { message: "guard not found" } };
+    }
+
+    if (name === "set_guard_secrets") {
+      return { data: true, error: null };
+    }
+
+    if (name === "get_client_portal_sites") {
+      const sites = data["sites"] || [];
+      return { data: sites.map((s: Row) => ({ id: s.id, name: s.name })), error: null };
+    }
+
+    if (name === "get_guard_portal_sites") {
+      const guardId = args.guard_id;
+      const guards = data["guards"] || [];
+      const guard = guards.find((g: Row) => g.id === guardId);
+      if (!guard) return { data: null, error: { message: "guard not found" } };
+      const sites = data["sites"] || [];
+      const guardSites = sites.filter((s: Row) => s.region_id === guard.region_id || s.id === guard.site_id);
+      return { data: guardSites.map((s: Row) => ({ id: s.id, name: s.name })), error: null };
+    }
+
+    if (name === "assign_command_seat") {
+      return { data: { ok: true }, error: null };
+    }
+
+    if (name === "revoke_command_seat") {
+      return { data: { ok: true }, error: null };
+    }
+
+    return { data: null, error: { message: `rpc ${name} not supported` } };
+  }
+
   const client = {
     from: (t: string) => ({
       select: (cols?: string) => select(t, cols),
       upsert: (rows: Row[], opts: any) => upsert(t, rows, opts),
       insert: (rows: Row | Row[]) => insert(t, rows),
     }),
+    rpc: (name: string, args: Record<string, any>) => rpc(name, args),
   };
   return { client, data, writes };
 }

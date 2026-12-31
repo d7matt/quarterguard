@@ -1785,6 +1785,10 @@
         "SCAN",
         "DUTY_LOG",
         "EMERGENCY"
+      ],
+      "verification_status": [
+        "VERIFIED",
+        "UNVERIFIED"
       ]
     },
     "unique": [
