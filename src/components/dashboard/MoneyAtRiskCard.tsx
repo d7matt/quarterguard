@@ -44,35 +44,40 @@ export const MoneyAtRiskCard: React.FC<MoneyAtRiskCardProps> = ({ rosters, contr
     alert('Brief copied to clipboard!');
   };
 
+  const riskBadgeClass = totalRisk > 0 ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-700";
+
   return (
-    <div className="rounded-2xl border border-red-200 bg-red-50 p-4 space-y-3">
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
       <div className="flex justify-between items-start">
         <div>
-          <h3 className="text-sm font-bold text-red-900 uppercase tracking-wider">Money at Risk</h3>
-          <p className="text-2xl font-black text-red-700">UGX {totalRisk.toLocaleString()}</p>
+          <h3 className="text-sm font-bold text-navy-900 uppercase tracking-wider">Money at Risk</h3>
+          <p className="text-2xl font-black text-navy-700">UGX {totalRisk.toLocaleString()}</p>
         </div>
         <button 
           onClick={copyBrief}
-          className="bg-red-700 text-white text-xs font-bold py-2 px-3 rounded-lg hover:bg-red-800 transition-colors"
+          className="bg-navy-900 text-white text-base font-bold py-2 px-4 rounded-lg hover:bg-navy-950 transition-colors"
         >
           Copy 06:00 AM Brief
         </button>
       </div>
 
       <div className="grid grid-cols-3 gap-2 pt-1">
-        <div className="bg-white/50 p-2 rounded-xl border border-red-100">
-          <p className="text-[10px] text-red-600 font-bold uppercase">Empty Posts</p>
-          <p className="text-sm font-bold text-red-900">{emptyPosts}</p>
+        <div className="bg-white/50 p-2 rounded-xl border border-slate-100">
+          <p className="text-[10px] text-slate-500 font-bold uppercase">Empty Posts</p>
+          <p className="text-sm font-bold text-navy-900">{emptyPosts}</p>
         </div>
-        <div className="bg-white/50 p-2 rounded-xl border border-red-100">
-          <p className="text-[10px] text-red-600 font-bold uppercase">Overdue</p>
-          <p className="text-sm font-bold text-red-900">{overdueAmount > 1000000 ? (overdueAmount/1000000).toFixed(1) + 'M' : overdueAmount.toLocaleString()}</p>
+        <div className="bg-white/50 p-2 rounded-xl border border-slate-100">
+          <p className="text-[10px] text-slate-500 font-bold uppercase">Overdue</p>
+          <p className="text-sm font-bold text-navy-900">{overdueAmount > 1000000 ? (overdueAmount/1000000).toFixed(1) + 'M' : overdueAmount.toLocaleString()}</p>
         </div>
-        <div className="bg-white/50 p-2 rounded-xl border border-red-100">
-          <p className="text-[10px] text-red-600 font-bold uppercase">OT Risk</p>
-          <p className="text-sm font-bold text-red-900">0</p>
+        <div className="bg-white/50 p-2 rounded-xl border border-slate-100">
+          <p className="text-[10px] text-slate-500 font-bold uppercase">OT Risk</p>
+          <p className="text-sm font-bold text-navy-900">{totalRisk > 0 ? "Active" : "Clear"}</p>
         </div>
       </div>
+      <p className={`text-xs font-medium ${riskBadgeClass} mt-2 rounded px-2 py-1 ${riskBadgeClass}`}>
+        Total Risk: UGX {totalRisk.toLocaleString()}
+      </p>
     </div>
   );
 };

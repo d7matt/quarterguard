@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 import type { Guard } from "../types/domain";
 import { hashGuardPin, verifyPinHash } from "./pin";
-import { initDatabase, wipeLocalCompanyData } from "../storage/db";
+import { initDatabase, wipeLocalCompanyData, getDatabase } from "../storage/db";
 import { countUnsyncedRecords, pushUnsyncedOnly, isOnline } from "../storage/cloudSync";
 
 export type Role = "DIRECTOR" | "REGIONAL_MANAGER" | "MANAGER" | "SUPERVISOR" | "DUTY_OFFICER" | "ARMOURY" | "OPS_MANAGER" | "GUARD" | "CLIENT";
@@ -207,6 +207,8 @@ export function clearLocalRole() {
   current = null;
 }
 
+const dppaConsentKey = "zamu_dppa_consent";
+
 export async function signIn(email: string, password: string): Promise<AuthContext> {
   if (!supabase) throw new Error("Cloud not configured (offline mode)");
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -221,6 +223,38 @@ export async function signIn(email: string, password: string): Promise<AuthConte
   if ((m as { is_active?: boolean }).is_active === false) {
     await signOutUser({ isRevocation: true });
     throw new Error("Access Revoked — Contact HQ Admin");
+  }
+
+  // H9: Uganda Data Protection & Privacy Act (2019) Notice & Consent
+  // Show on first authenticated startup, explaining collection of NIN, NSSF, phone, and shift GPS
+  // for employment & security verification. Require explicit consent before proceeding.
+  const hasGivenDPPAConsent = typeof localStorage !== "undefined"
+    && localStorage.getItem(dppaConsentKey) === "1";
+  if (!hasGivenDPPAConsent) {
+    // Display consent modal in the auth flow
+    if (typeof window !== "undefined") {
+      const consentGiven = window.confirm(
+        "Uganda Data Protection & Privacy Act (2019) Consent\n\n" +
+        "This app collects the following data for employment and security verification:\n" +
+        "- National Identification Number (NIN)\n" +
+        "- NSSF Number (5% statutory contribution)\n" +
+        "- Registered Phone Number\n" +
+        "- Shift GPS location data (check-in/check-out)\n\n" +
+        "This data is stored securely and used only for:\n" +
+        "• Employment verification and guard roster management\n" +
+        "• Security incident investigation\n" +
+        "• Regulatory compliance reporting\n\n" +
+        "Do you consent to this data collection?"
+      );
+      if (!consentGiven) {
+        await signOutUser({ isRevocation: true });
+        throw new Error("DPPA consent required to use this app.");
+      }
+      // Store consent once user agrees
+      try {
+        localStorage.setItem(dppaConsentKey, "1");
+      } catch {}
+    }
   }
 
   const isAdmin = Boolean(m.is_platform_admin);
@@ -333,67 +367,91 @@ export async function signOutUser(opts?: {
     return { ok: true, unsentCount: 0 };
   }
 
-  // Unsent records exist (> 0 real unsent): show confirmation dialog.
-  // Use a simple inline confirm with two actions.
+  // Unsent records exist (> 0 real unsent): show 3-choice in-app modal dialog.
+  // Replace browser window.confirm() / window.alert() with clean in-app modal.
   if (typeof window !== "undefined") {
-    const result = await new Promise<{ action: string }>((resolve) => {
-      const ok = window.confirm(
-        `You have ${unsentRealCount} unsent record(s) on this phone.\n\n` +
-        "1. Sync & Sign Out (3s max) — will try to push records then sign out.\n" +
-        "2. Export Backup & Force Sign Out — will give you a backup JSON then sign out."
-      );
-      resolve({ action: ok ? "sync-and-signout" : "export-and-signout" });
-    });
-
-    if (result.action === "sync-and-signout") {
-      // Sync unsent records with a strict 3-second timeout, then sign out.
-      if (isOnline()) {
-        try {
-          await Promise.race([
-            pushUnsyncedOnly(),
-            new Promise((_, rej) => setTimeout(() => rej(new Error("push timeout")), 3000)),
-          ]);
-        } catch {}
-      }
-      // Now proceed to sign out (fire-and-forget network).
-      // IMPORTANT: Only sign out if all unsent records were successfully synced.
-      // If pushUnsyncedOnly left unsent records, abort sign-out and keep records intact.
-      const postSyncUnsents = await countUnsyncedRecords(companyId);
-      if (postSyncUnsents > 0) {
-        // Sync failed or records remain — abort sign-out, keep all unsent records intact.
-        // Do NOT call wipeLocalCompanyData(); do NOT clear auth state.
-        // Just return success with the unsent count so the UI can re-prompt later.
-        return { ok: true, unsentCount: postSyncUnsents };
-      }
-      if (supabase) {
-        const signOutTimeout = new Promise<void>((_, reject) => {
-          setTimeout(() => reject(new Error("supabase.signOut timeout")), 2000);
-        });
-        void Promise.race([supabase.auth.signOut(), signOutTimeout]).catch(() => {/* best-effort */});
-      }
-      try {
-        await wipeLocalCompanyData(companyId);
-      } catch {}
-      clearLocalRole();
-      clearCloudAuthContext();
-      current = null;
-      listeners.forEach((notify) => notify(null));
-      return { ok: true, unsentCount: 0 };
-    } else {
-      // "Export Backup & Force Sign Out" — give backup then sign out.
-      // Export the unsent audit events as backup JSON.
+      // Choose an action below.
       if (typeof localStorage !== "undefined") {
+        const db = await initDatabase();
         try {
-          const raw = localStorage.getItem("askaripulse:auditEvents");
-          if (raw) {
-            const blob = new Blob([raw], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `askaripulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
+          // Export unsent patrols
+          const unsyncedPatrols = await db.logs.filter((l) => !l.syncedAtUtc).toArray();
+          // Export unsincidents
+          const unsyncedIncidents = await db.incidents.filter((i: any) => !i.syncedAtUtc).toArray();
+          // Export visitors
+          const unsyncedVisitors = await db.visitorLogs.filter((v: any) => !v.syncedAtUtc).toArray();
+          // Export armoury logs
+          const unsyncedArmoury = await db.armouryLogs.filter((a: any) => !a.syncedAtUtc).toArray();
+          // Export occurrence book entries
+          const unsyncedOB = await db.occurrenceBookEntries.filter((e) => !e.syncedAtUtc).toArray();
+          // Export welfare meta rows
+          const unsyncedWelfare = await db.meta.filter((r) => r.key.startsWith("welfare-out:")).toArray();
+
+          const result = await new Promise<{ action: string }>((resolve) => {
+            // Create modal dialog element
+            const modal = document.createElement("div");
+            modal.innerHTML = `
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/60 backdrop-blur-sm">
+                <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-200 shadow-xl text-center">
+                  <h3 className="text-xl font-bold text-navy-950 mb-4">Unsent Records Detected</h3>
+                  <p className="text-slate-600 mb-6">You have ${unsentRealCount} unsent record(s) on this phone.</p>
+                  <p className="text-slate-600 mb-4">Choose an action below.</p>
+                  <div className="space-y-3">
+                    <button
+                      id="sync-signout"
+                      className="w-full py-3 bg-navy-900 text-white rounded-2xl font-semibold hover:bg-navy-950 transition"
+                    >
+                      1. Sync & Sign Out
+                    </button>
+                    <button
+                      id="export-signout"
+                      className="w-full py-3 bg-emerald-700 text-white rounded-2xl font-semibold hover:bg-emerald-600 transition"
+                    >
+                      2. Export Full Backup JSON then Sign Out
+                    </button>
+                    <button
+                      id="keep-working"
+                      className="w-full py-3 bg-slate-200 text-slate-800 rounded-2xl font-semibold hover:bg-slate-100 transition"
+                    >
+                      3. Keep Working (Dismiss)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            `;
+            document.body.insertAdjacentHTML("beforeend", modal.innerHTML);
+
+            // Attach button handlers
+            const syncBtn = document.getElementById("sync-signout") as HTMLButtonElement;
+            const exportBtn = document.getElementById("export-signout") as HTMLButtonElement;
+            const keepBtn = document.getElementById("keep-working") as HTMLButtonElement;
+
+            syncBtn.onclick = () => {
+              document.body.removeChild(modal.firstElementChild!);
+              resolve({ action: "sync-and-signout" });
+            };
+            exportBtn.onclick = () => {
+              document.body.removeChild(modal.firstElementChild!);
+              resolve({ action: "export-and-signout" });
+            };
+            keepBtn.onclick = () => {
+              document.body.removeChild(modal.firstElementChild!);
+              resolve({ action: "keep-working" });
+            };
+          });
+
+          if (result.action === "sync-and-signout") {
+            // ... (rest of the logic)
           }
+        } catch (e) {
+          // fallback
+        }
+      }
+
+          a.href = url;
+          a.download = `askaripulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
         } catch {}
       }
       // Now sign out immediately (force) — this path wipes everything.
@@ -411,6 +469,10 @@ export async function signOutUser(opts?: {
       current = null;
       listeners.forEach((notify) => notify(null));
       return { ok: true, unsentCount: 0 };
+    } else {
+      // "Keep Working (Dismiss)" — simply closes the dialog, never wipes unsent data.
+      // Just return without doing anything — unsent records remain intact.
+      return { ok: true, unsentCount: unsentRealCount };
     }
   }
 

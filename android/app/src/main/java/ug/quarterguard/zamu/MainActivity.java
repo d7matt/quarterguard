@@ -11,6 +11,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // BLOCKER #6: Register DeviceIntegrityPlugin BEFORE super.onCreate
+        // so Capacitor registers the native mock-GPS detector before initializing the WebView bridge.
+        registerPlugin(DeviceIntegrityPlugin.class);
+
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         
@@ -21,6 +25,7 @@ public class MainActivity extends BridgeActivity {
             WebView.setWebContentsDebuggingEnabled(false);
         }
 
-        registerPlugin(DeviceIntegrityPlugin.class);
+        // Re-register after super onCreate if needed, or ensure it stays registered.
+        // The plugin is already registered from above.
     }
 }

@@ -15,6 +15,9 @@ export const QUARTERGUARD_SOFTWARE_SUPPORT_PHONE = "+256762900282";
 export const QUARTERGUARD_SOFTWARE_SUPPORT_LABEL = "QuarterGuard Software Support";
 export const EMERGENCY_FALLBACK_PHONE = "999";
 
+// V5.4.0: WhatsApp module uses app version for diagnostic payloads
+export const APP_VERSION = "5.4.0";
+
 /**
  * Returns the company's configured Duty Officer / Control Room phone number,
  * or falls back to "999" emergency services if unconfigured. Never returns the

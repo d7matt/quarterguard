@@ -123,7 +123,8 @@ function isDemoId(id: string | null | undefined): boolean {
   return lower.startsWith("demo-") || lower.startsWith("seed-") || id.startsWith("comp-");
 }
 
-/** Count unsynced records, excluding any local demo seed records (id or companyId starting with "demo-" or "seed-", or comp- records from other companies). */
+/** Count unsynced records, excluding any local demo seed records (id or companyId starting with "demo-" or "seed-", or comp- records from other companies).
+ *  Fix Blocker #3: Dexie's .count() ignores filter callbacks — always use .filter().count() instead. */
 export async function countUnsyncedRecords(companyId?: string): Promise<number> {
   const db = await getDatabase();
   const unsentTables = [
@@ -149,7 +150,10 @@ export async function countUnsyncedRecords(companyId?: string): Promise<number> 
   let total = 0;
   for (const table of unsentTables) {
     try {
-      const count = await table.count((row: any) => {
+      // Fix Blocker #3: Never pass a filter callback to table.count(fn).
+      // Dexie's .count() ignores arguments and returns total table count.
+      // Use table.filter(fn).count() instead.
+      const count = await table.filter((row: any) => {
         const synced = (row as { syncedAtUtc?: string | null })?.syncedAtUtc;
         // If a companyId is provided, exclude unsynced records that belong to
         // a different company (demo seed records with clientId != companyId).
@@ -169,7 +173,7 @@ export async function countUnsyncedRecords(companyId?: string): Promise<number> 
           return false;
         }
         return synced == null || synced === "";
-      });
+      }).count();
       total += Number(count);
     } catch {
       // Best-effort: skip tables that fail (e.g. missing columns in older schemas).
@@ -429,19 +433,48 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     // cleanly through the gate-code / pin-verified validation layer.
     const insertOne = async (row: Record<string, any>): Promise<any> => {
       try {
-        const res = await supabase!.rpc("submit_patrol_event", {
+        const { data, error } = await supabase!.rpc("submit_patrol_event", {
+          p_event_id: row.id,
+          p_site_id: row.siteId,
+          p_device_id: getDeviceId(),
+          p_sequence_number: row.sequenceNumber ?? 0,
+          p_kind: row.kind ?? "SCAN",
+          p_source: row.source ?? "MANUAL_SITE",
+          p_guard_on_post_id: row.guardId,
+          p_device_timestamp_utc: row.timestampUtc,
+          p_device_upload_utc: row.deviceUploadUtc ?? new Date().toISOString(),
+          p_lat: row.gps?.lat ?? null,
+          p_lng: row.gps?.lng ?? null,
+          p_accuracy_meters: row.gps?.accuracyMeters ?? null,
+          p_fraud_flags: row.fraudFlags ?? [],
+          p_status: row.status ?? "ALL_CLEAR",
+          p_notes: row.notes ?? "",
           p_gate_code_or_qr: row.gate_code_or_qr ?? "",
-          p_pin_verified: row.pin_verified ?? false,
+          p_guard_pin: row.guardPin ?? "",
         });
-        return res?.error ?? null;
+        // V5.4.0: Check data?.ok === true directly from the RPC response
+        // (never trying to .select() back from patrol_events as a GUARD).
+        if (data?.ok === true) {
+          // Update local verificationStatus from the RPC result
+          row.verificationStatus = data.verificationStatus;
+          // Persist verificationStatus to local DB so it survives dedup loop reloads
+          await db.logs.update(row.id, { verificationStatus: data.verificationStatus } as any);
+        }
+        return { data, error };
       } catch (e) {
-        return e;
+        return { data: null, error: e };
       }
     };
     // Push each row individually through the RPC for idempotency and gate-code validation.
     // This also ensures 23505 duplicates are handled server-side.
     for (const row of rows) {
-      const err = await insertOne(row);
+      const result = await insertOne(row);
+      // V5.4.0: If the RPC returns ok === true, treat as success (already synced).
+      if (result.data?.ok === true) {
+        // Server confirmed — mark locally as synced; verificationStatus updated from data.verificationStatus below.
+        continue;
+      }
+      const err = result.error;
       if (err) {
         // If the RPC returns a 23505-like duplicate error, treat it as success (already synced).
         const errMsg = String(err?.message ?? err ?? "");
@@ -452,6 +485,7 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
         failed.set(row.event_id, errMsg || String(err));
       } else {
         // Successfully uploaded; mark locally as synced.
+        // verificationStatus will be updated from data.verificationStatus below after the dedup loop.
       }
     }
   } else {
@@ -1059,6 +1093,7 @@ async function runSync(): Promise<SyncAllResult> {
     // Sites and guards go first: events, rosters and the rest refer to them.
     if (role === "GUARD") {
       // H2: Guards load active sites via RPC without requiring direct sites table access.
+      // V5.4.0: Also capture gateCodeHash from RPC for offline QR/gateCode matching.
       await step("sites (guard RPC)", async () => {
         const { data, error } = await supabase!.rpc("get_guard_portal_sites");
         if (error) throw error;
@@ -1069,7 +1104,13 @@ async function runSync(): Promise<SyncAllResult> {
           const old = existingById.get(row.id) as any;
           // H5: Never overwrite local Dexie rows with unsent edits.
           if (old && !old.syncedAtUtc) continue;
-          await db.sites.put({ ...map.siteFromRow(row, old), syncedAtUtc: now } as any);
+          // Map gateCodeHash from RPC response to local site record
+          const siteData = map.siteFromRow(row, old);
+          // Store gateCodeHash on the site if the RPC provides it
+          if (row.gateCodeHash) {
+            siteData.gateCodeHash = row.gateCodeHash;
+          }
+          await db.sites.put({ ...siteData, syncedAtUtc: now } as any);
           result.pulled += 1;
         }
       });
@@ -1239,23 +1280,35 @@ async function runSync(): Promise<SyncAllResult> {
         const now = nowIso();
         const tableApi = supabase!.from("visitor_logs") as any;
         for (const v of unsyncedVisitors) {
-          const payload = map.visitorLogToRow(v, companyId, ctx!.userId);
-          const isSignedOut = Boolean(payload.signed_out_utc);
+          // V5.4.0: Call supabase.rpc('sign_out_visitor', { p_visitor_id, p_signed_out_utc }) when syncing signed-out visitors
           let err: any = null;
           try {
-            if (isSignedOut && typeof tableApi.update === "function") {
-              const updateRes = await tableApi
-                .update({
-                  signed_out_utc: payload.signed_out_utc,
-                  updated_at: payload.updated_at,
-                })
-                .eq("id", v.id)
-                .eq("company_id", companyId);
-              err = updateRes?.error ?? null;
-            } else if (typeof tableApi.insert === "function") {
-              err = (await tableApi.insert(payload))?.error ?? null;
+            if (v.syncedAtUtc == null && payload.signed_out_utc) {
+              // This is a sign-out event - use the RPC
+              const { data, error } = await supabase!.rpc("sign_out_visitor", {
+                p_visitor_id: v.id,
+                p_signed_out_utc: payload.signed_out_utc,
+              });
+              err = error;
+              if (!err && data?.ok !== true) {
+                err = new Error("sign_out_visitor RPC returned ok=" + String(data?.ok));
+              }
             } else {
-              err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+              const payload = map.visitorLogToRow(v, companyId, ctx!.userId);
+              if (isSignedOut && typeof tableApi.update === "function") {
+                const updateRes = await tableApi
+                  .update({
+                    signed_out_utc: payload.signed_out_utc,
+                    updated_at: payload.updated_at,
+                  })
+                  .eq("id", v.id)
+                  .eq("company_id", companyId);
+                err = updateRes?.error ?? null;
+              } else if (typeof tableApi.insert === "function") {
+                err = (await tableApi.insert(payload))?.error ?? null;
+              } else {
+                err = (await tableApi.upsert([payload], { onConflict: "id", ignoreDuplicates: true }))?.error ?? null;
+              }
             }
           } catch (e) {
             err = e;
@@ -1287,6 +1340,30 @@ async function runSync(): Promise<SyncAllResult> {
         }, companyId, role, result, lastPullAt);
       }
     });
+
+    // Guard clock-in sync from rosterAssignments (Blocker #5).
+    // V5.4.0: Call supabase.rpc('record_guard_clock_in', { p_assignment_id, p_clock_in_utc })
+    // when syncing guard clock-ins from rosterAssignments.
+    if (role === "GUARD") {
+      const rosterAssignments = await db.rosterAssignments.toArray();
+      const now = nowIso();
+      for (const a of rosterAssignments) {
+        if (a.status === "CLOCKED_IN" && !a.clockInUtc) {
+          try {
+            const { data, error } = await supabase!.rpc("record_guard_clock_in", {
+              p_assignment_id: a.id,
+              p_clock_in_utc: now,
+            });
+            if (!error && data?.ok === true) {
+              await db.rosterAssignments.update(a.id, { clockInUtc: now } as any);
+              result.pushed += 1;
+            }
+          } catch (e) {
+            // Best-effort: keep going; clock-in failure is non-fatal.
+          }
+        }
+      }
+    }
 
     // H4, M6: Sync audit_logs (GUARD uses plain .insert()) and surface errors clearly.
     await step("audit_logs", async () => {

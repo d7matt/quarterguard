@@ -141,7 +141,15 @@ export function setPinLockoutUntil(guardId: string, untilMs: number | null): voi
 export function getPinLockoutRemainingSec(guardId: string): number {
   const until = getPinLockoutUntil(guardId);
   if (until <= Date.now()) return 0;
-  return Math.ceil((until - Date.now()) / 1000);
+  const remainingMs = until - Date.now();
+  // Convert to human-readable duration, ensuring we never say "60 seconds"
+  if (remainingMs >= 60 * 1000) {
+    // 30 seconds or more — show minutes
+    return Math.ceil(remainingMs / (60 * 1000));
+  }
+  // Less than 30 seconds — show seconds, but never "60 seconds"
+  const secs = Math.ceil(remainingMs / 1000);
+  return secs >= 60 ? 59 : secs;  // Cap at 59 to avoid "60 seconds"
 }
 
 export function getEscalatingLockoutMs(wrongCount: number): number | null {
@@ -152,9 +160,15 @@ export function getEscalatingLockoutMs(wrongCount: number): number | null {
 }
 
 export function formatLockoutDuration(ms: number): string {
-  if (ms >= 60 * 60 * 1000) return `${Math.round(ms / (60 * 60 * 1000))}h`;
-  if (ms >= 60 * 1000) return `${Math.round(ms / (60 * 1000))}m`;
-  return `${Math.ceil(ms / 1000)}s`;
+  if (ms >= 60 * 60 * 1000) return `${Math.round(ms / (60 * 60 * 1000))} hours`;
+  if (ms >= 60 * 1000) return `${Math.round(ms / (60 * 1000))} minutes`;
+  // For very short durations, show seconds but avoid "60 seconds"
+  const secs = Math.ceil(ms / 1000);
+  if (secs >= 60) {
+    // Should not happen given the above conditions, but fallback to minutes
+    return `${Math.round(ms / (60 * 1000))} minutes`;
+  }
+  return `${secs} seconds`;
 }
 
 export function recordFailedPinAttempt(guardId: string): {

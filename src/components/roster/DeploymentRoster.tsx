@@ -281,8 +281,9 @@ export function DeploymentRoster() {
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
-        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-wrap justify-between items-center gap-2">
+      {/* V5.4.0: Responsive: on < 640px screens, stack cards vertically in a single column */}
+      <div className="rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <div>
             <h3 className="text-lg font-bold text-navy-950">Active Sites Deployment</h3>
             <p className="text-sm text-slate-600">Assigned guards and standby relief pool</p>

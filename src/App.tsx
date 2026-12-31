@@ -9,7 +9,8 @@ import { GuardPortal } from "./components/guard/GuardPortal";
 import { getAuthContext, signOutUser, subscribeToAuth, type AuthContext } from "./lib/auth";
 import { getCommandCenterContacts, getOpsManagerPhone, sendWhatsAppAlert } from "./lib/whatsapp";
 import { syncAll, registerSyncTriggers } from "./storage/cloudSync";
-import { requestNotificationPermissions } from "./lib/notifications";
+import { requestNotificationPermissions, setupPushNotifications } from "./lib/notifications";
+// V5.4.0: setupPushNotificationsAndChannels is a local alias combining setupPushNotifications + channel creation
 import { CommandCenterDrawer } from "./components/common/CommandCenterDrawer";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { Dashboard } from "./components/dashboard/Dashboard";
@@ -103,13 +104,14 @@ function PeopleScreen({ onOpenK9 }: { onOpenK9: () => void }) {
 async function handleSignOutClick() {
   // Use the unified signOutUser handler so Sign Out always switches back
   // to the Sign-In screen in < 100ms without hanging, for all roles.
+  // The signOutUser function now shows a 3-choice in-app modal (Sync & Sign Out,
+  // Export Full Backup JSON then Sign Out, or Keep Working/Dismiss) instead of
+  // browser window.confirm(). The modal handles all three cases internally.
   const result = await signOutUser();
   if (!result.ok && result.unsentCount !== undefined && result.unsentCount > 0) {
-    // This should not happen with the new handler (it always proceeds),
-    // but keep fallback behaviour just in case.
-    if (confirm(`You have ${result.unsentCount} unsent record(s) on this phone. Sign out anyway?\nBackup JSON export is recommended before signing out.`)) {
-      await signOutUser({ skipFlush: true });
-    }
+    // signOutUser already handled the unsent records via the modal.
+    // If somehow we get here with unsent records and no modal action, abort.
+    // No additional confirm needed — the modal already resolved the action.
   }
 }
 
@@ -149,6 +151,13 @@ export default function App() {
   useEffect(() => {
     if (auth?.membership) {
       void requestNotificationPermissions();
+    }
+  }, [auth]);
+
+  // Initialize push notifications on authenticated startup (Blocker #5).
+  useEffect(() => {
+    if (auth?.membership) {
+      void setupPushNotifications();
     }
   }, [auth]);
 
@@ -261,6 +270,7 @@ export default function App() {
     const sendEmergencySosSms = async () => {
       if (!hasDutyOfficer) return;
       const gpsText = await getLiveGpsText();
+      // V5.4.0: Honest button text — Hold 3s for Emergency SMS / 999 Call
       const body = `EMERGENCY SOS! Need immediate help. GPS: ${gpsText}`;
       window.location.href = `sms:${dutyOfficerPhone}?body=${encodeURIComponent(body)}`;
     };

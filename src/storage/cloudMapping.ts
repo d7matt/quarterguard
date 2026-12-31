@@ -53,6 +53,7 @@ export const siteFromRow = (r: Row, old?: Site): Site => ({
   areaZone: r.area,
   gateCode: opt(r.gate_code) ?? old?.gateCode ?? "",
   gateQrPayload: r.gate_code ? `AP1|${r.gate_code}` : old?.gateQrPayload ?? "",
+  gateCodeHash: r.gate_code_hash ?? old?.gateCodeHash ?? "",  // V5.4.0: SHA-256 hash for offline QR matching
   lat: r.lat,
   lng: r.lng,
   geofenceRadiusMeters: r.geofence_radius_meters,

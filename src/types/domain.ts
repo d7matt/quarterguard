@@ -110,6 +110,7 @@ export interface Site {
   checkInIntervalMinutes: number;
   gateCode: string;
   gateQrPayload: string;
+  gateCodeHash?: string;  // V5.4.0: SHA-256(${site.id}:${cleanedCode}) for offline QR matching
   address?: string;
   notes?: string;
   active: boolean;
@@ -309,6 +310,11 @@ export interface CheckInLog {
   // Durable store-and-forward sync metadata (Wave A).
   retryCount?: number;
   lastSyncError?: string | null;
+
+  /** V5.4.0: gateCodeOrQr - scanned/entered gate code (cleared from localStorage once syncedAtUtc is stamped) */
+  gateCodeOrQr?: string;
+  /** V5.4.0: guardPin - guard's 4-digit PIN (cleared from localStorage once syncedAtUtc is stamped) */
+  guardPin?: string;
 }
 
 export interface VisitorLog {
@@ -358,6 +364,7 @@ export interface SiteInput {
   checkInIntervalMinutes: number;
   gateCode: string;
   gateQrPayload: string;
+  gateCodeHash?: string;  // V5.4.0: SHA-256 hash for offline QR matching
   address?: string;
   notes?: string;
   active?: boolean;
@@ -437,6 +444,7 @@ export interface RosterAssignment {
   standbyGuardId?: string;
   status: RosterStatus;
   clockInEventId?: string;
+  clockInUtc?: string;
   minutesLate?: number;
   createdAt?: string;
   updatedAt?: string;

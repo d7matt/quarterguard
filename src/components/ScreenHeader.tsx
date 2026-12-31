@@ -16,12 +16,18 @@ export function ScreenHeader({ title, description }: HeaderProps) {
       getSyncStatus()
         .then((s) => {
           if (!active) return;
+          // V5.4.0: Single truthful sync status pill.
+          // "✓ Synced" with last sync time when fully synced.
+          // "X unsent" only when real unsent records > 0.
+          // Otherwise "Offline — Not synced" when offline or no last sync.
           if (!isOnline() || !s.lastSyncAtUtc) {
             setSyncLabel({ text: "Offline — Not synced", ok: false });
           } else if (s.queued > 0) {
             setSyncLabel({ text: `${s.queued} unsent`, ok: false });
           } else {
-            setSyncLabel({ text: "✓ SYNCED", ok: true });
+            // Show last sync time for truthful single-pill display
+            const syncTime = s.lastSyncAtUtc ? new Date(s.lastSyncAtUtc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+            setSyncLabel({ text: `✓ Synced ${syncTime}`, ok: true });
           }
         })
         .catch(() => {
