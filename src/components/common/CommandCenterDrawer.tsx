@@ -59,7 +59,6 @@ export function CommandCenterDrawer({ open, onClose, onNavigate }: { open: boole
 
   const phone = getWhatsAppNumberForRole(role as any);
   const msg = `🚨 *QuarterGuard v5.1.1 Command Desk*\n• Role: ${role}\n• User: ${ctx?.email ?? "Demo"}\n• Site: ${ctx?.membership?.zoneId ?? "N/A"}\n• GPS: ${gps || "capturing..."}`;
-  const hasDutyOfficer = phone.length > 0;
 
   return (
     <div

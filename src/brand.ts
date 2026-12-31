@@ -56,4 +56,5 @@ export type TabId =
   | "k9-registry"
   | "command"
   | "command-settings"
+  | "device-sync"
   | "hq-console";

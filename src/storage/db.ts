@@ -294,7 +294,7 @@ export async function pruneSyncedLocalRecords(retentionDays: number = 30): Promi
             const rowId = (row as any)?.id;
             const synced = (row as any)?.syncedAtUtc;
             const ts = row.timestampUtc ? new Date(row.timestampUtc).getTime() : null;
-            const isOldSynced = synced && Number.isFinite(ts) && ts < cutoffMs;
+            const isOldSynced = synced && typeof ts === 'number' && Number.isFinite(ts) && ts < cutoffMs;
             const isDemoSeedId = rowId && (rowId.toLowerCase().startsWith("demo-") || rowId.toLowerCase().startsWith("seed-"));
             // Keep unsent rows and recent synced rows; remove old synced demo/seed rows
             if (!isOldSynced && !isDemoSeedId) {

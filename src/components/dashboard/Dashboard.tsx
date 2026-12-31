@@ -142,63 +142,6 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
       })
       .catch(() => {});
   };
-      listSites(),
-      listLogs(),
-      listGuards(),
-      listIncidents(),
-      listArmouryLogs(),
-      listRosterAssignments(),
-      listClientContracts(),
-      listClientInvoices(),
-      listCompanySubscriptions(),
-      listExtraGuardRequests(),
-    ]);
-    setSites(s);
-    setLogs(l);
-    setGuards(g);
-    setIncidents(i);
-    setArmoury(a);
-    setRosters(r);
-    setContracts(c);
-    setInvoices(inv);
-    setSubscriptions(sub);
-    setExtraGuardRequests(egr);
-    setLoading(false);
-
-    void getSyncStatus()
-      .then((status) => {
-        setUnsentCount(status.queued);
-        setLastSyncAtUtc(status.lastSyncAtUtc);
-      })
-      .catch(() => {});
-
-    if (supabase && isCloudConfigured() && isSupabaseAuthenticated()) {
-      void (async () => {
-        try {
-          const { data: annData, error: annErr } = await supabase!
-            .from("platform_announcements")
-            .select("*")
-            .order("created_at_utc", { ascending: false })
-            .limit(5);
-          if (!annErr && Array.isArray(annData)) {
-            setAnnouncements(
-              annData
-                .map((a: any) => ({
-                  id: String(a.id),
-                  title: String(a.title ?? ""),
-                  message: String(a.message ?? ""),
-                  active: Boolean(a.active ?? a.is_active ?? false),
-                  createdAtUtc: String(a.created_at ?? new Date().toISOString()),
-                }))
-                .filter((a) => a.active),
-            );
-          }
-        } catch {
-          // Non-fatal: announcements table may not exist or device may be offline.
-        }
-      })();
-    }
-  };
 
   useEffect(() => {
     setLoading(true);

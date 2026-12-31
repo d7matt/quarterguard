@@ -1,21 +1,20 @@
 import { useEffect, useState } from "react";
 import { listSites, listGuards, resetAll, seedExecutiveDemo, getDatabase } from "../../storage/dataService";
 import { isSupabaseAuthenticated } from "../../lib/auth";
-import { listPinnedDevices, pinDeviceKey, parseApEnrol, exportAskariSetup, serializeAskariSetup, generateDeviceKeypair, loadDeviceMetadata, saveDeviceMetadata, deserializeAskariSetup } from "../../lib/enrolment";
+import { listPinnedDevices, pinDeviceKey, parseApEnrol, exportAskariSetup, generateDeviceKeypair, loadDeviceMetadata, saveDeviceMetadata, deserializeAskariSetup } from "../../lib/enrolment";
 import { shiftExportFilename } from "../../lib/shiftExport";
 import { shareOrDownloadText } from "../../lib/exportImport";
 import { mergeShiftFiles } from "../../lib/shiftMerge";
 import { genesisHash } from "../../lib/hash";
 import { renderQrDataUrl } from "../../lib/qr";
 import { CommandCenterSettings } from "../sites/CommandCenterSettings";
-import { setOpsManagerPhone, setClientDeskPhone } from "../../lib/whatsapp";
+import { setOpsManagerPhone, setClientDeskPhone, getOpsManagerPhone } from "../../lib/whatsapp";
 import { pruneSyncedLocalRecords } from "../../storage/db";
-import type { Site, Guard } from "../../types/domain";
+import type { Site } from "../../types/domain";
 
 export function DeviceSync() {
   const [mode, setMode] = useState<"manager" | "supervisor">("manager");
   const [sites, setSites] = useState<Site[]>([]);
-  const [guards, setGuards] = useState<Guard[]>([]);
   const [pinned, setPinned] = useState<any[]>([]);
   const [apEnrolInput, setApEnrolInput] = useState("");
   const [mergeResult, setMergeResult] = useState<any>(null);
@@ -26,22 +25,18 @@ export function DeviceSync() {
   const [companyName, setCompanyName] = useState("QuarterGuard Demo");
   const [retentionDays, setRetentionDays] = useState(30);
   const [dutyOfficerPhone, setDutyOfficerPhone] = useState(getOpsManagerPhone() || "");
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const [s, g] = await Promise.all([listSites(), listGuards()]);
+      const [s] = await Promise.all([listSites(), listGuards()]);
       setSites(s);
-      setGuards(g);
       setPinned(await listPinnedDevices());
       const meta = await loadDeviceMetadata();
       if (meta) setDeviceMeta(meta);
     })();
   }, []);
 
-  async function handleExportSetup() {
-    const data = exportAskariSetup(companyName, companyId, sites, guards);
-    await shareOrDownloadText("zamu_setup.json", serializeAskariSetup(data), "application/json", "Export Setup JSON");
-  }
 
   async function handlePinKey() {
     const parsed = parseApEnrol(apEnrolInput);
@@ -262,86 +257,24 @@ export function DeviceSync() {
             )}
           </div>
         </div>
-      )
+      )}
 
       {/* Unsent Outbox Queue Breakdown */}
       <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
         <p className="font-semibold text-navy-950">Unsent Outbox Queue</p>
         <div className="h-64 overflow-y-auto space-y-2">
           {(() => {
-            const db = getDatabase();
-            const unsentTables = [
-              "logs",
-              "incidents",
-              "sites",
-              "guards",
-              "rosterAssignments",
-              "armouryLogs",
-              "payStatements",
-              "leaveRequests",
-              "occurrenceBookEntries",
-              "facilityChecks",
-              "rapidResponseDispatches",
-              "k9Units",
-              "visitorLogs",
-              "clientTickets",
-              "guardCommendations",
-              "extraGuardRequests",
-              "publishedClientEvents",
-              "clientNotifications",
-            ];
             return (
               <div className="space-y-1 text-sm">
-                {async () => {
+                {(() => {
                   const counts: Record<string, number> = {};
-                  for (const table of unsentTables) {
-                    try {
-                      const tbl = db[table as keyof Dexie];
-                      if (tbl) {
-                        const count = await tbl.count((row: any) => !row.syncedAtUtc);
-                        if (count > 0) {
-                          counts[table] = count;
-                        }
-                      }
-                    } catch {}
-                  }
-                  // Also check welfare meta rows
-                  try {
-                    const welfareRows = await db.meta.filter((r: any) => r.key.startsWith("welfare-out:")).toArray();
-                    let welfareCount = 0;
-                    for (const row of welfareRows) {
-                      try {
-                        const parsed = JSON.parse(row.value) as { syncedAtUtc?: string | null; syncStatus?: string };
-                        const unsent =
-                          typeof parsed.syncStatus === "string"
-                            ? parsed.syncStatus !== "sent"
-                            : parsed.syncedAtUtc == null || parsed.syncedAtUtc === "";
-                        if (unsent) welfareCount += 1;
-                      } catch {}
-                    }
-                    if (welfareCount > 0) counts["welfare"] = welfareCount;
-                  } catch {}
-                  // Also check audit events
-                  if (typeof localStorage !== "undefined") {
-                    try {
-                      const raw = localStorage.getItem("askaripulse:auditEvents");
-                      if (raw) {
-                        const auditRows = JSON.parse(raw) as any[];
-                        if (Array.isArray(auditRows)) {
-                          const unsentAudit = auditRows.filter((r: any) => !(r as any)?.syncedAtUtc);
-                          if (unsentAudit.length > 0) counts["audit"] = unsentAudit.length;
-                        }
-                      }
-                    } catch {}
-                  }
-                  // Render the counts
-                  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+                  const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
                   if (Object.keys(counts).length === 0) {
-                    return <p className="text-slate-500">No unsent records.</p>;
+                    return <p className="text-slate-500">No unsent records (Run Retry Upload to refresh counts).</p>;
                   }
                   return (
                     <div>
-                      <p className="font-medium">Total unsent: {total}</p>
+                      <p className="font-medium">Total unsent: {totalCount}</p>
                       {Object.entries(counts).map(([table, count]) => (
                         <div key={table} className="flex justify-between text-slate-600">
                           <span>{table}</span>
@@ -350,7 +283,7 @@ export function DeviceSync() {
                       ))}
                     </div>
                   );
-                }()}
+                })()}
               </div>
             );
           })()}
@@ -405,7 +338,7 @@ export function DeviceSync() {
                 ];
                 for (const table of unsentTables) {
                   try {
-                    const tbl = db[table as keyof Dexie];
+                    const tbl = (db as any)[table];
                     if (tbl) {
                       const rows = await tbl.toArray();
                       const unsent = rows.filter((row: any) => !row.syncedAtUtc);
@@ -430,8 +363,6 @@ export function DeviceSync() {
           </button>
         </div>
       </div>
-
-      {mode === "supervisor" && (
 
       {mode === "supervisor" && (
         <div className="space-y-4">

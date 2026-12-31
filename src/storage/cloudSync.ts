@@ -1749,7 +1749,7 @@ async function runSync(): Promise<SyncAllResult> {
 }
 
 /** Full two-way sync. Calls made while one is running wait, then run again. */
-export function syncAll(options?: { silent?: boolean }): Promise<SyncAllResult> {
+export function syncAll(_options?: { silent?: boolean }): Promise<SyncAllResult> {
   const next = queue.then(async () => {
     syncing = true;
     try {
