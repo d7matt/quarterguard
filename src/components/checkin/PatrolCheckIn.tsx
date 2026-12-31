@@ -271,14 +271,14 @@ export function PatrolCheckIn({
     // roster or scanning offline to match accurately in 1 step without triggering
     // false verify_site_gate_code lockouts.
     const localMatch = sites.find(
-      (s) => (s.gateCode && s.gateCode === rawCode) || (s.qrCode && s.qrCode === rawCode)
+      (s) => (s.gateCode && s.gateCode === rawCode) || (s.gateQrPayload && s.gateQrPayload === rawCode)
     );
     if (localMatch) return localMatch;
 
     // If no local match, fall back to remote verification (only if online)
     if (!isOnline()) return undefined;
 
-    const sitesWithoutCode = sites.filter((s) => !(s.gateCode && s.gateCode === rawCode) && !(s.qrCode && s.qrCode === rawCode));
+    const sitesWithoutCode = sites.filter((s) => !(s.gateCode && s.gateCode === rawCode) && !(s.gateQrPayload && s.gateQrPayload === rawCode));
     if (sitesWithoutCode.length === 0) return undefined;
 
     if (selectedSiteId) {

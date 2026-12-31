@@ -2,6 +2,17 @@
 
 ## Changes Made
 
+### 1. `src/components/checkin/PatrolCheckIn.tsx`
+- Replaced references to `s.qrCode` with `s.gateQrPayload` on lines 274 and 281 to match the `Site` domain model interface, resolving TS2339.
+
+### 2. `src/storage/cloudSync.ts`
+- Updated lines 473 & 474 to reference `existingError` (the caught/resolved error variable) instead of undefined `error`, resolving TS2552.
+
+### 3. Build & Sync Verification
+- Verified `npm run build; npx cap sync` runs cleanly with 0 TypeScript/Vite errors (Exit code 0).
+
+## Test Results
+
 ### 1. `src/storage/testing/dbSchema.json`
 Added `verification_status` column check to the `patrol_events` table schema:
 - Added checks array with allowed values: `["VERIFIED", "UNVERIFIED"]`

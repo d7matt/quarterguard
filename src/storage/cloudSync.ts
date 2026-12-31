@@ -470,8 +470,8 @@ export async function pushUnsyncedEvents(): Promise<{ pushed: number; failed: nu
     const existingError = failed.get(l.id);
     // If we already have an error from the RPC path, keep it.
     if (existingError && m.role !== "GUARD") {
-      await db.logs.update(l.id, (error
-        ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: error, syncedAtUtc: null }
+      await db.logs.update(l.id, (existingError
+        ? { retryCount: (l.retryCount ?? 0) + 1, lastSyncError: existingError, syncedAtUtc: null }
         : { syncedAtUtc: now, retryCount: 0, lastSyncError: null }) as any);
       continue;
     }
