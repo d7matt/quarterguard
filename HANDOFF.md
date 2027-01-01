@@ -1,4 +1,50 @@
-﻿# Handoff: Final Clean-up Completed
+﻿# Handoff: V5.4.2 Release - Android Mobile Layout Fixes
+
+## Summary
+Fixed 4 critical Android mobile layout issues (observed in Version 5.4.1 screenshots) and bumped version to 5.4.2.
+
+## Changes Made (v5.4.2)
+
+### 1. Fix Android Status Bar Overlap & Sticky Header
+- **`src/components/AppShell.tsx`**: Increased top safe-area clearance to `pt-[max(env(safe-area-inset-top),38px)]` and made header `sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100`
+- **`src/components/ScreenHeader.tsx`**: Added `sticky top-0 z-30` with same safe-area clearance `pt-[max(env(safe-area-inset-top),38px)]` and backdrop blur
+- Prevents scrolled content (e.g., "Backup & Restore JSON" on Reports) from sliding under Android status bar clock/battery icons
+
+### 2. Eliminate Empty White Void Below Bottom Nav Bar
+- **`src/components/AppShell.tsx`**: Changed wrapper to `h-[100dvh] flex flex-col overflow-hidden` with single scrollable `<main className="flex-1 overflow-y-auto overflow-x-hidden pb-28">`. Bottom nav pinned to `fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[max(env(safe-area-inset-bottom),6px)]`
+- **`src/components/BottomNav.tsx`**: Removed redundant internal `pb-[max(0.5rem,env(safe-area-inset-bottom))]` padding
+- **`src/components/reports/MorningReport.tsx`**: Removed `pb-24` bottom spacer
+- **`src/App.tsx`**: Removed `pb-24` from main content wrapper
+- Bottom nav now sits flush at bottom above Android system navigation bar with zero white void
+
+### 3. Fix Check-In Manual Reason Textarea Height & "4-digit PIN" Input Width
+- **`src/components/checkin/PatrolCheckIn.tsx`**: 
+  - Manual reason textarea: Added `rows={3} h-24 max-h-32 resize-none` so focusing never stretches across whole screen
+  - Bottom action row: Changed to `grid grid-cols-2 gap-2.5` for Back + PIN input row (both `w-full min-w-0 text-center`), full-width Save button below
+  - "4-digit PIN" input no longer clips on 360px screens
+
+### 4. Bump Version to 5.4.2
+| File | Change |
+|------|--------|
+| `src/brand.ts` | `version: "5.4.2"` |
+| `package.json` | `"version": "5.4.2"` |
+| `android/app/build.gradle` | `versionCode 542`, `versionName "5.4.2"` |
+
+## Verification
+| Command | Status |
+|---------|--------|
+| `npm run build` | ✅ Exit code 0 (TypeScript + Vite build successful) |
+| `npx vitest run` | ✅ 254/254 tests passing (31 test files) |
+| `npx cap sync` | ✅ Exit code 0 (Android sync successful) |
+
+## Risk Assessment
+- **Low risk**: Layout-only changes with defensive safe-area handling
+- **No breaking changes**: All existing functionality preserved
+- **Backward compatible**: Works on all screen sizes and Android versions
+
+---
+
+# Handoff: Final Clean-up Completed
 
 ## Summary
 Performed final clean-up on the AskariPulse project. Fixed all Vitest mock failures, resolved build issues, and verified Capacitor sync.

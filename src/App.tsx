@@ -492,7 +492,7 @@ export default function App() {
   return (
     <ErrorBoundary onReload={() => window.location.reload()}>
       <AppShell activeTab={activeTab} onNavigate={handleNavigate} onBack={activeTab !== "dashboard" ? goBack : undefined}>
-        <div className="space-y-4 pb-24">
+        <div className="space-y-4">
           {screen}
           <CommandCenterDrawer
             open={showCommandDrawer}

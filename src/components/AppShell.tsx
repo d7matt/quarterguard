@@ -47,8 +47,8 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
   }, []);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-slate-100">
-      <div className="flex h-dvh w-full max-w-3xl flex-col overflow-hidden bg-white sm:m-4 sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:ring-1 sm:ring-slate-900/10">
+    <div className="h-[100dvh] flex flex-col overflow-hidden bg-slate-100">
+      <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden bg-white sm:m-4 sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:ring-1 sm:ring-slate-900/10 flex-1">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only fixed left-4 top-4 z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-navy-950 shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
@@ -56,7 +56,7 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           Skip to content
         </a>
 
-        <header className="border-b border-slate-200 bg-white pt-[max(env(safe-area-inset-top),24px)]">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur pt-[max(env(safe-area-inset-top),38px)]">
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
             <div className="flex min-w-0 items-center gap-2">
               {onBack && (
@@ -89,7 +89,7 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           </div>
         </header>
 
-        <main id="main-content" className="flex-1 overflow-y-auto px-3 py-3 space-y-4 sm:px-4">
+        <main id="main-content" className="flex-1 overflow-y-auto overflow-x-hidden pb-28 px-3 py-3 space-y-4 sm:px-4">
           {!isSupabaseAuthenticated() && !isDemoSandboxActivated() ? (
             <div className="flex flex-col items-center justify-center h-full gap-4 text-center">
               <h2 className="text-xl font-bold text-navy-950">Security Guard Authentication</h2>
@@ -107,7 +107,14 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           )}
         </main>
 
-        {!hideNav && isSupabaseAuthenticated() && <BottomNav activeTab={activeTab} onNavigate={onNavigate} />}
+        {!hideNav && isSupabaseAuthenticated() && (
+          <nav
+            aria-label="Primary"
+            className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[max(env(safe-area-inset-bottom),6px)] mx-auto max-w-3xl sm:mx-4 sm:mb-4 sm:rounded-2xl sm:border sm:ring-1 sm:ring-slate-900/10"
+          >
+            <BottomNav activeTab={activeTab} onNavigate={onNavigate} />
+          </nav>
+        )}
 
         {showAuthModal && <RoleAuthModal onClose={() => setShowAuthModal(false)} />}
       </div>

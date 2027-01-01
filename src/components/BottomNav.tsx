@@ -21,7 +21,7 @@ export function BottomNav({ activeTab, onNavigate }: BottomNavProps) {
 
   return (
     <nav aria-label="Primary" className="border-t border-slate-200 bg-white">
-      <div className="mx-auto w-full max-w-3xl px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">
+      <div className="mx-auto w-full max-w-3xl px-2 pt-1">
         <div className="grid grid-cols-4 gap-1">
           {tabs.map((tab) => {
             const isActive = normalized === tab.id;

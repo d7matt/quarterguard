@@ -980,7 +980,7 @@ export function PatrolCheckIn({
                     ? "Explain why QR scan was skipped (e.g. damaged sticker, camera fault)…"
                     : ""
                 }
-                className="w-full rounded-2xl border border-slate-300 px-3 py-2"
+                className="w-full rounded-2xl border border-slate-300 px-3 py-2 h-24 max-h-32 resize-none"
                 rows={3}
               />
             </div>
@@ -1100,11 +1100,11 @@ export function PatrolCheckIn({
           </div>
 
           <div className="pt-2 border-t border-slate-100 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setStep("scan")}
-                className="rounded-2xl border border-slate-300 px-4 py-3 font-semibold min-h-[44px]"
+                className="col-span-1 rounded-2xl border border-slate-300 px-4 py-3 font-semibold min-h-[44px] text-center"
               >
                 Back
               </button>
@@ -1127,28 +1127,28 @@ export function PatrolCheckIn({
                   placeholder="4-digit PIN"
                   aria-label="Guard 4-digit PIN"
                   disabled={!selectedGuard || !selectedGuardHasPin || saving}
-                  className="w-28 rounded-2xl border border-slate-300 px-3 py-3 text-center font-mono text-sm min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:opacity-60"
+                  className="col-span-1 w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-3 text-center font-mono text-sm min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:opacity-60"
                 />
               )}
-              <button
-                type="button"
-                onClick={save}
-                disabled={saving || !!saveDisabledReason}
-                className="flex-1 min-w-[140px] rounded-2xl bg-navy-900 text-white py-3 px-4 font-semibold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {saving ? "Saving…" : "Save check-in"}
-              </button>
-              {saveDisabledReason && (
-                <span className="text-xs font-medium text-amber-700" role="status">
-                  {saveDisabledReason}
-                </span>
-              )}
             </div>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving || !!saveDisabledReason}
+              className="w-full rounded-2xl bg-navy-900 text-white py-3 px-4 font-semibold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? "Saving…" : "Save check-in"}
+            </button>
+            {saveDisabledReason && (
+              <p className="text-xs font-medium text-amber-700 text-center" role="status">
+                {saveDisabledReason}
+              </p>
+            )}
             {(pinError || verifyError) && (
-              <p className="text-xs text-red-600 font-medium">{pinError || verifyError}</p>
+              <p className="text-xs text-red-600 font-medium text-center">{pinError || verifyError}</p>
             )}
             {pinVerified && pinConfirmationMsg && (
-              <p className="text-xs text-emerald-700 font-semibold">{pinConfirmationMsg}</p>
+              <p className="text-xs text-emerald-700 font-semibold text-center">{pinConfirmationMsg}</p>
             )}
           </div>
         </div>

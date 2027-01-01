@@ -45,7 +45,7 @@ export function ScreenHeader({ title, description }: HeaderProps) {
   }, []);
 
   return (
-    <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="sticky top-0 z-30 rounded-3xl border border-slate-200 bg-white/95 backdrop-blur p-4 shadow-sm sm:p-5 pt-[max(env(safe-area-inset-top),38px)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">
           {brand.name} · {brand.version}
