@@ -9,10 +9,32 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false;
 
   try {
-    const perm = await PushNotifications.requestPermissions();
-    if (perm.receive === "granted") {
-      await LocalNotifications.requestPermissions();
-      return true;
+    // Only request PushNotifications permissions if FCM is explicitly enabled
+    // (calling PushNotifications.requestPermissions() without google-services.json
+    // can crash on some Android devices)
+    if (import.meta.env.VITE_ENABLE_FCM_PUSH === "true") {
+      try {
+        const perm = await PushNotifications.requestPermissions();
+        if (perm.receive === "granted") {
+          try {
+            await LocalNotifications.requestPermissions();
+          } catch (localError) {
+            console.error("Failed to request local notification permissions:", localError);
+          }
+          return true;
+        }
+      } catch (pushError) {
+        console.error("Push notification permission request failed (FCM may not be configured):", pushError);
+      }
+    } else {
+      // FCM disabled: only request local notification permissions
+      try {
+        await LocalNotifications.requestPermissions();
+        return true;
+      } catch (localError) {
+        console.error("Failed to request local notification permissions:", localError);
+        return false;
+      }
     }
     return false;
   } catch (error) {
@@ -61,6 +83,16 @@ async function createChannels(): Promise<void> {
   }
 }
 
+// Safe wrapper for LocalNotifications.schedule to never throw
+async function safeScheduleLocalNotification(notification: any): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.schedule({ notifications: [notification] });
+  } catch (error) {
+    console.error("Failed to schedule local notification:", error);
+  }
+}
+
 // Schedule Night Welfare Check notifications (23:00–04:30)
 export async function scheduleNightWelfareNotifications(_guardName: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
@@ -84,16 +116,12 @@ export async function scheduleNightWelfareNotifications(_guardName: string): Pro
     const delay = targetDate.getTime() - now.getTime();
     if (delay > 0) {
       setTimeout(() => {
-        void LocalNotifications.schedule({
-          notifications: [
-            {
-              channelId: "zamu_emergency_sos",
-              title: schedule.title,
-              body: schedule.body,
-              id: Math.floor(Math.random() * 10000),
-              sound: "default",
-            },
-          ],
+        void safeScheduleLocalNotification({
+          channelId: "zamu_emergency_sos",
+          title: schedule.title,
+          body: schedule.body,
+          id: Math.floor(Math.random() * 10000),
+          sound: "default",
         });
       }, delay);
     }
@@ -114,16 +142,12 @@ export async function scheduleParadeCutoffAlert(): Promise<void> {
   const delay = targetDate.getTime() - now.getTime();
   if (delay > 0) {
     setTimeout(() => {
-      void LocalNotifications.schedule({
-        notifications: [
-          {
-            channelId: "zamu_operations",
-            title: "Pre-Parade Cutoff Alert",
-            body: "Parade cutoff at 07:00. Ensure all guards are checked in.",
-            id: Math.floor(Math.random() * 10000),
-            sound: "default",
-          },
-        ],
+      void safeScheduleLocalNotification({
+        channelId: "zamu_operations",
+        title: "Pre-Parade Cutoff Alert",
+        body: "Parade cutoff at 07:00. Ensure all guards are checked in.",
+        id: Math.floor(Math.random() * 10000),
+        sound: "default",
       });
     }, delay);
   }
@@ -143,16 +167,12 @@ export async function scheduleVisitorOverstayAlert(): Promise<void> {
   const delay = targetDate.getTime() - now.getTime();
   if (delay > 0) {
     setTimeout(() => {
-      void LocalNotifications.schedule({
-        notifications: [
-          {
-            channelId: "zamu_operations",
-            title: "4-Hour Visitor Overstay",
-            body: "Visitor has been on post for 4+ hours. Review required.",
-            id: Math.floor(Math.random() * 10000),
-            sound: "default",
-          },
-        ],
+      void safeScheduleLocalNotification({
+        channelId: "zamu_operations",
+        title: "4-Hour Visitor Overstay",
+        body: "Visitor has been on post for 4+ hours. Review required.",
+        id: Math.floor(Math.random() * 10000),
+        sound: "default",
       });
     }, delay);
   }
@@ -163,22 +183,25 @@ export async function fireEmergencySOSAlert(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   await createChannels();
 
-  void LocalNotifications.schedule({
-    notifications: [
-      {
-        channelId: "zamu_emergency_sos",
-        title: "🚨 EMERGENCY SOS",
-        body: "New emergency SOS alert received. Dispatching response teams.",
-        id: Math.floor(Math.random() * 10000),
-        sound: "default",
-      },
-    ],
+  void safeScheduleLocalNotification({
+    channelId: "zamu_emergency_sos",
+    title: "🚨 EMERGENCY SOS",
+    body: "New emergency SOS alert received. Dispatching response teams.",
+    id: Math.floor(Math.random() * 10000),
+    sound: "default",
   });
 }
 
 // Handle push notification registration from Capacitor
 export async function setupPushNotifications(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
+
+  // Only initialize FCM push notifications if explicitly enabled
+  // Calling PushNotifications.register() without google-services.json throws
+  // a fatal native "Default FirebaseApp is not initialized" crash on Android
+  if (import.meta.env.VITE_ENABLE_FCM_PUSH !== "true") {
+    return;
+  }
 
   try {
     await PushNotifications.addListener("registration", (token) => {

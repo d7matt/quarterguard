@@ -150,14 +150,14 @@ export default function App() {
   // Request notification permissions and set up local notifications after login.
   useEffect(() => {
     if (auth?.membership) {
-      void requestNotificationPermissions();
+      void requestNotificationPermissions().catch(() => {});
     }
   }, [auth]);
 
   // Initialize push notifications on authenticated startup (Blocker #5).
   useEffect(() => {
     if (auth?.membership) {
-      void setupPushNotifications();
+      void setupPushNotifications().catch(() => {});
     }
   }, [auth]);
 

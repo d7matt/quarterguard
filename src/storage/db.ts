@@ -207,10 +207,41 @@ class AskariPulseDb extends Dexie {
 
 let dbInstance: AskariPulseDb | null = null;
 
+/**
+ * Checks if an error is a Dexie VersionError / UpgradeError indicating
+ * an incompatible schema version in IndexedDB.
+ */
+function isVersionUpgradeError(error: unknown): boolean {
+  if (!error) return false;
+  const msg = String(error).toLowerCase();
+  return (
+    msg.includes("version") &&
+    (msg.includes("upgrade") || msg.includes("downgrade") || msg.includes("schema"))
+  );
+}
+
 export async function initDatabase(): Promise<AskariPulseDb> {
   if (!dbInstance) {
     dbInstance = new AskariPulseDb();
-    await dbInstance.open();
+    try {
+      await dbInstance.open();
+    } catch (error) {
+      // If an older phone has an incompatible local schema state,
+      // safely delete and recreate the local cache database cleanly.
+      if (isVersionUpgradeError(error)) {
+        console.warn("IndexedDB version/upgrade error detected, deleting and recreating database:", error);
+        try {
+          await Dexie.delete(DB_NAME);
+        } catch (deleteError) {
+          console.error("Failed to delete corrupted IndexedDB:", deleteError);
+        }
+        // Create a fresh instance and open it
+        dbInstance = new AskariPulseDb();
+        await dbInstance.open();
+      } else {
+        throw error;
+      }
+    }
   }
   return dbInstance;
 }
