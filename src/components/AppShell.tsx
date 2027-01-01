@@ -21,6 +21,16 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
   const mainScrollRef = useRef<HTMLDivElement>(null);
   const prevTabRef = useRef(activeTab);
 
+  // Reset scroll position ONLY when activeTab changes (never on sync, logs, or data updates)
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab && mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+      if (typeof window !== "undefined") window.scrollTo(0, 0);
+    }
+    prevTabRef.current = activeTab;
+  }, [activeTab]);
+
+  // Background sync status polling - NEVER touches scroll position
   useEffect(() => {
     let active = true;
     const refreshSync = () => {
@@ -47,14 +57,6 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
       window.removeEventListener("visibilitychange", refreshSync);
     };
   }, []);
-
-  // Reset scroll position when tab/screen changes
-  useEffect(() => {
-    if (prevTabRef.current !== activeTab && mainScrollRef.current) {
-      mainScrollRef.current.scrollTop = 0;
-    }
-    prevTabRef.current = activeTab;
-  }, [activeTab]);
 
   return (
     <div className="h-[100dvh] flex flex-col overflow-hidden bg-slate-50">

@@ -1,8 +1,8 @@
 import { formatKampalaDate } from "../../lib/time";
 import { determineShiftType } from "../../lib/roster";
 import { WelfareAlertsCard } from "./WelfareAlertsCard";
-import { EmptyPostRescueCard } from "./EmptyPostRescueCard";
-import { useEffect, useState } from "react";
+import { findEmptyPostsForRescue } from "../../lib/rescue";
+import { useEffect, useMemo, useState } from "react";
 import { listSites, listLogs, listGuards, listArmouryLogs, listIncidents, listRosterAssignments, listClientContracts, listClientInvoices, listCompanySubscriptions, getDatabase } from "../../storage/dataService";
 import { exportAskariSetup, serializeAskariSetup } from "../../lib/enrolment";
 import { shareOrDownloadText } from "../../lib/exportImport";
@@ -237,6 +237,14 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
   });
   const silentCount = silentSites.length;
 
+  // Empty Post Rescue: find uncovered posts needing standby (same logic as EmptyPostRescueCard)
+  const emptyPostRescueItems = useMemo(
+    () => findEmptyPostsForRescue(sites, rosters, logs, guards, new Date(), { preview: false }),
+    [sites, rosters, logs, guards],
+  );
+  const emptyPostCount = emptyPostRescueItems.length;
+  const emptyPostSiteNames = emptyPostRescueItems.map((item) => item.site.name);
+
   const modules: ModuleCard[] = [
     { title: "Zamu — Parade Roster", subtitle: "Parade board & attendance", badge: rosterBadge, badgeClass: rosterBadgeClass, tab: "roster", icon: "roster" },
     { title: "Zamu — Sites & Gate QRs", subtitle: "Sites, QR codes", badge: `${activeSites.length} active`, badgeClass: "bg-emerald-50 text-emerald-900", tab: "sites-qr", icon: "sites" },
@@ -387,16 +395,41 @@ export function Dashboard({ onNavigate, subState, unpaidBalance }: DashboardProp
                 </div>
               );
             })}
+
           </div>
         );
       })()}
-      <EmptyPostRescueCard
-        sites={sites}
-        rosters={rosters}
-        logs={logs}
-        guards={guards}
-        onDispatched={() => void refreshDashboard()}
-      />
+
+      {/* Compact Empty Post Rescue Summary Card */}
+      {emptyPostCount > 0 && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wide text-rose-700">18:15 EMPTY POST RESCUE</p>
+              <p className="text-base font-bold text-rose-950">
+                {emptyPostCount} Uncovered Post{emptyPostCount === 1 ? "" : "s"} Need Standby
+              </p>
+              <p className="text-xs text-rose-700 mt-0.5 truncate">
+                {emptyPostCount === 1
+                  ? emptyPostSiteNames[0]
+                  : emptyPostCount === 2
+                  ? emptyPostSiteNames.join(", ")
+                  : (emptyPostSiteNames.slice(0, 2).join(", ") + " + " + (emptyPostCount - 2) + " more")}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-rose-100 text-rose-800 px-2.5 py-1 text-[11px] font-bold">
+              {emptyPostCount} UNMANNED
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("empty-post-rescue")}
+            className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold py-2.5 px-4 transition-colors min-h-[44px]"
+          >
+            Review &amp; Assign Standby ({emptyPostCount})
+          </button>
+        </div>
+      )}
       { (auth?.membership?.role === 'DIRECTOR' || auth?.membership?.role === 'REGIONAL_MANAGER') && (
         <MoneyAtRiskCard 
           rosters={rosters} 

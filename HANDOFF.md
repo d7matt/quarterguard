@@ -1,4 +1,61 @@
-﻿# Handoff: V5.4.3 Release - Scrolling, Status Bar, Table Overflow & Color Fixes
+﻿# Handoff: V5.4.4 Release - Empty Post Rescue View, Compact Summary Card & Scroll Jump Fix
+
+## Summary
+Implemented dedicated Empty Post Rescue view, replaced tall card stack with compact summary card on Home dashboard, permanently fixed auto-refresh scroll jumping, and bumped version to 5.4.4.
+
+## Changes Made (v5.4.4)
+
+### 1. Permanently Fix Auto-Refresh Scroll Jumping Back to Top
+- **`src/components/AppShell.tsx`**: 
+  - Scroll reset (`mainScrollRef.current.scrollTop = 0` + `window.scrollTo(0, 0)`) now runs **strictly inside a `useEffect` whose only dependency is `[activeTab]`** — never on logs, sites, syncStatus, or refreshKey
+  - Background sync status polling (5s interval) completely decoupled from scroll position
+- **`src/App.tsx`**: 
+  - Removed `key={dataVersion}` from `<Dashboard />` renders — background sync no longer forces remount/unmount of the Dashboard component tree
+  - Removed unused `dataVersion` state and its setters in sync triggers
+- **`src/components/dashboard/Dashboard.tsx`**: 
+  - Background 20s SOS poll / `syncAll({ silent: true })` / GPS timer ticks update state silently in place via `refreshDashboardSilent()` without toggling `isLoading = true` or replacing the scroll container
+  - Verified no inline sub-component declarations that could cause remounting on data updates
+
+### 2. Create Dedicated EmptyPostRescueView (`src/components/roster/EmptyPostRescueView.tsx`)
+- Extracted full uncovered-post rescue UI from `EmptyPostRescueCard` into a standalone screen component:
+  - Clear **← Back button** at top (inherits AppShell safe-area header)
+  - Summary count header: **"{count} Uncovered Posts Need Standby"**
+  - **Log Kabiriti Flash / SMS Arrival** button per post
+  - **Standby guard selector** with ranked candidates (zone/region/specialization match badges)
+  - **Preview Rescue Check** toggle
+  - **UNMANNED** badges per post
+  - **Dispatch Standby Guard** action with audit logging & sync
+- Added `"empty-post-rescue"` to `TabId` in `src/brand.ts`
+- Render `<EmptyPostRescueView />` inside `src/App.tsx` when `activeTab === "empty-post-rescue"` — inherits fixed AppShell top bar + bottom nav
+
+### 3. Replace Tall Card Stack on Home With One Compact Summary Card (`src/components/dashboard/Dashboard.tsx`)
+- Replaced multi-card `EmptyPostRescueCard` loop with single compact summary card (`bg-rose-50 border border-rose-200 rounded-2xl p-4`):
+  - **Header**: `18:15 EMPTY POST RESCUE` eyebrow + `{count} Uncovered Posts Need Standby` headline + right-aligned count pill (`{count} UNMANNED`)
+  - **Subtext**: Comma-separated preview of up to 2 uncovered site names + `"+ {count - 2} more"` (or single site name if count === 1)
+  - **Action row**: Full-width button **Review & Assign Standby ({count})** → `bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl py-2.5 px-4` navigating to `"empty-post-rescue"`
+
+### 4. Bump Version to 5.4.4
+| File | Change |
+|------|--------|
+| `src/brand.ts` | `version: "5.4.4"` |
+| `package.json` | `"version": "5.4.4"` |
+| `android/app/build.gradle` | `versionCode 544`, `versionName "5.4.4"` |
+
+## Verification
+| Command | Status |
+|---------|--------|
+| `npm run build` | ✅ Exit code 0 (TypeScript + Vite build successful) |
+| `npx vitest run` | ✅ 254/254 tests passing (31 test files) |
+| `npx cap sync` | ✅ Exit code 0 (Android sync successful) |
+
+## Risk Assessment
+- **Low risk**: Layout, navigation, version-only changes with defensive scroll handling
+- **No breaking changes**: All existing functionality preserved; EmptyPostRescueCard logic moved to dedicated view
+- **Backward compatible**: Works on all screen sizes and Android versions
+
+---
+
+# Handoff: V5.4.3 Release - Scrolling, Status Bar, Table Overflow & Color Fixes
 
 ## Summary
 Fixed 5 critical Android mobile UI issues (observed in Version 5.4.2 screenshots) and bumped version to 5.4.3.

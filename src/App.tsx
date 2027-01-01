@@ -19,6 +19,7 @@ import { evaluateSubscriptionState, type EvaluationResult } from "./lib/subscrip
 import { PatrolCheckIn } from "./components/checkin/PatrolCheckIn";
 import { IncidentReportForm } from "./components/checkin/IncidentReportForm";
 import { DeploymentRoster } from "./components/roster/DeploymentRoster";
+import { EmptyPostRescueView } from "./components/roster/EmptyPostRescueView";
 import { PeopleManager } from "./components/people/PeopleManager";
 import { AddGuardForm } from "./components/people/AddGuardForm";
 import { ArmouryLedger } from "./components/armoury/ArmouryLedger";
@@ -119,7 +120,7 @@ export default function App() {
   const [verifyGuardId, setVerifyGuardId] = useState<string | null>(() => readVerifyGuardIdFromSearch());
   const [auth, setAuth] = useState<AuthContext | null>(getAuthContext());
   const [isReady, setIsReady] = useState(false);
-  const [dataVersion, setDataVersion] = useState(0); // redraws the Dashboard after a download
+  // const [dataVersion, setDataVersion] = useState(0); // redraws the Dashboard after a download (unused since v5.4.4)
   const [subResult, setSubResult] = useState<EvaluationResult | null>(null);
   const [unpaidBalance, setUnpaidBalance] = useState<number>(0);
   const role = auth?.membership?.role;
@@ -163,15 +164,15 @@ export default function App() {
 
   // Send queued records again when signal returns or the app comes back to the front.
   useEffect(() => registerSyncTriggers(() => {
-    setDataVersion((v) => v + 1);
+    // setDataVersion((v) => v + 1); // no longer needed (v5.4.4)
     void refreshSubscription();
   }), [refreshSubscription]);
 
   useEffect(() => {
     if (!auth?.membership) return;
     void syncAll()
-      .then((result) => {
-        if (result.pulled > 0) setDataVersion((v) => v + 1);
+      .then(() => {
+        // setDataVersion((v) => v + 1); // no longer needed (v5.4.4)
         void refreshSubscription();
       })
       .catch(() => {}); // sync retries on the next trigger
@@ -436,6 +437,9 @@ export default function App() {
     case "roster":
       screen = <DeploymentRoster />;
       break;
+    case "empty-post-rescue":
+      screen = <EmptyPostRescueView onBack={() => handleNavigate("dashboard")} />;
+      break;
     case "incidents":
       screen = <IncidentsScreen onDone={() => handleNavigate("dashboard")} />;
       break;
@@ -468,7 +472,6 @@ export default function App() {
         <QuarterGuardHqConsole />
       ) : (
         <Dashboard
-          key={dataVersion}
           onNavigate={handleNavigate}
           subState={subResult?.state}
           unpaidBalance={unpaidBalance}
@@ -479,7 +482,6 @@ export default function App() {
       screen = (
         <>
           <Dashboard
-            key={dataVersion}
             onNavigate={handleNavigate}
             subState={subResult?.state}
             unpaidBalance={unpaidBalance}
