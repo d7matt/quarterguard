@@ -302,107 +302,102 @@ export function DeploymentRoster() {
           />
         </div>
 
-        <div className="divide-y divide-slate-100 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-50/50 text-slate-500 font-semibold text-xs uppercase tracking-wider">
-                <th className="p-4">Site & Client</th>
-                <th className="p-4">Assigned Guard</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Minutes Late</th>
-                <th className="p-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {activeSites.map((site) => {
-                const roster = shiftRosters.find((r) => r.siteId === site.id);
-                const assignedGuard = guards.find((g) => g.id === roster?.assignedGuardId);
-                const status = roster?.status || 'SCHEDULED';
+        <div className="space-y-2.5">
+          {activeSites.map((site) => {
+            const roster = shiftRosters.find((r) => r.siteId === site.id);
+            const assignedGuard = guards.find((g) => g.id === roster?.assignedGuardId);
+            const status = roster?.status || 'SCHEDULED';
+            const minutesLate = roster?.minutesLate ?? 0;
 
-                return (
-                  <tr key={site.id} className="hover:bg-slate-50/50 transition">
-                    <td className="p-4">
-                      <p className="font-bold text-navy-950">{site.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {site.clientName} ({site.areaZone})
-                        {site.requiredSpecialization && (
-                          <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                            Requires: {site.requiredSpecialization}
-                          </span>
-                        )}
-                      </p>
-                    </td>
-                    <td className="p-4 font-medium text-slate-700">
-                      {assignedGuard ? (
-                        <>
-                          {assignedGuard.name} ({assignedGuard.badgeForceId})
-                          <br />
-                          {assignedGuard.specialization && (
-                            <span className="text-xs uppercase font-bold text-emerald-700">
-                              {assignedGuard.specialization}
-                            </span>
-                          )}
-                          <br />
-                          <span className={`text-[10px] uppercase font-semibold tracking-wider ${
-                            assignedGuard.policeVettingStatus === 'VERIFIED'
-                              ? 'text-emerald-600'
-                              : assignedGuard.policeVettingStatus === 'PENDING'
-                              ? 'text-amber-600'
-                              : 'text-rose-600'
-                          }`}>
-                            {assignedGuard.policeVettingStatus ?? 'PENDING'}
-                          </span>
-                          {site.requiredSpecialization && assignedGuard.specialization === 'UNARMED' && ['ARMED', 'K9_HANDLER', 'VIP_CPO'].includes(site.requiredSpecialization) && (
-                            <div className="text-[10px] text-rose-600 font-bold bg-rose-50 p-1 mt-1 rounded">
-                              ⚠️ Requires {site.requiredSpecialization}
-                            </div>
-                          )}
-                          {(assignedGuard.specialization === 'K9_HANDLER' || site.requiredSpecialization === 'K9_HANDLER') && (() => {
-                            const pairedDog = k9Units.find(
-                              (d) => d.isActive && (d.assignedHandlerId === assignedGuard.id || d.assignedSiteId === site.id),
-                            );
-                            if (!pairedDog) return null;
-                            const k9Check = checkK9DeploymentEligibility(pairedDog, todayStr);
-                            if (k9Check.eligible) return null;
-                            return (
-                              <div className="text-[10px] text-rose-700 font-bold bg-rose-50 border border-rose-200 p-1 mt-1 rounded">
-                                {k9Check.reason} ({pairedDog.dogCode})
-                              </div>
-                            );
-                          })()}
-                        </>
-                      ) : 'Unassigned'}
-                    </td>
-                    <td className="p-4">
-                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
-                        status === 'CLOCKED_IN' ? 'bg-emerald-50 text-emerald-800' :
-                        status === 'LATE' ? 'bg-amber-50 text-amber-800' :
-                        status === 'REPLACED' ? 'bg-slate-100 text-navy-950' :
-                        status === 'ABSENT' ? 'bg-red-50 text-red-800' :
-                        'bg-slate-100 text-slate-700'
-                      }`}>
-                        {status}
-                      </span>
-                    </td>
-                    <td className="p-4 text-slate-600 font-mono">
-                      {roster?.minutesLate ? `${roster.minutesLate}m` : '-'}
-                    </td>
-                    <td className="p-4 text-right">
-                      {roster && (status === 'ABSENT' || status === 'SCHEDULED' || status === 'LATE') && (
-                        <button
-                          type="button"
-                          onClick={() => handleAssignStandby(roster.id)}
-                          className="min-h-[48px] rounded-xl bg-navy-950 text-white px-3 py-2 text-xs font-semibold hover:bg-navy-900 transition shadow-sm"
-                        >
-                          Assign Standby
-                        </button>
+            return (
+              <div key={site.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                {/* Top Row: Site & Client on left, Status pill on right */}
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-navy-950 truncate">{site.name}</p>
+                    <p className="text-xs text-slate-500 flex flex-wrap items-center gap-1">
+                      <span>{site.clientName} ({site.areaZone})</span>
+                      {site.requiredSpecialization && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                          Requires: {site.requiredSpecialization}
+                        </span>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
+                      status === 'CLOCKED_IN' ? 'bg-emerald-50 text-emerald-800' :
+                      status === 'LATE' ? 'bg-amber-50 text-amber-800' :
+                      status === 'REPLACED' ? 'bg-slate-100 text-navy-950' :
+                      status === 'ABSENT' ? 'bg-red-50 text-red-800' :
+                      'bg-slate-100 text-slate-700'
+                    }`}>
+                      {status}
+                    </span>
+                    {minutesLate > 0 && (
+                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                        {minutesLate}m LATE
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom Row: Guard info + Assign Standby button */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {assignedGuard ? (
+                      <>
+                        <p className="font-medium text-slate-700 truncate">
+                          {assignedGuard.name} <span className="font-mono text-slate-500">({assignedGuard.badgeForceId})</span>
+                        </p>
+                        {assignedGuard.specialization && (
+                          <p className="text-xs uppercase font-bold text-emerald-700">{assignedGuard.specialization}</p>
+                        )}
+                        <p className={`text-[10px] uppercase font-semibold tracking-wider ${
+                          assignedGuard.policeVettingStatus === 'VERIFIED'
+                            ? 'text-emerald-600'
+                            : assignedGuard.policeVettingStatus === 'PENDING'
+                            ? 'text-amber-600'
+                            : 'text-rose-600'
+                        }`}>
+                          {assignedGuard.policeVettingStatus ?? 'PENDING'}
+                        </p>
+                        {site.requiredSpecialization && assignedGuard.specialization === 'UNARMED' && ['ARMED', 'K9_HANDLER', 'VIP_CPO'].includes(site.requiredSpecialization) && (
+                          <p className="text-[10px] text-rose-600 font-bold bg-rose-50 px-1.5 py-0.5 rounded">
+                            ⚠️ Requires {site.requiredSpecialization}
+                          </p>
+                        )}
+                        {(assignedGuard.specialization === 'K9_HANDLER' || site.requiredSpecialization === 'K9_HANDLER') && (() => {
+                          const pairedDog = k9Units.find(
+                            (d) => d.isActive && (d.assignedHandlerId === assignedGuard.id || d.assignedSiteId === site.id),
+                          );
+                          if (!pairedDog) return null;
+                          const k9Check = checkK9DeploymentEligibility(pairedDog, todayStr);
+                          if (k9Check.eligible) return null;
+                          return (
+                            <p className="text-[10px] text-rose-700 font-bold bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                              {k9Check.reason} ({pairedDog.dogCode})
+                            </p>
+                          );
+                        })()}
+                      </>
+                    ) : (
+                      <p className="text-slate-500 italic">Unassigned</p>
+                    )}
+                  </div>
+                  {roster && (status === 'ABSENT' || status === 'SCHEDULED' || status === 'LATE') && (
+                    <button
+                      type="button"
+                      onClick={() => handleAssignStandby(roster.id)}
+                      className="min-h-[40px] min-w-[120px] shrink-0 rounded-xl bg-navy-950 text-white px-3 py-2 text-xs font-semibold hover:bg-navy-900 transition shadow-sm"
+                    >
+                      Assign Standby
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

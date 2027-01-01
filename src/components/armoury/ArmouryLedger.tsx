@@ -202,10 +202,10 @@ export function ArmouryLedger() {
         description="Daily Firearm Issue & Return (Fast 16:30/05:30)."
       />
 
-      <div className="bg-emerald-900 text-white p-4 sm:p-6 rounded-3xl shadow-xl">
+      <div className="bg-emerald-50 border border-emerald-200 text-emerald-950 p-4 sm:p-6 rounded-3xl shadow-xl">
         <h3 className="text-base sm:text-lg font-bold mb-4">Issue Weapon (16:30 Shift)</h3>
         <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl">
+          <div className="bg-white p-4 rounded-2xl border border-emerald-100">
             <GuardLookupInput
               label="Guard"
               requirePin
@@ -216,9 +216,6 @@ export function ArmouryLedger() {
               }}
               onChange={(guardId) => {
                 setSelectedGuardId(guardId ?? "");
-                // Picking a different guard invalidates the PIN until re-verified.
-                // Picking the same guard keeps the PIN verified (do not clear here;
-                // GuardLookupInput calls onChange right after onAuthenticate).
                 if (guardId === null || guardId !== verifiedGuardId) {
                   setVerifiedGuardId("");
                 }
@@ -277,7 +274,7 @@ export function ArmouryLedger() {
           <button
             type="button"
             onClick={handleIssue}
-            className="w-full min-w-0 box-border rounded-xl bg-white px-4 py-3 text-sm sm:text-base font-bold text-emerald-950 shadow-sm active:scale-[0.99] transition-transform focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-1 focus:ring-offset-emerald-900"
+            className="w-full min-w-0 box-border rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-3 text-sm sm:text-base font-bold shadow-sm active:scale-[0.99] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             Log Weapon Issue
           </button>
@@ -285,45 +282,45 @@ export function ArmouryLedger() {
       </div>
 
       {/* Report Lost / Stolen Asset Card */}
-      <div className="bg-rose-900 text-white p-4 sm:p-6 rounded-3xl shadow-xl space-y-4">
+      <div className="bg-rose-50 border border-rose-200 text-rose-950 p-4 sm:p-6 rounded-3xl shadow-xl space-y-4">
         <h3 className="text-base sm:text-lg font-bold">Report Lost / Stolen Asset</h3>
-        <p className="text-xs text-rose-200">
+        <p className="text-xs text-rose-700">
           Locks the serial number with an ASSET LOCKED — POLICE CASE banner. Requires Police/OB reference and triggers a high-priority Director alert.
         </p>
 
-        {lostError && <div className="p-3 rounded-xl bg-rose-800 text-white text-xs font-semibold">{lostError}</div>}
-        {lostSuccess && <div className="p-3 rounded-xl bg-emerald-800 text-white text-xs font-semibold">Asset locked and Director notified successfully!</div>}
+        {lostError && <div className="p-3 rounded-xl bg-rose-100 border border-rose-200 text-rose-800 text-xs font-semibold">{lostError}</div>}
+        {lostSuccess && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Asset locked and Director notified successfully!</div>}
 
         <div className="space-y-3">
           <div>
-            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Firearm Serial Number</label>
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-700 mb-1">Firearm Serial Number</label>
             <input
               type="text"
               placeholder="e.g. UG-AK47-7721"
               value={lostSerial}
               onChange={(e) => setLostSerial(e.target.value)}
-              className="w-full rounded-xl border border-rose-700 bg-rose-800 p-3 text-white placeholder-rose-300 focus:outline-none focus:ring-2 focus:ring-white"
+              className="w-full rounded-xl border border-rose-300 bg-white text-slate-900 placeholder:text-slate-400 p-3 focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
           </div>
           <div>
-            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Police / OB Case Reference</label>
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-700 mb-1">Police / OB Case Reference</label>
             <input
               type="text"
               placeholder="e.g. OB 88/25/12/2026"
               value={policeCaseRef}
               onChange={(e) => setPoliceCaseRef(e.target.value)}
-              className="w-full rounded-xl border border-rose-700 bg-rose-800 p-3 text-white placeholder-rose-300 focus:outline-none focus:ring-2 focus:ring-white"
+              className="w-full rounded-xl border border-rose-300 bg-white text-slate-900 placeholder:text-slate-400 p-3 focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
           </div>
           <div>
-            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-200 mb-1">Condition Photo (optional)</label>
-            <input type="file" accept="image/*" onChange={handleConditionPhotoUpload} className="text-xs text-rose-200" />
+            <label className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-rose-700 mb-1">Condition Photo (optional)</label>
+            <input type="file" accept="image/*" onChange={handleConditionPhotoUpload} className="text-xs text-rose-700" />
           </div>
           <button
             type="button"
             onClick={handleReportLostStolen}
             disabled={reportingLost}
-            className="w-full rounded-xl bg-white px-4 py-3 text-sm sm:text-base font-bold text-rose-950 shadow-sm hover:bg-rose-50 transition disabled:opacity-50"
+            className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-3 text-sm sm:text-base font-bold shadow-sm transition disabled:opacity-50"
           >
             {reportingLost ? "Locking Asset..." : "Report Lost / Stolen Asset & Trigger Director Alert"}
           </button>

@@ -446,7 +446,7 @@ export default function App() {
       screen = <RapidResponseBoard onBack={goBack} />;
       break;
     case "k9-registry":
-      screen = <K9RegistryManager onBack={goBack} />;
+      screen = <K9RegistryManager />;
       break;
     case "armoury":
       screen = <ArmouryLedger />;
@@ -492,14 +492,14 @@ export default function App() {
   return (
     <ErrorBoundary onReload={() => window.location.reload()}>
       <AppShell activeTab={activeTab} onNavigate={handleNavigate} onBack={activeTab !== "dashboard" ? goBack : undefined}>
-        <div className="space-y-4">
+        <>
           {screen}
           <CommandCenterDrawer
             open={showCommandDrawer}
             onClose={() => setShowCommandDrawer(false)}
             onNavigate={handleNavigate}
           />
-        </div>
+        </>
       </AppShell>
     </ErrorBoundary>
   );

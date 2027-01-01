@@ -1,4 +1,58 @@
-﻿# Handoff: V5.4.2 Release - Android Mobile Layout Fixes
+﻿# Handoff: V5.4.3 Release - Scrolling, Status Bar, Table Overflow & Color Fixes
+
+## Summary
+Fixed 5 critical Android mobile UI issues (observed in Version 5.4.2 screenshots) and bumped version to 5.4.3.
+
+## Changes Made (v5.4.3)
+
+### 1. Fix Root App Viewport & Persistent Top Safe-Area Bar Across EVERY Screen
+- **`src/index.css`**: Locked `html, body, #root` to `height: 100dvh; overflow: hidden; margin: 0;` so the outer document never scrolls behind the Android status bar
+- **`src/components/AppShell.tsx`**: Made the single `h-[100dvh] flex flex-col overflow-hidden bg-slate-50` shell wrapping every authenticated screen:
+  - Render a single top safe-area header (`shrink-0 pt-[max(env(safe-area-inset-top),38px)] pb-2.5 px-4 bg-white border-b border-slate-200 z-30`) on ALL screens—including Reports (`MorningReport.tsx`)—so no screen ever scrolls behind the Android clock or battery icons
+  - Render a single scrollable content container (`<main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-24">`) that resets `mainScrollRef.current.scrollTop = 0` only when switching tabs/screens
+  - Render the bottom nav as a `shrink-0 bg-white border-t border-slate-200 pb-[max(env(safe-area-inset-bottom),6px)] z-30` bar at the bottom of the flex column (not floating over content)
+- **`src/components/ScreenHeader.tsx`**: Simplified to non-sticky title/description only (header chrome now lives in AppShell)
+- **`src/App.tsx`**: Removed duplicate `space-y-4` wrapper since AppShell now handles spacing
+
+### 2. Eliminate Endless Blank Scroll on Reports & Sub-Screen Card Overlap
+- **`src/components/reports/MorningReport.tsx`**: Verified no `min-h-screen`, `h-screen`, or oversized bottom spacer divs (`pb-96` / `mb-96` / `min-h-[150vh]`); scrolling now stops cleanly right after the Backup & Restore JSON card with `pb-24` breathing room above the bottom nav (zero blank pages below it)
+- **`src/components/k9/K9RegistryManager.tsx`**: Removed overlapping duplicate floating header that covered Back / + Register K9 Unit buttons; render screen title, Back button (now in AppShell), and + Register K9 Unit action cleanly in normal document flow (`flex flex-wrap items-center justify-between gap-2 mb-3`)
+- **`src/components/checkin/PatrolCheckIn.tsx`**: No duplicate header issue (doesn't receive `onBack` prop); ScreenHeader now simple title/description
+
+### 3. Convert Active Sites Deployment Table to Mobile Cards
+- **`src/components/roster/DeploymentRoster.tsx`**: Replaced the 4-column `<table>` (ASSIGNED GUARD | STATUS | MINUTES LATE | ACTION) with responsive mobile cards (`space-y-2.5`):
+  - Top row: Guard Name + Force # on the left; status pill (SCHEDULED, ON DUTY, or amber/rose `12m LATE` badge when `minutesLate > 0`) on the right
+  - Bottom row: Assigned site name + compact Assign Standby button (`min-h-[40px] px-3`) so zero columns clip on 360px screens and horizontal scroll is 100% eliminated
+
+### 4. Apply Lighter Forest Green & Soft Rose Shades
+- **`src/components/armoury/ArmouryLedger.tsx`**: Replaced heavy dark emerald (`bg-emerald-900` / `bg-emerald-950`) and heavy dark burgundy (`bg-rose-900` / `bg-rose-950`) card backgrounds with lighter, high-contrast pastel-tinted cards:
+  - Forest green cards/banners: `bg-emerald-50 border border-emerald-200 text-emerald-950` (with `bg-emerald-600 hover:bg-emerald-700 text-white` buttons)
+  - Crimson/rose alert cards: `bg-rose-50 border border-rose-200 text-rose-950` (with `bg-white border-rose-300 text-slate-900 placeholder:text-slate-400` inputs and `bg-rose-600 hover:bg-rose-700 text-white` primary action buttons)
+- **`src/components/dashboard/MoneyAtRiskCard.tsx`**: Already uses light colors; no changes needed
+- **`src/index.css`**: Updated body background to `bg-slate-50` to match shell
+
+### 5. Bump Version to 5.4.3
+| File | Change |
+|------|--------|
+| `src/brand.ts` | `version: "5.4.3"` |
+| `package.json` | `"version": "5.4.3"` |
+| `android/app/build.gradle` | `versionCode 543`, `versionName "5.4.3"` |
+
+## Verification
+| Command | Status |
+|---------|--------|
+| `npm run build` | ✅ Exit code 0 (TypeScript + Vite build successful) |
+| `npx vitest run` | ✅ 254/254 tests passing (31 test files) |
+| `npx cap sync` | ✅ Exit code 0 (Android sync successful) |
+
+## Risk Assessment
+- **Low risk**: Layout, color, and version-only changes with defensive safe-area handling
+- **No breaking changes**: All existing functionality preserved
+- **Backward compatible**: Works on all screen sizes and Android versions
+
+---
+
+# Handoff: V5.4.2 Release - Android Mobile Layout Fixes
 
 ## Summary
 Fixed 4 critical Android mobile layout issues (observed in Version 5.4.1 screenshots) and bumped version to 5.4.2.

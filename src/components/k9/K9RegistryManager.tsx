@@ -38,7 +38,7 @@ function vetBadgeClass(status: K9VetClearanceStatus): string {
   }
 }
 
-export function K9RegistryManager({ onBack }: { onBack?: () => void }) {
+export function K9RegistryManager() {
   const [dogs, setDogs] = useState<K9Unit[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -209,37 +209,26 @@ export function K9RegistryManager({ onBack }: { onBack?: () => void }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <ScreenHeader
           title="K9 Dog Registry & Vet Clearance"
           description="Track police-vetted K9 units, rabies vaccination gates, handler pairs, and daily kennel feeding logs."
         />
-        <div className="flex items-center gap-2">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Back
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              if (showForm) {
-                setShowForm(false);
-                resetForm();
-              } else {
-                resetForm();
-                setShowForm(true);
-              }
-            }}
-            className="rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-navy-800"
-          >
-            {showForm ? "Cancel" : "+ Register K9 Unit"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (showForm) {
+              setShowForm(false);
+              resetForm();
+            } else {
+              resetForm();
+              setShowForm(true);
+            }
+          }}
+          className="rounded-xl bg-navy-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-navy-800 shrink-0"
+        >
+          {showForm ? "Cancel" : "+ Register K9 Unit"}
+        </button>
       </div>
 
       {error && (

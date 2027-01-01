@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrandLockup } from "./BrandMark";
 import { BottomNav } from "./BottomNav";
 import { type TabId } from "../brand";
@@ -18,6 +18,8 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [unsentCount, setUnsentCount] = useState(0);
+  const mainScrollRef = useRef<HTMLDivElement>(null);
+  const prevTabRef = useRef(activeTab);
 
   useEffect(() => {
     let active = true;
@@ -46,8 +48,16 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
     };
   }, []);
 
+  // Reset scroll position when tab/screen changes
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab && mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+    prevTabRef.current = activeTab;
+  }, [activeTab]);
+
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden bg-slate-100">
+    <div className="h-[100dvh] flex flex-col overflow-hidden bg-slate-50">
       <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden bg-white sm:m-4 sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:ring-1 sm:ring-slate-900/10 flex-1">
         <a
           href="#main-content"
@@ -56,8 +66,9 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           Skip to content
         </a>
 
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur pt-[max(env(safe-area-inset-top),38px)]">
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+        {/* Persistent Top Safe-Area Header - rendered on ALL screens including Reports */}
+        <header className="shrink-0 z-30 border-b border-slate-200 bg-white pt-[max(env(safe-area-inset-top),38px)] pb-2.5 px-4">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {onBack && (
                 <button
@@ -89,7 +100,12 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           </div>
         </header>
 
-        <main id="main-content" className="flex-1 overflow-y-auto overflow-x-hidden pb-28 px-3 py-3 space-y-4 sm:px-4">
+        {/* Scrollable Content Container */}
+        <main
+          id="main-content"
+          ref={mainScrollRef}
+          className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-24 space-y-4"
+        >
           {!isSupabaseAuthenticated() && !isDemoSandboxActivated() ? (
             <div className="flex flex-col items-center justify-center h-full gap-4 text-center">
               <h2 className="text-xl font-bold text-navy-950">Security Guard Authentication</h2>
@@ -107,10 +123,11 @@ export function AppShell({ activeTab, onNavigate, children, hideNav = false, onB
           )}
         </main>
 
+        {/* Bottom Nav - part of flex column, not floating */}
         {!hideNav && isSupabaseAuthenticated() && (
           <nav
             aria-label="Primary"
-            className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[max(env(safe-area-inset-bottom),6px)] mx-auto max-w-3xl sm:mx-4 sm:mb-4 sm:rounded-2xl sm:border sm:ring-1 sm:ring-slate-900/10"
+            className="shrink-0 bg-white border-t border-slate-200 pb-[max(env(safe-area-inset-bottom),6px)] z-30"
           >
             <BottomNav activeTab={activeTab} onNavigate={onNavigate} />
           </nav>
